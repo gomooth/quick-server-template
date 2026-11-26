@@ -26,10 +26,11 @@ app/**/storage
 
 .idea
 
-.claude/*.local.json
-.claude/docs
-.claude/worktrees
+.claude
+!.claude/rules
 .superpowers
-docs/superpowers
+*.local.md
+
+.cursor
 
 mooth

@@ -2,17 +2,16 @@ package boot
 
 import (
 	"context"
+	"fmt"
 	"log/slog"
 
 	jobapp "server-api/app/job"
 	"server-api/boot/internal/command"
-
-	"github.com/pkg/errors"
 )
 
 func Command(cnf Param) error {
 	if err := initialize(cnf); nil != err {
-		return errors.Wrap(err, "initialize failed")
+		return fmt.Errorf("initialize failed: %w", err)
 	}
 
 	conf := cnf.CMDParam

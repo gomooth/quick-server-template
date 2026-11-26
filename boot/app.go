@@ -2,6 +2,7 @@ package boot
 
 import (
 	"context"
+	"fmt"
 	"log/slog"
 	"server-api/boot/internal/consumer"
 	"server-api/boot/internal/cronjob"
@@ -17,24 +18,22 @@ import (
 	"github.com/gomooth/xerror"
 
 	"github.com/fsnotify/fsnotify"
-
-	"github.com/pkg/errors"
 )
 
 func initialize(cnf Param) error {
 	// 加载配置
 	if err := global.ParseConfig(cnf.ConfigFilename); nil != err {
-		return errors.Wrap(err, "parser config file failed")
+		return fmt.Errorf("parser config file failed: %w", err)
 	}
 
 	// 初始化日志
 	if err := global.InitLogger(cnf.LogCategory()); err != nil {
-		return errors.Wrap(err, "init logger failed")
+		return fmt.Errorf("init logger failed: %w", err)
 	}
 
 	// 初始化db
 	if err := global.InitDataBase(); err != nil {
-		return errors.Wrap(err, "init db connect failed")
+		return fmt.Errorf("init db connect failed: %w", err)
 	}
 
 	return nil
@@ -42,19 +41,19 @@ func initialize(cnf Param) error {
 
 func Boot(cnf Param) error {
 	if err := initialize(cnf); nil != err {
-		return errors.Wrap(err, "initialize failed")
+		return fmt.Errorf("initialize failed: %w", err)
 	}
 
 	ctx := context.Background()
 
 	// 初始化数据
 	if err := global.MigrateData(); err != nil {
-		return errors.Wrap(err, "init db connect failed")
+		return fmt.Errorf("init db connect failed: %w", err)
 	}
 
 	// 初始化超级管理员
 	if err := seedAdminUser(global.Config.App.Admin.Account, global.Config.App.Admin.Password); err != nil {
-		return errors.Wrap(err, "seed admin user failed")
+		return fmt.Errorf("seed admin user failed: %w", err)
 	}
 
 	// 初始化语言包

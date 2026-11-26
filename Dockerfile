@@ -1,5 +1,5 @@
 
-FROM golang:1.18-alpine3.16 AS builder
+FROM golang:1.27-alpine AS builder
 
 RUN set -eux \
     && sed -i 's/dl-cdn.alpinelinux.org/mirrors.ustc.edu.cn/g' /etc/apk/repositories \
@@ -13,7 +13,7 @@ RUN set -ex \
     && upx ./bin/main
 
 
-FROM alpine:3.16
+FROM alpine:3.24
 RUN set -eux \
     && sed -i 's/dl-cdn.alpinelinux.org/mirrors.ustc.edu.cn/g' /etc/apk/repositories \
     # 设置时区为上海
@@ -40,4 +40,4 @@ RUN set -eux \
 
 USER 65530
 
-CMD ["./main", "-conf", "${CONF}", "-mode", "${MODE}"]
+CMD ["sh", "-c", "exec ./main -conf ${CONF} -mode ${MODE}"]
