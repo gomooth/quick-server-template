@@ -4,6 +4,7 @@
 |------|------|--------|
 | [architecture.md](architecture.md) | 目录结构、依赖方向、分包聚合判据、生命周期、import 白名单 | 改结构/加模块/动装配/挪包 |
 | [configuration.md](configuration.md) | 配置段说明（三端口/会话隔离/模块段/多源与热重载） | 改配置、调端口 |
+| [mq.md](mq.md) | MQ 引擎矩阵、装配与裁剪、rabbit 语义、失败闭环命令 | 接入/裁剪 MQ 引擎 |
 | [deployment.md](deployment.md) | systemd/Docker、健康检查、生产清单 | 部署、发版 |
 | [notes.md](notes.md) | 安全警告、常见陷阱、性能提醒、扩展点 | 写业务代码前过一遍 |
 

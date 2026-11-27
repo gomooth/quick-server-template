@@ -10,6 +10,9 @@ import (
 	"server-api/internal/global"
 	"server-api/testhelper"
 
+	"github.com/alicebob/miniredis/v2"
+	goredis "github.com/redis/go-redis/v9"
+	mqredis "github.com/gomooth/mq-redis"
 	"github.com/gomooth/mq"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -154,4 +157,62 @@ func unregisterProducerForTest(name string) {
 	producerMu.Lock()
 	defer producerMu.Unlock()
 	delete(producerRegistry, name)
+}
+
+// TestRedisProduceSmoke redis 引擎 produce 冒烟（miniredis 真链路；消费半环由
+// mq-redis 仓测试覆盖，构成 produce↔consume 全环验证）。
+func TestRedisProduceSmoke(t *testing.T) {
+	mr := miniredis.RunT(t)
+
+	t.Cleanup(func() { unregisterProducerForTest("redis") })
+	RegisterProducer("redis", func() (mq.IProducer, error) {
+		pc := global.Config().Producer.Redis
+		return mqredis.NewProducer(mqredis.ProducerConfig{Addr: pc.Addr, Password: pc.Password, DB: pc.DB}), nil
+	})
+
+	savedEngine := global.Config().Producer.Engine
+	savedAddr := global.Config().Producer.Redis.Addr
+	global.Config().Producer.Engine = "redis"
+	global.Config().Producer.Redis.Addr = mr.Addr()
+	t.Cleanup(func() {
+		global.Config().Producer.Engine = savedEngine
+		global.Config().Producer.Redis.Addr = savedAddr
+	})
+	resetProducerForTest(t)
+
+	p, err := GetProducer()
+	require.NoError(t, err)
+	require.NoError(t, p.Start(context.Background()))
+	require.NoError(t, p.Produce(context.Background(), "smoke-topic", []byte("hello")))
+
+	client := goredis.NewClient(&goredis.Options{Addr: mr.Addr()})
+	defer client.Close()
+	n, err := client.LLen(context.Background(), "queue:smoke-topic").Result()
+	require.NoError(t, err)
+	require.Equal(t, int64(1), n, "produce 应落 redis 队列（成环 produce 半边）")
+}
+
+// TestRabbitPusherExample rabbit 生产者冒烟（需真实 broker；本地配置无 url 时
+// skip 环境门控——同 kafka 冒烟形态）。
+func TestRabbitPusherExample(t *testing.T) {
+	if global.Config().Consumer.RabbitMQ.URL == "" && global.Config().Producer.RabbitMQ.URL == "" {
+		t.Skip("rabbitmq url not configured, skip smoke")
+	}
+
+	savedEngine := global.Config().Producer.Engine
+	savedURL := global.Config().Producer.RabbitMQ.URL
+	global.Config().Producer.Engine = "rabbitmq"
+	if global.Config().Producer.RabbitMQ.URL == "" {
+		global.Config().Producer.RabbitMQ.URL = global.Config().Consumer.RabbitMQ.URL
+	}
+	t.Cleanup(func() {
+		global.Config().Producer.Engine = savedEngine
+		global.Config().Producer.RabbitMQ.URL = savedURL
+	})
+	resetProducerForTest(t)
+
+	p, err := GetProducer()
+	require.NoError(t, err)
+	require.NoError(t, p.Start(context.Background()))
+	require.NoError(t, p.Produce(context.Background(), "test-rabbit", []byte("smoke")))
 }

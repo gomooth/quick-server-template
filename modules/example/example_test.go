@@ -8,6 +8,7 @@ import (
 
 	"server-api/internal/registry"
 	"server-api/modules"
+	"server-api/modules/example"
 	"server-api/testhelper"
 
 	"github.com/stretchr/testify/assert"
@@ -38,4 +39,17 @@ func TestCommandsRegisteredViaManifest(t *testing.T) {
 
 	_, ok = registry.CommandByName("lang:reload")
 	assert.True(t, ok, "lang:reload 应在 shared 注册")
+}
+
+// TestRabbitConsumerRegistered example 模块声明 rabbitmq 引擎消费者（引擎对称收尾；
+// 自调 Register 幂等，不依赖同包其他测试的注册顺序）。
+func TestRabbitConsumerRegistered(t *testing.T) {
+	example.Register()
+	found := false
+	for _, c := range registry.Consumers() {
+		if c.Engine == "rabbitmq" && c.Topic == "test-rabbit" {
+			found = true
+		}
+	}
+	assert.True(t, found, "example 应登记 rabbitmq 引擎消费者（topic=test-rabbit）")
 }

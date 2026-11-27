@@ -54,6 +54,13 @@ func Register() {
 		Topic:  "test",
 		Handle: bridgeHandler(consumer.HttpSQSHandler),
 	})
+
+	// 消费者示例：rabbitmq 引擎声明（v1 语义：Sync 重试；requeue 不支持）
+	registry.RegisterConsumer(registry.Consumer{
+		Engine: "rabbitmq",
+		Topic:  "test-rabbit",
+		Handle: bridgeHandler(consumer.RabbitHandler),
+	})
 }
 
 // RunExample 定时任务入口（cron 包装由 crontab 运行器统一处理）。

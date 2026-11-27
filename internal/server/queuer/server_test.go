@@ -135,3 +135,26 @@ func TestQueuerShutdownReleasesProducer(t *testing.T) {
 	_, err = mqhelper.GetProducer()
 	assert.Error(t, err, "queuer 关闭应已释放 producer（禁止复用已关闭实例）")
 }
+
+// TestRabbitEngineWired rabbit 引擎已接线（engines.go 注册，Review Focus 4 锚）。
+func TestRabbitEngineWired(t *testing.T) {
+	saved := config.Current().Consumer.RabbitMQ.URL
+	config.Current().Consumer.RabbitMQ.URL = "amqp://127.0.0.1:5672/"
+	t.Cleanup(func() { config.Current().Consumer.RabbitMQ.URL = saved })
+
+	svr, err := mqhelper.BuildEngine("rabbitmq")
+	require.NoError(t, err, "rabbitmq 引擎应可构造")
+	require.NotNil(t, svr)
+}
+
+// TestFilterConsumersRabbitmq rabbitmq 引擎过滤（自登记形态）。
+func TestFilterConsumersRabbitmq(t *testing.T) {
+	registry.RegisterConsumer(registry.Consumer{
+		Engine: "rabbitmq",
+		Topic:  "test-rabbit-wired",
+		Handle: func(ctx context.Context, topic string, payload []byte) error { return nil },
+	})
+
+	entries := filterConsumers("rabbitmq")
+	require.NotEmpty(t, entries, "rabbitmq 引擎应能过滤出登记消费者")
+}
