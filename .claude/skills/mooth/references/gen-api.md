@@ -6,8 +6,6 @@
 
 ```bash
 mooth gen-api -c user -m order -d product -e all
-# 或（client/module 必填；domain/endpoint 可选缺省）：
-make gen-api module=order client=user domain=product endpoint=all
 ```
 
 ## 参数表

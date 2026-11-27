@@ -44,17 +44,17 @@ make build:linux        # Linux 发行版（upx 压缩，产物入 .dist）
 # 独立工具仓 github.com/gomooth/mooth
 mooth new-module order --faces user,admin,job
 mooth add-face order --face consumer
+mooth add-consumer order --topic order.created --engine kafka   # 非 redis 引擎自动连带启用接线
+mooth add-producer order --topic order.created
+mooth add-job order --name order.cleanup --spec "*/10 * * * *"
+mooth add-cmd order --name order:export
 ```
 
 生成整棵 `modules/order/` 子树并重生成 `modules/modules.go` 装配清单——不改任何手写文件。
+模块内追加（消费者/生产者/任务/命令）按 topic/任务/命令粒度落既有模块，`--engine`
+非 redis 时自动连带启用引擎接线（go get + engines.go 注册块 + tidy + 配置段）。
 架构红线（import 白名单）由 `internal/archtest` 守护测试在 CI 强制。
 
-**所需 mooth 版本**：本模板的模块结构版本为 `TEMPLATE_LAYOUT_V1`，配套
-[mooth](https://github.com/gomooth/mooth) `TEMPLATE_LAYOUT_V1`（`mooth --version` 查看）。
+**所需 mooth 版本**：本模板的模块结构版本为 `TEMPLATE_LAYOUT_V2`，配套
+[mooth](https://github.com/gomooth/mooth) `TEMPLATE_LAYOUT_V2`（`mooth --version` 查看）。
 模板结构升级时两仓同步发版；生成物过不了守护测试即版本漂移，先升级 mooth。
-也可用 make 薄包装（`Makefile` 中 `MOOTH_VERSION` 锁定版本）：
-
-```shell
-make new-module name=order faces=user,admin,job
-make add-face name=order face=consumer
-```

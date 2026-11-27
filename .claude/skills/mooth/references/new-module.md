@@ -6,8 +6,6 @@
 
 ```bash
 mooth new-module <name> --faces user,admin
-# 或模板仓 make 薄包装（版本已锁定）：
-make new-module name=order faces=user,admin
 ```
 
 ## 参数表

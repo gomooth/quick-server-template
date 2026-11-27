@@ -6,8 +6,6 @@
 
 ```bash
 mooth add-face demo --face consumer
-# 或：
-make add-face name=demo face=consumer
 ```
 
 ## 参数表

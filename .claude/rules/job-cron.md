@@ -8,7 +8,12 @@ paths:
 ## Handler 组织
 
 在模块内实现任务函数，经模块 `Register()`（`modules/<模块>/example.go` 形态）
-登记进 registry——**不存在全局注册文件**：
+登记进 registry——**不存在全局注册文件**。
+
+快速路径：`mooth add-job <模块> --name <模块.动作> --spec "<cron>"` /
+`mooth add-cmd <模块> --name <模块:动作>`——生成 `internal/core/<name_snake>.go`
+任务/命令体函数（Run<Pascal> 骨架）与 Register 登记（插对应 NOTE 锚之前），
+幂等语义与全量用法见 `.claude/skills/mooth/`：
 
 ```go
 // modules/example/example.go

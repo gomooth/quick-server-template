@@ -19,11 +19,63 @@ retry/metrics/trace 等公开内核包——公共契约，变更需根仓发版
 - **生产引擎**由 `[producer].engine` 显式必填（无缺省——未配置即报错，防存量
   kafka 部署静默切引擎）；
 - 引擎 wiring 全仓唯一集中地：`internal/server/queuer/engines.go`（消费与生产
-  的注册表都在此）。**不用某引擎的克隆者：删 engines.go 对应注册块 +
-  `go mod tidy`**，该驱动仓及其独占依赖（如 sarama 一族）整个从构建与
-  go.mod 消失；
+  的注册表都在此）；
 - 失败落库（failed_listener）四引擎统一注入（平台 failedstore），模块消费
   失败可查可重放（见下「失败闭环」）。
+
+### 引擎启用主路径：mooth 连带启用
+
+模板默认只接线 redis；用其他引擎新增消费者/生产者时经 mooth 脚手架自动连带启用：
+
+```bash
+mooth add-consumer order --topic order.created --engine kafka --group order-recorder
+mooth add-producer order --topic order.created --engine kafka
+```
+
+`--engine` 非 redis 且模板仓未接线该引擎时，mooth 自动完成（以 kafka 为例）：
+`go get github.com/gomooth/mq-kafka@v0.2.0`（require 驱动仓）+ engines.go 消费/生产两个
+注册块（锚点前插入）+ `go mod tidy` + `storage/config/config.toml` 与
+`config.example.toml` 追加 `[consumer.kafka]`/`[producer.kafka]` 配置段。完成后
+固定闭环：`go build ./... && go test ./...`。
+
+**只接线不切引擎**：`[consumer].engine` / `[producer].engine` 是部署决策，
+mooth 不替你切换——需自行修改配置（producer 段显式必填）。
+
+### 引擎裁剪（克隆者）
+
+不用某引擎：删 `internal/server/queuer/engines.go` 对应注册块 +
+`go mod tidy`，该驱动仓及其独占依赖（如 sarama 一族）整个从构建与
+go.mod 消失。
+
+### 手工接线（附录：不经 mooth 时）
+
+四步（以 kafka 为例，其余引擎同构、字段见 `internal/config` 的
+consumerConfig/producerConfig）：
+
+1. `go get github.com/gomooth/mq-kafka@v0.2.0`；
+2. engines.go 消费注册块插在「新消费引擎注册块」NOTE 锚之前
+   （import 行 `mqkafka "github.com/gomooth/mq-kafka"`）：
+
+   ```go
+   mqhelper.RegisterEngine("kafka", func() (mq.IConsumeServer, error) {
+       return mqkafka.NewEngine(mqkafka.EngineConfig{
+           Addrs:         config.Current().Consumer.Kafka.Addrs,
+           FailedHandler: failedHandler,
+       })
+   })
+   ```
+
+3. 生产注册块插在「新生产引擎注册块」NOTE 锚之前：
+
+   ```go
+   mqhelper.RegisterProducer("kafka", func() (mq.IProducer, error) {
+       kc := config.Current().Producer.Kafka
+       return mqkafka.NewProducer(mqkafka.ProducerConfig{Addrs: kc.Addrs}), nil
+   })
+   ```
+
+4. `go mod tidy` + 两个配置文件补段：`[consumer.kafka]`（addrs）与
+   `[producer.kafka]`（addrs），键见引擎矩阵各驱动仓文档。
 
 ## rabbitmq v1 语义
 

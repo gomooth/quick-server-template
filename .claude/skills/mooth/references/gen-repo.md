@@ -6,11 +6,9 @@
 
 ```bash
 mooth gen-repo -m order -d platform -s ./schema.sql -t products
-# 或（module/db/sql/tables 均必填；cache/overwrite 可选）：
-make gen-repo module=order db=platform sql=schema.sql tables=products cache=1
 ```
 
-SQL 需先落文件（make 包装只支持文件路径；`--sql-content` 直接输入内容的场景请直调 mooth）。
+SQL 需先落文件（`--sql-content` 直接输入内容的场景亦可，但 AI 场景建议落临时文件走 `-s`）。
 
 ## 参数表
 
