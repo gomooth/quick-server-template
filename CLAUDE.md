@@ -28,6 +28,7 @@ make clean                    # 清理构建产物
 
 # 新增业务模块（脚手架，独立仓 gomooth/mooth）
 mooth new-module <name> --faces user,admin,job
+# mooth 全量用法（四命令、生成后收尾、验证闭环）见 .claude/skills/mooth/，AI 自动触发或 /mooth
 # 配置
 # 配置文件：storage/config/config.toml
 # 远程配置：./main -conf=https://www.domain.com/app/config.toml

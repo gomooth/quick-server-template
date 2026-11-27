@@ -28,9 +28,12 @@ app/**/storage
 
 .claude/*
 !.claude/rules
+!.claude/skills
+.claude/skills/*
+!.claude/skills/mooth
 .superpowers
 *.local.md
 
 .cursor
 
-mooth
+/mooth

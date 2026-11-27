@@ -1,0 +1,41 @@
+# new-module — 生成新领域模块
+
+在 `modules/` 下生成整棵模块子树，并独占重生成模块清单 `modules/modules.go`（清单由 mooth 独占维护，无人手工编辑）。
+
+## 命令形态
+
+```bash
+mooth new-module <name> --faces user,admin
+# 或模板仓 make 薄包装（版本已锁定）：
+make new-module name=order faces=user,admin
+```
+
+## 参数表
+
+| 参数 | 说明 |
+|------|------|
+| `<name>` | 模块名：小写字母数字、字母开头（成为包名与 `modules/<name>/` 目录名） |
+| `--faces, -f` | 面集合（逗号分隔）：`user / admin / openapi / job / consumer`，至少一面 |
+| `--ecode-start` | ecode 号段（千位）：缺省自动扫描分配；显式传 5-9；1/3/4 千位为平台与通用码保留段 |
+
+## 行为要点
+
+- 生成物解剖：模块根（`<name>.go` 的 `Register()` 装配路由+迁移+释放链、`facade.go` 跨模块只读契约、`migrate.go` 迁移登记）；HTTP 面（`userapi/` 等面包 + `internal/service/<face>/` 能力包）；job 面与 consumer 面的登记；`internal/{core,model,dao,cache,attr,filter,ecode}`；`langs/{zh-CN,en-US}.json`；`README.md`
+- ecode 号段自动分配：扫描 `modules/*/README.md` 的 `ecode: Nxxx` 声明取下一空段（5-9）。不猜：存在无声明模块、同段重复或号段占满时报错。段号以扫描结果为准（当前占用如 account=5xxx、example=6xxx，勿硬记）
+- `README.md` 首部写入 `ecode: Nxxx` 号段声明——后续号段扫描依赖它，勿删
+- 产物已自动 gofmt，无需手工补
+- 模块错误码递增登记在 `modules/<m>/internal/ecode/ecode.go` 的 NOTE 后，文案登记 `modules/<m>/langs/*.json`（lang 管线自动发现）
+
+## 生成后收尾
+
+无必做手工步骤。验证：
+
+```bash
+go build ./... && go test ./internal/archtest/
+```
+
+## 错误与注意
+
+- 号段报错（缺声明/重复/占满）→ 补对应模块 README 的 ecode 声明，或显式 `--ecode-start` 空段
+- 模块名非法（大写、连字符、数字开头）→ 拒绝
+- 生成物过不了守护测试（archtest）→ mooth 与模板仓版本漂移，先升级 mooth
