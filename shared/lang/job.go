@@ -20,7 +20,7 @@ func RegisterCommands() {
 				return err
 			}
 			if err := locker.Lock(ctx, key); err != nil {
-				slog.Warn("skip, get lock failed", "key", key, "err", err)
+				slog.WarnContext(ctx, "skip, get lock failed", "key", key, "err", err)
 				return nil
 			}
 			defer func() { _ = locker.UnLock(ctx, key) }()

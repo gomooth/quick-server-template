@@ -26,7 +26,7 @@ func ParseUser(ctx context.Context) (*httpcontext.User, error) {
 func UserFromContext(ctx context.Context) *httpcontext.User {
 	user, err := ParseUser(ctx)
 	if nil != err {
-		slog.Warn("UserFromContext: parse failed", "err", err)
+		slog.WarnContext(ctx, "UserFromContext: parse failed", "err", err)
 		return &httpcontext.User{}
 	}
 
@@ -60,7 +60,7 @@ func ParseAPPHeader(ctx context.Context) (*apptypes.APPHeader, error) {
 func APPHeaderFromContext(ctx context.Context) *apptypes.APPHeader {
 	h, err := ParseAPPHeader(ctx)
 	if err != nil {
-		slog.Warn("APPHeaderFromContext: parse failed", "err", err)
+		slog.WarnContext(ctx, "APPHeaderFromContext: parse failed", "err", err)
 		return nil
 	}
 

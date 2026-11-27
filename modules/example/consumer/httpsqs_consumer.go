@@ -14,7 +14,7 @@ import (
 // HttpSQSHandler HTTPSQS 消费者处理器
 var HttpSQSHandler mq.IHandler = mq.FuncHandler(func(ctx context.Context, msg mq.Message) error {
 	pos, _ := msg.HttpsqSPosition()
-	slog.Info("httpsqs consumer receive", "data", string(msg.Data), "pos", pos)
+	slog.InfoContext(ctx, "httpsqs consumer receive", "data", string(msg.Data), "pos", pos)
 	return nil
 })
 

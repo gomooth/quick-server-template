@@ -80,7 +80,7 @@ func auth(withoutSign bool) gin.HandlerFunc {
 		sign := helper.Sign(h.AppID, app.AppSecret, h.Timestamp, path, qs, body)
 		if h.Sign != sign.Signature {
 			if !global.Env().IsProd() {
-				slog.Debug("sign failed", "timestamp", h.Timestamp, "input", h.Sign, "sign", sign.Signature)
+				slog.DebugContext(c.Request.Context(), "sign failed", "timestamp", h.Timestamp, "input", h.Sign, "sign", sign.Signature)
 			}
 			rru.WithError(xerror.NewXCode(ecode.SignError))
 			return

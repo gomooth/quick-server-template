@@ -68,7 +68,7 @@ func (f funcJob) Run(ctx context.Context, _ ...string) error {
 func (s server) failedSaver(jobName string, in []string, err error) {
 	db, derr := global.Database().Get("platform")
 	if nil != derr {
-		slog.Error("cronjob failed saver get db failed", "err", derr)
+		slog.ErrorContext(s.ctx, "cronjob failed saver get db failed", "err", derr)
 		return
 	}
 
@@ -81,7 +81,7 @@ func (s server) failedSaver(jobName string, in []string, err error) {
 		Payload: string(payloadBytes),
 		Errors:  xerror.StackTrace(err),
 	}); serr != nil {
-		slog.Error("cronjob failed saver failed", "err", serr)
+		slog.ErrorContext(s.ctx, "cronjob failed saver failed", "err", serr)
 	}
 }
 

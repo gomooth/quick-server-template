@@ -23,7 +23,7 @@ import (
 
 func Init(ctx context.Context) error {
 	if !global.Config().Data.Cache.Enabled {
-		slog.Warn("lang init skip, because cache is disabled")
+		slog.WarnContext(ctx, "lang init skip, because cache is disabled")
 		return nil
 	}
 
@@ -52,7 +52,7 @@ func Init(ctx context.Context) error {
 
 func initForMysql(ctx context.Context, cacheManager *cache.Cache[string]) error {
 	if !global.Config().Data.Persistent.Enabled {
-		slog.Debug("lang init for mysql, but database disabled, skip")
+		slog.DebugContext(ctx, "lang init for mysql, but database disabled, skip")
 		return nil
 	}
 

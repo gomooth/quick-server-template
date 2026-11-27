@@ -64,12 +64,12 @@ func RunExample(ctx context.Context) error {
 // runCommon 公共逻辑：facade 只读消费示范（跨模块契约，spec §8 红线）。
 func runCommon(ctx context.Context) error {
 	if briefs, err := account.UserBriefs(ctx, 1); err == nil && len(briefs) > 0 {
-		slog.Debug("example facade demo: account.UserBriefs", "id", briefs[0].ID, "nickname", briefs[0].Nickname)
+		slog.DebugContext(ctx, "example facade demo: account.UserBriefs", "id", briefs[0].ID, "nickname", briefs[0].Nickname)
 	} else if err != nil {
-		slog.Debug("example facade demo: account unavailable", "err", err)
+		slog.DebugContext(ctx, "example facade demo: account unavailable", "err", err)
 	}
 
-	slog.Debug("example job, only print")
+	slog.DebugContext(ctx, "example job, only print")
 	return nil
 }
 

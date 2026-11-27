@@ -67,7 +67,7 @@ func langHandle() func(code int, lang language.Tag) string {
 func Content(ctx context.Context, code xcode.XCode) string {
 	gtx, ok := ctx.(*gin.Context)
 	if !ok {
-		slog.Error("parse header failed in lang.Content")
+		slog.ErrorContext(ctx, "parse header failed in lang.Content")
 		return ""
 	}
 

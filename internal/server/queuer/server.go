@@ -160,7 +160,7 @@ func (s *server) Shutdown(ctx context.Context) error {
 func failedHandler(ctx context.Context, msg mq.Message, err error) {
 	db, derr := global.Database().Get("platform")
 	if derr != nil {
-		slog.Error("queuer failed handler get db failed", "err", derr)
+		slog.ErrorContext(ctx, "queuer failed handler get db failed", "err", derr)
 		return
 	}
 
@@ -172,7 +172,7 @@ func failedHandler(ctx context.Context, msg mq.Message, err error) {
 		Payload: string(payloadBytes),
 		Reason:  xerror.StackTrace(err),
 	}); serr != nil {
-		slog.Error("queuer failed handler save failed", "err", serr)
+		slog.ErrorContext(ctx, "queuer failed handler save failed", "err", serr)
 	}
 }
 
