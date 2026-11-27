@@ -110,14 +110,16 @@ func replayListener(ctx context.Context, idArg string) error {
 		return fmt.Errorf("listener failure #%d not found", id)
 	}
 
-	engine := config.Current().Consumer.Engine
-	if engine == "" {
-		engine = "redis"
-	}
+	engine := normalizeEngine(config.Current().Consumer.Engine)
 	producer, err := mqhelper.EngineProducer(engine)
 	if err != nil {
 		return fmt.Errorf("replay needs consumer engine %q: %w", engine, err)
 	}
+	// 重放生产者按次构造按次释放：Start 建连（redis/kafka/rabbit 连接型驱动必经）
+	if err := producer.Start(ctx); err != nil {
+		return fmt.Errorf("replay producer start (engine %q): %w", engine, err)
+	}
+	defer func() { _ = producer.Shutdown(ctx) }()
 
 	if err := producer.Produce(ctx, rec.Topic, []byte(rec.Msg)); err != nil {
 		return fmt.Errorf("replay listener #%d: %w", id, err)

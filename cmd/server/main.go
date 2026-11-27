@@ -1,6 +1,8 @@
 package main
 
 import (
+	"server-api/internal/server/queuer"
+
 	"flag"
 	"fmt"
 	"log"
@@ -76,6 +78,10 @@ func main() {
 
 	// 装配清单：登记各模块的面/任务/命令/消费者（含 cmd 模式的命令注册）
 	modules.RegisterAll()
+
+	// 平台级命令（失败闭环 failed:list/replay/mark：消费运行器域自带；
+	// 不进 modules 清单——模块清单归 mooth 独占生成）
+	queuer.RegisterCommands()
 
 	// command 命令
 	if flagMode == "cmd" || flagMode == "command" {

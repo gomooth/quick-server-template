@@ -82,6 +82,16 @@ github.com/gomooth/httpsqs v0.2.0 h1:Q564rGEWafeSdCS2LH3/07X0zE/XKJlPW3W71vGK1XU
 github.com/gomooth/httpsqs v0.2.0/go.mod h1:XOF8P8fdEHdgjJGO4rD0pEB7ZZI1wVRteapewDDXF4k=
 github.com/gomooth/locker v0.2.0 h1:dGRd68ybdBfX6wFQ2gDrmwqrHEl9TbsdOJmNkm1/s6Q=
 github.com/gomooth/locker v0.2.0/go.mod h1:uJhFtEKKCwbcGyH2mXpwo8tQHI/ihu54z0Ojf2MTTaI=
+github.com/gomooth/mq v0.1.0 h1:IJKOgefM6G+gqNttX7OpgaU1S0FoNIHdzgkfAocRW6A=
+github.com/gomooth/mq v0.1.0/go.mod h1:mP2lDWbXj8Mk6NuwhIsV/cMg4JQucj/g3FN4sQRlVZw=
+github.com/gomooth/mq-httpsqs v0.1.0 h1:dsl1/1vzKXkr4cWwMJTGdSUV2oYXAkbzBYda23LNrgQ=
+github.com/gomooth/mq-httpsqs v0.1.0/go.mod h1:uQPppaoOJh3iFEdCe+PMZyHcedrrpy22vLJkfoPmPo8=
+github.com/gomooth/mq-kafka v0.1.0 h1:5gv2SjPULKkw9OdAikcl/1ZRx+UlrTHV0tZMiT+vD98=
+github.com/gomooth/mq-kafka v0.1.0/go.mod h1:kVIxz45s+W+Ml2cr0eEj4LVwT9Mfo0SccaApUZKbTXY=
+github.com/gomooth/mq-rabbit v0.1.0 h1:lRQILpocK9EXsQp5yHu/U4sA9CzB5p9CNG/trqvSmAo=
+github.com/gomooth/mq-rabbit v0.1.0/go.mod h1:czANi6+7SR/Z2uUmtQo+p4dvIIQjMqihISfI+RKL/r4=
+github.com/gomooth/mq-redis v0.1.0 h1:ysWKPArG12DzHo9UhNPLNI+WOfVARsbDtFngavlsniM=
+github.com/gomooth/mq-redis v0.1.0/go.mod h1:vqNGdcUqKLtOEUgzEE5mB66MoNSojLhNmDSTAXzHe6M=
 github.com/gomooth/pkg v0.4.1 h1:bMTgJFcepKptJlTtiEeupDWbJX8ha0bsHq8iyOn8X9Q=
 github.com/gomooth/pkg v0.4.1/go.mod h1:TzEmVw+9H7QAP6u2Op64Udd0S+Jnm6iWry8SY7FE5EE=
 github.com/gomooth/utils v0.2.0 h1:Lw9p3TtkKLqpU9UWaPUMVsujI08WUGEbyy3qHHELLks=

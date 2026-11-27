@@ -3,8 +3,6 @@
 package modules
 
 import (
-	"server-api/internal/server/queuer"
-
 	"server-api/modules/account"
 	"server-api/modules/example"
 	sharedlang "server-api/shared/lang"
@@ -17,7 +15,4 @@ func RegisterAll() {
 
 	// 平台级命令（shared 横切设施自带）
 	sharedlang.RegisterCommands()
-
-	// 平台级命令（失败闭环：failed:list/replay/mark，消费运行器域自带）
-	queuer.RegisterCommands()
 }

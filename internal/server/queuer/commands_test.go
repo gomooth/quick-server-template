@@ -2,6 +2,8 @@ package queuer
 
 import (
 	"context"
+	goredis "github.com/redis/go-redis/v9"
+	"github.com/alicebob/miniredis/v2"
 	"strconv"
 	"sync/atomic"
 	"testing"
@@ -148,4 +150,45 @@ func unregisterProducerForQueuerTest(name string) {}
 // itoa 简化 strconv 包装。
 func itoa(v uint64) string {
 	return strconv.FormatUint(v, 10)
+}
+
+// TestReplayListenerRealProducer C-1 回归：真实 redis 生产者经 replay 全链路
+// （EngineProducer→Start→Produce 落队列——Start 缺失即败，终审探针实证的缺陷）。
+func TestReplayListenerRealProducer(t *testing.T) {
+	mr := miniredis.RunT(t)
+
+	db, err := global.Database().Get("platform")
+	require.NoError(t, err)
+	t.Cleanup(func() { db.Exec("DELETE FROM failed_listeners WHERE topic = 'fl-real-replay'") })
+
+	savedCE := config.Current().Consumer.Engine
+	savedAddr := config.Current().Producer.Redis.Addr
+	config.Current().Consumer.Engine = "redis"
+	config.Current().Producer.Redis.Addr = mr.Addr()
+	t.Cleanup(func() {
+		config.Current().Consumer.Engine = savedCE
+		config.Current().Producer.Redis.Addr = savedAddr
+	})
+
+	ctx := context.Background()
+	require.NoError(t, failedstore.SaveListenerFailure(ctx, db, failedstore.ListenerFailure{
+		Group: "g", Topic: "fl-real-replay", Msg: "real-body", Reason: "boom",
+	}))
+	recs, _, err := failedstore.ListFailures(ctx, db, "listeners", 0, 50)
+	require.NoError(t, err)
+	var id uint64
+	for _, r := range recs {
+		if r.Topic == "fl-real-replay" {
+			id = r.ID
+		}
+	}
+	require.NotZero(t, id)
+
+	require.NoError(t, runReplay(ctx, map[string]string{"target": "listeners", "id": strconv.FormatUint(id, 10)}))
+
+	client := goredis.NewClient(&goredis.Options{Addr: mr.Addr()})
+	defer client.Close()
+	n, err := client.LLen(ctx, "queue:fl-real-replay").Result()
+	require.NoError(t, err)
+	assert.Equal(t, int64(1), n, "replay 应经真实生产者投回原 topic")
 }

@@ -18,11 +18,11 @@ require (
 	github.com/gin-contrib/sessions v1.1.4
 	github.com/gin-gonic/gin v1.12.0
 	github.com/gomooth/locker v0.2.0
-	github.com/gomooth/mq v0.0.0
-	github.com/gomooth/mq-httpsqs v0.0.0
-	github.com/gomooth/mq-kafka v0.0.0
-	github.com/gomooth/mq-rabbit v0.0.0
-	github.com/gomooth/mq-redis v0.0.0
+	github.com/gomooth/mq v0.1.0
+	github.com/gomooth/mq-httpsqs v0.1.0
+	github.com/gomooth/mq-kafka v0.1.0
+	github.com/gomooth/mq-rabbit v0.1.0
+	github.com/gomooth/mq-redis v0.1.0
 	github.com/gomooth/pkg v0.4.1
 	github.com/gomooth/utils v0.2.0
 	github.com/gomooth/xerror v0.1.0
@@ -139,14 +139,3 @@ require (
 	gorm.io/driver/mysql v1.6.0 // indirect
 	gorm.io/driver/postgres v1.6.3 // indirect
 )
-
-// 联调期 replace（mq 五仓拆分；发版后移除并升版本）：
-replace github.com/gomooth/mq => /Users/royee/Develop/PoeticalSoft/github.com/gomooth/mq
-
-replace github.com/gomooth/mq-kafka => /Users/royee/Develop/PoeticalSoft/github.com/gomooth/mq-kafka
-
-replace github.com/gomooth/mq-redis => /Users/royee/Develop/PoeticalSoft/github.com/gomooth/mq-redis
-
-replace github.com/gomooth/mq-httpsqs => /Users/royee/Develop/PoeticalSoft/github.com/gomooth/mq-httpsqs
-
-replace github.com/gomooth/mq-rabbit => /Users/royee/Develop/PoeticalSoft/github.com/gomooth/mq-rabbit

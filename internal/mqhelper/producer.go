@@ -82,6 +82,10 @@ func GetProducer() (mq.IProducer, error) {
 	if ferr != nil {
 		return nil, ferr
 	}
+	// 懒 Start（平台收口生命周期：连接型驱动建连；业务方拿到即可 Produce）
+	if serr := p.Start(context.Background()); serr != nil {
+		return nil, xerror.Wrap(serr, "mq producer start failed")
+	}
 	producer = p
 	return producer, nil
 }

@@ -6,7 +6,7 @@ import (
 	"os"
 	"testing"
 
-	"github.com/alicebob/miniredis/v2"
+	"github.com/gomooth/mq"
 
 	"server-api/internal/config"
 	"server-api/internal/mqhelper"
@@ -101,32 +101,32 @@ func TestStartRejectsUnknownEngine(t *testing.T) {
 }
 
 // TestQueuerShutdownReleasesProducer queuer 关闭时释放 producer
-// （自 c460b2c 恢复；引擎 Start 真实拨号，进程内 miniredis 供给地址——
-// 零外部服务纪律下的真实链路）。
+// （自 c460b2c 恢复；GetProducer 懒 Start 后假地址 fail-fast，
+// 改 fake 生产者工厂锚定释放语义——连接语义由 mqhelper/驱动仓测试覆盖）。
 func TestQueuerShutdownReleasesProducer(t *testing.T) {
-	mr := miniredis.RunT(t)
-
-	savedAddr := config.Current().Consumer.Redis.Addr
-	savedEngine := config.Current().Consumer.Engine
-	config.Current().Consumer.Redis.Addr = mr.Addr()
-	config.Current().Consumer.Engine = "redis"
-	t.Cleanup(func() {
-		config.Current().Consumer.Redis.Addr = savedAddr
-		config.Current().Consumer.Engine = savedEngine
+	t.Cleanup(func() {})
+	mqhelper.RegisterProducer("test-release", func() (mq.IProducer, error) {
+		return &fakeReleaseProducer{}, nil
 	})
 
-	savedPEngine := config.Current().Producer.Engine
-	savedAddrs := config.Current().Producer.Kafka.Addrs
-	config.Current().Producer.Engine = "kafka"
-	config.Current().Producer.Kafka.Addrs = []string{"127.0.0.1:1"}
-	t.Cleanup(func() {
-		config.Current().Producer.Engine = savedPEngine
-		config.Current().Producer.Kafka.Addrs = savedAddrs
+	// 消费引擎用专属「无消费者」假引擎走 skip 路径（全局 registry 有其他测试
+	// 累积的 redis/kafka 登记项，真引擎会走 Start 拨号）
+	mqhelper.RegisterEngine("test-skip-release-engine", func() (mq.IConsumeServer, error) {
+		return &fakeConsumeServerShell{}, nil
 	})
 
-	// 懒构造 producer（假地址，不真连）
-	_, err := mqhelper.GetProducer()
+	savedPE := config.Current().Producer.Engine
+	savedCE := config.Current().Consumer.Engine
+	config.Current().Producer.Engine = "test-release"
+	config.Current().Consumer.Engine = "test-skip-release-engine"
+	t.Cleanup(func() {
+		config.Current().Producer.Engine = savedPE
+		config.Current().Consumer.Engine = savedCE
+	})
+
+	p, err := mqhelper.GetProducer()
 	require.NoError(t, err)
+	require.NotNil(t, p)
 
 	svr := New(context.Background())
 	require.NoError(t, svr.Start(context.Background())) // 无匹配消费者 → skip 路径
@@ -134,6 +134,18 @@ func TestQueuerShutdownReleasesProducer(t *testing.T) {
 
 	_, err = mqhelper.GetProducer()
 	assert.Error(t, err, "queuer 关闭应已释放 producer（禁止复用已关闭实例）")
+}
+
+// fakeReleaseProducer 无状态假生产者（释放语义锚定）。
+type fakeReleaseProducer struct{}
+
+func (f *fakeReleaseProducer) Start(ctx context.Context) error    { return nil }
+func (f *fakeReleaseProducer) Shutdown(ctx context.Context) error { return nil }
+func (f *fakeReleaseProducer) Produce(ctx context.Context, dest string, message []byte, opts ...mq.ProduceOption) error {
+	return nil
+}
+func (f *fakeReleaseProducer) ProduceBatch(ctx context.Context, dest string, messages [][]byte, opts ...mq.ProduceOption) error {
+	return nil
 }
 
 // TestRabbitEngineWired rabbit 引擎已接线（engines.go 注册，Review Focus 4 锚）。
@@ -158,3 +170,17 @@ func TestFilterConsumersRabbitmq(t *testing.T) {
 	entries := filterConsumers("rabbitmq")
 	require.NotEmpty(t, entries, "rabbitmq 引擎应能过滤出登记消费者")
 }
+
+
+// fakeConsumeServerShell IConsumeServer 空壳（skip 路径引擎壳）。
+type fakeConsumeServerShell struct{}
+
+func (f *fakeConsumeServerShell) Register(dest string, handler mq.IHandler, opts ...mq.RegisterOption) error {
+	return nil
+}
+func (f *fakeConsumeServerShell) Start(ctx context.Context) error    { return nil }
+func (f *fakeConsumeServerShell) Shutdown(ctx context.Context) error { return nil }
+func (f *fakeConsumeServerShell) HealthCheck(ctx context.Context) error {
+	return nil
+}
+func (f *fakeConsumeServerShell) Count() uint { return 0 }

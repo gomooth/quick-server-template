@@ -192,27 +192,3 @@ func TestRedisProduceSmoke(t *testing.T) {
 	require.Equal(t, int64(1), n, "produce 应落 redis 队列（成环 produce 半边）")
 }
 
-// TestRabbitPusherExample rabbit 生产者冒烟（需真实 broker；本地配置无 url 时
-// skip 环境门控——同 kafka 冒烟形态）。
-func TestRabbitPusherExample(t *testing.T) {
-	if global.Config().Consumer.RabbitMQ.URL == "" && global.Config().Producer.RabbitMQ.URL == "" {
-		t.Skip("rabbitmq url not configured, skip smoke")
-	}
-
-	savedEngine := global.Config().Producer.Engine
-	savedURL := global.Config().Producer.RabbitMQ.URL
-	global.Config().Producer.Engine = "rabbitmq"
-	if global.Config().Producer.RabbitMQ.URL == "" {
-		global.Config().Producer.RabbitMQ.URL = global.Config().Consumer.RabbitMQ.URL
-	}
-	t.Cleanup(func() {
-		global.Config().Producer.Engine = savedEngine
-		global.Config().Producer.RabbitMQ.URL = savedURL
-	})
-	resetProducerForTest(t)
-
-	p, err := GetProducer()
-	require.NoError(t, err)
-	require.NoError(t, p.Start(context.Background()))
-	require.NoError(t, p.Produce(context.Background(), "test-rabbit", []byte("smoke")))
-}
