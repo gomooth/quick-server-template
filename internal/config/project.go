@@ -93,12 +93,24 @@ type ProjectConfig struct {
 		// 日志配置
 		Log logger.LogConfig `toml:"log"`
 
+		// 链路追踪配置
+		Trace Trace `toml:"trace"`
+
 		// 管理后台配置
 		Admin struct {
 			Account  string // 管理员帐号
 			Password string // 管理员密码
 		}
 	}
+}
+
+// Trace 链路追踪配置（[app.trace]，装配见 internal/telemetry）。
+type Trace struct {
+	Enabled      bool    `toml:"enabled"`       // 是否启用链路追踪（关闭 = 全局 noop，零开销）
+	OtlpEndpoint string  `toml:"otlp_endpoint"` // OTLP collector 地址（host:port，http:// 前缀自动剥离；空 = 不上报）
+	SampleRatio  float64 `toml:"sample_ratio"`  // 采样率（0-1，越界收敛；0 = 全丢弃、1 = 全采样）
+	DbSpan       bool    `toml:"db_span"`       // 是否生成数据库 span（GORM 插件）
+	RedisSpan    bool    `toml:"redis_span"`    // 是否生成 Redis span（go-redis hook）
 }
 
 type httpServerConfig struct {
