@@ -93,6 +93,20 @@ secret = "go-quick-server-template"
     # 是否仅打印 http 错误日志
     http_log_only_error = true
 
+    # 链路追踪（段语义详见 docs/configuration.md「链路追踪」；
+    # 本段不支持热重载，改动需重启生效）
+    [app.trace]
+    # 总开关：关闭 = 全局 noop，零开销
+    enabled = false
+    # OTLP collector 地址（host:port，http:// 前缀自动剥离；空 = 不上报，trace 仅进本地日志关联）
+    otlp_endpoint = ""
+    # 采样率（0.0~1.0，越界收敛：0 = 全丢弃、1 = 全采样）
+    sample_ratio = 1.0
+    # 是否生成数据库 SQL span（GORM 插件；火焰图深度，默认关）
+    db_span = false
+    # 是否生成 Redis 命令 span（高频调用 span 量大，默认关）
+    redis_span = false
+
 
 [data]
     # 持久存储

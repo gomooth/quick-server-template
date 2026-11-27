@@ -46,7 +46,7 @@ modules/           → 领域模块（职责分工一级轴）
     facade.go      → 跨模块唯一契约（只读服务 + 角色常量）
   example/         → 示例模块（脚手架范本）
   modules.go       → 装配清单（mooth 独占维护，无人手工编辑）
-internal/          → 平台层（零模块 import，守护测试强制）
+internal/          → 平台层（零模块 import，守护测试强制；otel SDK 只进 internal/telemetry）
   bootstrap/ config/ database/ httpserver/ logger/ registry/ mqhelper/ archtest/
   store/           → 平台持久化 store 子树（failedstore/langstore，gorm 不出平台）
   server/          → 端口与运行器子树（包独立：边界完整 + 管理聚合）

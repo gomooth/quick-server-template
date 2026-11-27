@@ -13,6 +13,15 @@ paths:
   - 自定义场景 `SetupTestWithOptions()` 按选项初始化
   - 初始化时，必须断言 error 为 nil
 - 使用标准库 `testing` + `github.com/stretchr/testify` 断言 assert(常规) / require(致命)
+
+## 真实 HTTP 可达性验证（响应头/首刷行为）
+
+`httptest.ResponseRecorder` 不冻结头图，**验证不了「客户端实际收到什么」**（如响应头 traceparent 注入）。凡断言响应头可达性、首刷时序的行为，一律走 `httptest.NewServer(handler)` 发真实请求、从 `resp.Header` 断言（先例：`internal/httpserver/trace_integration_test.go` 的 `doRealRequest`）。
+
+## 全局态清理纪律
+
+- 测试内改 `config.Current().App.Trace` 等内存态 + `telemetry.Init()`/`Reset()` 的，必须用 `t.Cleanup(telemetry.Reset)`——**helper 函数内的 `defer Reset()` 会随 helper 返回提前触发**（先例注释见 `trace_context_test.go`）。
+- 跨包共享的包级生命周期标志（如 `global` 的 released）泄漏会炸同进程其他包的测试：用例尾部 `t.Cleanup` 复位（先例：`internal/global/release_test.go`）。
 - Mock 接口用 `testify/mock`，单元测试避免对 DB/HTTP 真实调用
 
 ### SetupOptions 详解
