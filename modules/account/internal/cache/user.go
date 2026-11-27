@@ -8,8 +8,8 @@ import (
 	"server-api/modules/account/internal/model"
 	"time"
 
-	"github.com/gomooth/pkg/framework/dbcache"
-	"github.com/gomooth/pkg/framework/dbquery"
+	"github.com/gomooth/framework/dbcache"
+	"github.com/gomooth/framework/dbquery"
 
 	"github.com/gomooth/xerror"
 )

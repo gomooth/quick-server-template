@@ -16,7 +16,7 @@ import (
 	"server-api/shared/lang"
 	"time"
 
-	"github.com/gomooth/pkg/framework/app"
+	"github.com/gomooth/framework/app"
 
 	"github.com/gomooth/xerror"
 

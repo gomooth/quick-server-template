@@ -23,7 +23,7 @@ import (
 	"server-api/internal/telemetry"
 	"server-api/testhelper"
 
-	pkgtelemetry "github.com/gomooth/pkg/framework/telemetry"
+	pkgtelemetry "github.com/gomooth/framework/telemetry"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 	"go.opentelemetry.io/otel"

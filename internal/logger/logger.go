@@ -4,7 +4,7 @@ import (
 	"log/slog"
 	"path"
 
-	pkglogger "github.com/gomooth/pkg/framework/logger"
+	pkglogger "github.com/gomooth/framework/logger"
 )
 
 const defaultLogPath = "storage/logs"

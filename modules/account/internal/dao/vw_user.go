@@ -9,8 +9,8 @@ import (
 	"server-api/modules/account/internal/filter"
 	"server-api/modules/account/internal/model"
 
-	"github.com/gomooth/pkg/framework/dbquery"
-	"github.com/gomooth/pkg/framework/dbrepo"
+	"github.com/gomooth/framework/dbquery"
+	"github.com/gomooth/framework/dbrepo"
 
 	"github.com/gomooth/xerror"
 	"github.com/gomooth/xerror/xcode"

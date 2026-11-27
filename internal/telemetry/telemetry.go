@@ -24,7 +24,7 @@ import (
 
 	"server-api/internal/config"
 
-	pkgtelemetry "github.com/gomooth/pkg/framework/telemetry"
+	pkgtelemetry "github.com/gomooth/framework/telemetry"
 )
 
 // otelProvider 自实现 pkgtelemetry.Provider：TracerProvider 返回 sdk

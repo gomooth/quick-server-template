@@ -2,13 +2,6 @@ module server-api
 
 go 1.27.0
 
-//replace github.com/gomooth/pkg => /Users/royee/Develop/PoeticalSoft/github.com/gomooth/pkg
-
-//replace github.com/gomooth/utils => /Users/royee/Develop/PoeticalSoft/github.com/gomooth/utils
-//replace github.com/gomooth/xerror => /Users/royee/Develop/PoeticalSoft/github.com/gomooth/xerror
-//replace github.com/gomooth/locker => /Users/royee/Develop/PoeticalSoft/github.com/gomooth/locker
-//replace github.com/gomooth/httpsqs => /Users/royee/Develop/PoeticalSoft/github.com/gomooth/httpsqs
-
 require (
 	github.com/BurntSushi/toml v1.5.0
 	github.com/alicebob/miniredis/v2 v2.41.0
@@ -17,16 +10,17 @@ require (
 	github.com/fsnotify/fsnotify v1.9.0
 	github.com/gin-contrib/sessions v1.1.4
 	github.com/gin-gonic/gin v1.12.0
+	github.com/gomooth/framework v0.1.0
 	github.com/gomooth/locker v0.2.0
-	github.com/gomooth/mq v0.1.0
-	github.com/gomooth/mq-httpsqs v0.1.0
-	github.com/gomooth/mq-kafka v0.1.0
-	github.com/gomooth/mq-rabbit v0.1.0
-	github.com/gomooth/mq-redis v0.1.0
-	github.com/gomooth/pkg v0.4.1
+	github.com/gomooth/mq v0.2.0
+	github.com/gomooth/mq-httpsqs v0.2.0
+	github.com/gomooth/mq-kafka v0.2.0
+	github.com/gomooth/mq-rabbit v0.2.0
+	github.com/gomooth/mq-redis v0.2.0
+	github.com/gomooth/pkg v0.6.0
 	github.com/gomooth/utils v0.2.0
 	github.com/gomooth/xerror v0.1.0
-	github.com/redis/go-redis/v9 v9.19.0
+	github.com/redis/go-redis/v9 v9.24.1
 	github.com/robfig/cron/v3 v3.0.1
 	github.com/stretchr/testify v1.12.1
 	github.com/ulule/limiter/v3 v3.11.2
@@ -66,7 +60,7 @@ require (
 	github.com/go-playground/universal-translator v0.18.2 // indirect
 	github.com/go-playground/validator/v10 v10.30.6 // indirect
 	github.com/go-resty/resty/v2 v2.17.2 // indirect
-	github.com/go-sql-driver/mysql v1.10.2 // indirect
+	github.com/go-sql-driver/mysql v1.11.0 // indirect
 	github.com/goccy/go-json v0.10.6 // indirect
 	github.com/goccy/go-yaml v1.19.2 // indirect
 	github.com/golang-jwt/jwt/v5 v5.3.1 // indirect
@@ -122,7 +116,7 @@ require (
 	go.opentelemetry.io/auto/sdk v1.2.1 // indirect
 	go.opentelemetry.io/otel/exporters/otlp/otlptrace v1.47.0 // indirect
 	go.opentelemetry.io/proto/otlp v1.11.0 // indirect
-	go.uber.org/atomic v1.11.0 // indirect
+	go.uber.org/atomic v1.12.0 // indirect
 	go.yaml.in/yaml/v2 v2.4.4 // indirect
 	go.yaml.in/yaml/v3 v3.0.5 // indirect
 	golang.org/x/arch v0.29.0 // indirect

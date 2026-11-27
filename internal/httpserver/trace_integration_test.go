@@ -21,7 +21,7 @@ import (
 	"server-api/testhelper"
 
 	"github.com/gin-gonic/gin"
-	pkgtelemetry "github.com/gomooth/pkg/framework/telemetry"
+	pkgtelemetry "github.com/gomooth/framework/telemetry"
 	mqredis "github.com/gomooth/mq-redis"
 	"github.com/redis/go-redis/v9"
 	"github.com/stretchr/testify/assert"

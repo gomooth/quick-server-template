@@ -12,7 +12,7 @@ import (
 
 	"github.com/gin-gonic/gin"
 
-	"github.com/gomooth/pkg/framework/app"
+	"github.com/gomooth/framework/app"
 	"github.com/gomooth/pkg/http/middleware"
 	"github.com/gomooth/xerror"
 )

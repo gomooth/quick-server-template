@@ -10,7 +10,7 @@ import (
 
 	"github.com/gomooth/xerror"
 
-	"github.com/gomooth/pkg/framework/app"
+	"github.com/gomooth/framework/app"
 	"github.com/gomooth/pkg/job"
 
 	"github.com/robfig/cron/v3"

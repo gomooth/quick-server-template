@@ -9,7 +9,7 @@ import (
 	"server-api/internal/httpserver"
 	"server-api/internal/registry"
 
-	"github.com/gomooth/pkg/framework/app"
+	"github.com/gomooth/framework/app"
 	"github.com/gomooth/xerror"
 )
 

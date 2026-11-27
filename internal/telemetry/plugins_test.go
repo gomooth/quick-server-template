@@ -19,8 +19,8 @@ import (
 	"server-api/internal/telemetry"
 	"server-api/testhelper"
 
-	"github.com/gomooth/pkg/framework/dbutil"
-	pkgtelemetry "github.com/gomooth/pkg/framework/telemetry"
+	"github.com/gomooth/framework/dbutil"
+	pkgtelemetry "github.com/gomooth/framework/telemetry"
 	"github.com/redis/go-redis/v9"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"

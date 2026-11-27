@@ -184,7 +184,7 @@ secret = "go-quick-server-template"
 
 # 消息消费者
 [consumer]
-    # 消费引擎：redis（默认）/ kafka / httpsqs
+    # 消费引擎：redis（默认）/ kafka / httpsqs / rabbitmq
     engine = "redis"
     [consumer.kafka]
     addrs   = ["127.0.0.1:9092"]
@@ -215,7 +215,7 @@ secret = "go-quick-server-template"
     db      = 3
 
     [producer.httpsqs]
-    addr    = "127.0.0.1:1818"
+    addr    = "127.0.0.1:1218"
     auth    = ""
     timeout = 3
 

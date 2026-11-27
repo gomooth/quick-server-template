@@ -96,7 +96,7 @@ if err != nil { ... }
 err = pusher.Produce(ctx, consumer.TopicExampleData, []byte("message"))
 ```
 
-配置来自 `[producer]` 段（现仅 kafka；Phase 2 多引擎化：`[producer].engine` 显式必填 + 引擎段配齐）。生产者的生命周期由 queuer 运行器 Shutdown 统一收口，业务方勿自管。
+配置来自 `[producer]` 段（`engine` 显式必填无缺省——未配置即报错；kafka/redis/httpsqs/rabbitmq 四引擎段已配齐）。生产者由 GetProducer 懒构造懒建连（拿到即可 Produce），生命周期由 queuer 运行器 Shutdown 统一收口，业务方勿自管。
 
 ## 引擎裁剪（克隆者）
 

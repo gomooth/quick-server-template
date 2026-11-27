@@ -1,9 +1,8 @@
-// engines.go 全仓唯一 MQ 消费引擎 wiring 点（spec §5.5）：
-// 消费引擎经 mqhelper.RegisterEngine 登记，queuer 运行器按
-// [consumer].engine 查表构造（注册表与 job/command/consumer 的
-// registry 模式同构）。删引擎 = 删对应两行 + go mod tidy。
-// 已知例外（Phase 2 收敛）：internal/mqhelper/producer.go 仍
-// import mq-kafka（生产侧注册表化归 Phase 2）。
+// engines.go 全仓唯一 MQ 驱动 wiring 点（spec §5.5）：
+// 消费与生产引擎经 mqhelper.RegisterEngine/RegisterProducer 登记，
+// queuer 运行器按 [consumer].engine 查表构造（注册表与 job/command/
+// consumer 的 registry 模式同构）。删引擎 = 删对应注册块 + go mod tidy；
+// 本文件之外（含 server.go 与 mqhelper）零驱动 import。
 package queuer
 
 import (

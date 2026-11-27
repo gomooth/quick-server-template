@@ -7,7 +7,7 @@ import (
 	"server-api/modules/account/internal/model"
 	"server-api/shared/ecode"
 
-	"github.com/gomooth/pkg/framework/dbquery"
+	"github.com/gomooth/framework/dbquery"
 	"github.com/gomooth/utils/userutil"
 
 	"github.com/gomooth/xerror"

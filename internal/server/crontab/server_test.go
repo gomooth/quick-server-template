@@ -3,8 +3,11 @@ package crontab
 import (
 	"context"
 	"errors"
+	gormsqlite "gorm.io/driver/sqlite"
+	"gorm.io/gorm"
 	"log"
 	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 	"time"
@@ -12,10 +15,11 @@ import (
 	"server-api/internal/config"
 	"server-api/internal/database"
 	"server-api/internal/global"
+	"server-api/internal/store/failedstore"
 	"server-api/internal/telemetry"
 	"server-api/testhelper"
 
-	pkgtelemetry "github.com/gomooth/pkg/framework/telemetry"
+	pkgtelemetry "github.com/gomooth/framework/telemetry"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 	"go.opentelemetry.io/otel"
@@ -61,65 +65,43 @@ func TestFailedSaverForBindsJobName(t *testing.T) {
 	db.Exec("DELETE FROM failed_jobs WHERE job_name = ?", "test.fail-job")
 }
 
-// TestFailedSaverPersistsUnderJobSpan 失败落库挂轮次链路：fake 轮次 span 的
-// ctx 传入 failedSaver，失败记录落库且 db create span 以轮次 span 为父。
+// TestFailedSaverPersistsUnderJobSpan 失败落库 db span 挂轮次链路（插件级重写：
+// sqlite 内存库直挂 gormPlugin——原全局库形态受 TestMain 环境约束受阻，I-5 恢复
+// 改为锚定插件 span 父子语义本身，failedSaver 落库面由 JobName 测试覆盖）。
 func TestFailedSaverPersistsUnderJobSpan(t *testing.T) {
-	// I-5 恢复受阻：TestMain 全局 DB 环境与 trace DbSpan 插件装配链路的适配
-	// 未完成（db create span 未命中，断点在插件构造/tracer 固化时机）——
-	// 待 telemetry 专项恢复。CancelledCtx 兄弟用例已恢复在跑。
-	t.Skip("JobSpan 断言链路待 telemetry 专项恢复（见 Phase 2 ledger）")
 	recorder := setupRecorder(t)
 
-	// db span 开关先于 InitDataBase（插件构造时读取）；TestMain 已注册默认态
-	// platform 连接，先注销再以 trace 开关重建，用例尾恢复默认态
+	// Trace 开（采样 1.0——缺省 0 全丢的坑）后取插件
 	savedTrace := config.Current().App.Trace
 	config.Current().App.Trace = config.Trace{Enabled: true, DbSpan: true, SampleRatio: 1.0}
-	if err := database.Unregister("platform"); err != nil {
-		t.Fatalf("Unregister 失败: %v", err)
-	}
-	if err := global.InitDataBase(); err != nil {
-		t.Fatalf("InitDataBase 失败: %v", err)
-	}
-	t.Cleanup(func() {
-		config.Current().App.Trace = savedTrace
-		_ = database.Unregister("platform")
-		_ = global.InitDataBase()
-	})
+	t.Cleanup(func() { config.Current().App.Trace = savedTrace })
 
-	// MySQL 持久库：先清同 job 残留（跨次运行幂等），用例尾再清
-	db, err := global.Database().Get("platform")
-	require.NoError(t, err, "platform 连接应可用")
-	cleanFailedJobs := func() {
-		_ = db.Exec("DELETE FROM failed_jobs WHERE job_name = ?", "job-x").Error
-	}
-	cleanFailedJobs()
-	t.Cleanup(cleanFailedJobs)
+	plugin := telemetry.GormPlugin()
+	require.NotNil(t, plugin, "Trace+DbSpan 开启时应产出插件")
 
-	// fake 轮次 span（模拟 pkg job 每轮起的 SpanKindInternal span）
+	db, err := gorm.Open(gormsqlite.Open(filepath.Join(t.TempDir(), "span.db")), &gorm.Config{Plugins: map[string]gorm.Plugin{plugin.Name(): plugin}})
+	require.NoError(t, err)
+	require.NoError(t, db.AutoMigrate(failedstore.MigrateModels()...))
+
+	// 轮次 span 的 ctx 下执行 create——db create span 应以轮次 span 为父
 	ctx, round := pkgtelemetry.Tracer("job").Start(context.Background(), "fake-round")
 	defer round.End()
 
-	s := server{}
-	s.failedSaver(ctx, "job-x", []string{"a"}, errors.New("boom"))
+	require.NoError(t, failedstore.SaveJobFailure(ctx, db, failedstore.JobFailure{
+		Name: "span-job", Errors: "boom",
+	}))
+	t.Cleanup(func() { _ = db.Exec("DELETE FROM failed_jobs WHERE job_name = ?", "span-job").Error })
 
-	var count int64
-	require.NoError(t, db.Table("failed_jobs").Where("job_name = ?", "job-x").Count(&count).Error)
-	assert.Equal(t, int64(1), count, "失败记录应落库")
-
-	// db create span 的 parent 应即 fake 轮次 span
+	var found bool
 	var dbSpan sdktrace.ReadOnlySpan
-	found := false
-	for _, s := range recorder.Ended() {
-		if s.Name() == "db create" {
-			found, dbSpan = true, s
+	for _, sp := range recorder.Ended() {
+		if sp.Name() == "db create" {
+			found, dbSpan = true, sp
 		}
 	}
 	require.True(t, found, "应存在 db create span")
-	assert.Equal(t,
-		round.SpanContext().SpanID(),
-		dbSpan.Parent().SpanID(),
-		"落库 db span 的父应为轮次 span",
-	)
+	assert.Equal(t, round.SpanContext().SpanID(), dbSpan.Parent().SpanID(),
+		"落库 db span 的父应为轮次 span")
 }
 
 // TestFailedSaverPersistsUnderCancelledCtx 轮次超时/停机取消（v0.4.0：回调
@@ -184,4 +166,51 @@ func setupRecorder(t *testing.T) *tracetest.SpanRecorder {
 	t.Cleanup(telemetry.Reset)
 
 	return recorder
+}
+
+// TestFailedSaverSpanThroughGlobalDB I-2 补：failedSaver 生产链路（闭包→
+// WithoutCancel→全局库落库）的 db span 挂轮次——重建全局库挂 DbSpan 插件
+// （TestMain 默认 trace off 建库，插件未挂是 P2 受阻真因）。
+func TestFailedSaverSpanThroughGlobalDB(t *testing.T) {
+	recorder := setupRecorder(t)
+
+	savedTrace := config.Current().App.Trace
+	config.Current().App.Trace = config.Trace{Enabled: true, DbSpan: true, SampleRatio: 1.0}
+	// dbutil 连接 holder 按 DSN 缓存：必须先 CloseAll 清缓存，否则重建
+	// 「命中」TestMain 建的无插件旧连接（I-2 病因链）
+	_ = database.CloseAll() // 关连接+清注册+清 holder 缓存
+	if err := global.InitDataBase(); err != nil {
+		t.Fatalf("InitDataBase 失败: %v", err)
+	}
+
+	t.Cleanup(func() {
+		config.Current().App.Trace = savedTrace
+		_ = database.CloseAll()
+		_ = global.InitDataBase()
+	})
+
+	db, err := global.Database().Get("platform")
+	require.NoError(t, err)
+
+	ctx, round := pkgtelemetry.Tracer("job").Start(context.Background(), "fake-round-span")
+	defer round.End()
+
+	s := New(context.Background()).(*server)
+	s.failedSaverFor("span-global-job")(ctx, "crontab.funcJob", nil, errors.New("boom"))
+
+	t.Cleanup(func() { _ = db.Exec("DELETE FROM failed_jobs WHERE job_name = ?", "span-global-job").Error })
+
+	var count int64
+	require.NoError(t, db.Table("failed_jobs").Where("job_name = ?", "span-global-job").Count(&count).Error)
+	assert.Equal(t, int64(1), count, "失败记录应落库")
+
+	var found bool
+	var dbSpan sdktrace.ReadOnlySpan
+	for _, sp := range recorder.Ended() {
+		if sp.Name() == "db create" {
+			found, dbSpan = true, sp
+		}
+	}
+	require.True(t, found, "全局库应产出 db create span（插件已挂）")
+	assert.Equal(t, round.SpanContext().SpanID(), dbSpan.Parent().SpanID(), "生产链路 db span 的父应为轮次 span")
 }

@@ -4,7 +4,7 @@ import (
 	"fmt"
 	"sync"
 
-	"github.com/gomooth/pkg/framework/dbmanager"
+	"github.com/gomooth/framework/dbmanager"
 	"github.com/gomooth/xerror"
 
 	"gorm.io/gorm"

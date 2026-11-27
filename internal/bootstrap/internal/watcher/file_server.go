@@ -5,7 +5,7 @@ import (
 	"log/slog"
 	"path/filepath"
 
-	"github.com/gomooth/pkg/framework/app"
+	"github.com/gomooth/framework/app"
 	"github.com/gomooth/xerror"
 
 	"github.com/fsnotify/fsnotify"

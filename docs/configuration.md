@@ -22,7 +22,7 @@ db_connect = "platform"   # 模块使用的数据库连接名（默认 platform�
 
 ## 消费引擎
 
-`[consumer].engine`：`redis`（默认）/ `kafka` / `httpsqs`——由 queuer 运行器读取，
+`[consumer].engine`：`redis`（默认）/ `kafka` / `httpsqs` / `rabbitmq`——由 queuer 运行器读取，
 非法值启动报错不静默空转。
 
 引擎构造经 `internal/server/queuer/engines.go` 注册表（平台唯一 wiring 点）。**所选

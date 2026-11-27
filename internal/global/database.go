@@ -19,9 +19,9 @@ import (
 
 	"github.com/redis/go-redis/v9"
 
+	"github.com/gomooth/framework/dbmanager"
+	"github.com/gomooth/framework/dbutil"
 	"github.com/gomooth/locker"
-	"github.com/gomooth/pkg/framework/dbmanager"
-	"github.com/gomooth/pkg/framework/dbutil"
 
 	"github.com/gomooth/xerror"
 )

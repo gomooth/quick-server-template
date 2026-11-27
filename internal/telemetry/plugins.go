@@ -16,7 +16,7 @@ import (
 
 	"server-api/internal/config"
 
-	pkgtelemetry "github.com/gomooth/pkg/framework/telemetry"
+	pkgtelemetry "github.com/gomooth/framework/telemetry"
 )
 
 // span 属性键：db.system 取 Dialector 名（sqlite/mysql/...），与
