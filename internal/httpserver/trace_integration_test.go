@@ -205,7 +205,7 @@ func TestTraceMQRedisProducerMessageCarriesTraceparent(t *testing.T) {
 	queue := fmt.Sprintf("trace-smoke:%d", time.Now().UnixNano())
 	t.Cleanup(func() { _ = client.Del(context.Background(), "queue:"+queue).Err() })
 
-	producer := mqredis.NewProducer(addr)
+	producer := mqredis.NewProducer(mqredis.ProducerConfig{Addr: addr})
 	require.NoError(t, producer.Start(context.Background()), "redis producer 应启动成功")
 	t.Cleanup(func() { _ = producer.Shutdown(context.Background()) })
 

@@ -4,11 +4,13 @@ import (
 	"context"
 	"log"
 	"os"
+	"sync/atomic"
 	"testing"
 
 	"server-api/internal/global"
 	"server-api/testhelper"
 
+	"github.com/gomooth/mq"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 )
@@ -37,11 +39,17 @@ func TestGetProducerWithoutAddrs(t *testing.T) {
 
 // TestGetProducerAfterShutdown 验证关闭后 GetProducer 返回 error 而非已关闭实例。
 // 历史缺陷（spec §13-8）：producer 关闭后单例不清空，GetProducer 仍返回已关闭实例。
-// NewProducer 为懒连接构造，使用假地址不会真实建连。
+// 假工厂形态（懒构造语义不变，不真实建连）。
 func TestGetProducerAfterShutdown(t *testing.T) {
-	saved := global.Config().Producer.Kafka.Addrs
-	global.Config().Producer.Kafka.Addrs = []string{"127.0.0.1:1"}
-	defer func() { global.Config().Producer.Kafka.Addrs = saved }()
+	t.Cleanup(func() { unregisterProducerForTest("test-shutdown") })
+	RegisterProducer("test-shutdown", func() (mq.IProducer, error) {
+		return &fakeProducer{id: 1}, nil
+	})
+
+	saved := global.Config().Producer.Engine
+	global.Config().Producer.Engine = "test-shutdown"
+	t.Cleanup(func() { global.Config().Producer.Engine = saved })
+	resetProducerForTest(t)
 
 	p, err := GetProducer()
 	require.NoError(t, err)
@@ -52,4 +60,98 @@ func TestGetProducerAfterShutdown(t *testing.T) {
 
 	_, err = GetProducer()
 	assert.Error(t, err, "关闭后应返回 error 而非复用已关闭实例")
+}
+
+// fakeProducer 假生产者（计数构造次数以断言单例/独立语义）。
+// 带字段：空结构体指针会被 Go 统一化（共享 zerobase 地址），Same/NotSame 失真。
+type fakeProducer struct{ id int }
+
+func (f *fakeProducer) Start(ctx context.Context) error             { return nil }
+func (f *fakeProducer) Shutdown(ctx context.Context) error           { return nil }
+func (f *fakeProducer) Produce(ctx context.Context, dest string, message []byte, opts ...mq.ProduceOption) error {
+	return nil
+}
+func (f *fakeProducer) ProduceBatch(ctx context.Context, dest string, messages [][]byte, opts ...mq.ProduceOption) error {
+	return nil
+}
+
+// TestGetProducerNoEngine [producer].engine 显式必填（Review Focus 1：
+// 空值不得静默回退任何默认引擎——防存量 kafka 部署静默切换）。
+func TestGetProducerNoEngine(t *testing.T) {
+	saved := global.Config().Producer.Engine
+	global.Config().Producer.Engine = ""
+	t.Cleanup(func() { global.Config().Producer.Engine = saved })
+
+	resetProducerForTest(t)
+	_, err := GetProducer()
+	assert.ErrorIs(t, err, ErrProducerNotConfigured, "engine 未配置应返回哨兵 ErrProducerNotConfigured")
+}
+
+// TestGetProducerLazySingleton 业务生产者懒构造单例。
+func TestGetProducerLazySingleton(t *testing.T) {
+	t.Cleanup(func() { unregisterProducerForTest("test-single") })
+	var built atomic.Int32
+	RegisterProducer("test-single", func() (mq.IProducer, error) {
+		return &fakeProducer{id: int(built.Add(1))}, nil
+	})
+
+	saved := global.Config().Producer.Engine
+	global.Config().Producer.Engine = "test-single"
+	t.Cleanup(func() { global.Config().Producer.Engine = saved })
+	resetProducerForTest(t)
+
+	p1, err := GetProducer()
+	require.NoError(t, err)
+	p2, err := GetProducer()
+	require.NoError(t, err)
+	assert.Same(t, p1, p2, "GetProducer 应返回单例")
+	assert.Equal(t, int32(1), built.Load(), "工厂只构造一次")
+}
+
+// TestEngineProducerIndependent replay 用的按引擎生产者：每次新构造、
+// 与 GetProducer 单例互不复用（两段配置独立不投错总线的前提）。
+func TestEngineProducerIndependent(t *testing.T) {
+	t.Cleanup(func() { unregisterProducerForTest("test-bus") })
+	RegisterProducer("test-bus", func() (mq.IProducer, error) {
+		return &fakeProducer{id: 99}, nil
+	})
+
+	pa, err := EngineProducer("test-bus")
+	require.NoError(t, err)
+	pb, err := EngineProducer("test-bus")
+	require.NoError(t, err)
+	assert.NotSame(t, pa, pb, "EngineProducer 每次新构造")
+
+	_, err = EngineProducer("nope-bus")
+	assert.Error(t, err, "未注册引擎应报错")
+}
+
+// TestRegisterProducerDuplicatePanics 重复注册启动期暴露。
+func TestRegisterProducerDuplicatePanics(t *testing.T) {
+	t.Cleanup(func() { unregisterProducerForTest("dup-prod") })
+	RegisterProducer("dup-prod", func() (mq.IProducer, error) { return &fakeProducer{id: 1}, nil })
+	assert.Panics(t, func() {
+		RegisterProducer("dup-prod", func() (mq.IProducer, error) { return &fakeProducer{id: 1}, nil })
+	})
+}
+
+// resetProducerForTest 重置单例态（同包私有直访）。
+func resetProducerForTest(t *testing.T) {
+	t.Helper()
+	t.Cleanup(func() {
+		producerMu.Lock()
+		producer = nil
+		producerShutdown = false
+		producerMu.Unlock()
+	})
+	producerMu.Lock()
+	producer = nil
+	producerShutdown = false
+	producerMu.Unlock()
+}
+
+func unregisterProducerForTest(name string) {
+	producerMu.Lock()
+	defer producerMu.Unlock()
+	delete(producerRegistry, name)
 }

@@ -42,9 +42,13 @@ func (s server) Start(_ context.Context) error {
 }
 
 func (s server) register(j registry.Job) {
+	// jobName 前置修复（production-ready item 4）：pkg FromCommandJob 以 %T 取
+	// 任务名，所有 job 包成同一 funcJob 适配器 → JobName 落库均为常量
+	// "crontab.funcJob"。此处闭包绑定 registry 真名覆盖传入名（存量记录
+	// 不可按名重放，只保增量）。AddJob 的日志行仍用 j.Name（真名）。
 	wrapper := job.NewCronJobWrapper(
 		job.WrapWithLogger(global.Log),
-		job.WrapWithFailedSaver(s.failedSaver),
+		job.WrapWithFailedSaver(s.failedSaverFor(j.Name)),
 	)
 
 	eid, err := s.c.AddJob(j.Spec, wrapper.FromCommandJob(s.ctx, funcJob{j.Run}))
@@ -54,6 +58,13 @@ func (s server) register(j registry.Job) {
 	}
 
 	slog.Info("cronjob register success", "name", j.Name, "entryID", int(eid))
+}
+
+// failedSaverFor 返回绑定任务名的失败落库闭包（覆盖 pkg %T 常量缺陷）。
+func (s server) failedSaverFor(name string) func(ctx context.Context, jobName string, in []string, err error) {
+	return func(ctx context.Context, jobName string, in []string, err error) {
+		s.failedSaver(ctx, name, in, err)
+	}
 }
 
 // funcJob 将 registry 的 Run 函数适配为 job.ICommandJob

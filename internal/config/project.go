@@ -156,7 +156,7 @@ type redisConfig struct {
 }
 
 type consumerConfig struct {
-	// Engine 消费引擎：redis（默认）/ kafka / httpsqs
+	// Engine 消费引擎：redis（默认）/ kafka / httpsqs / rabbitmq
 	Engine string `toml:"engine"`
 
 	Kafka struct {
@@ -170,10 +170,31 @@ type consumerConfig struct {
 		Password string `toml:"auth"`    // 密码
 		Timeout  int64  `toml:"timeout"` // 连接超时时间
 	} `toml:"httpsqs"`
+
+	RabbitMQ struct {
+		URL      string `toml:"url"`      // amqp://guest:guest@127.0.0.1:5672/
+		Exchange string `toml:"exchange"` // 交换机（默认空=默认交换机，routing key 即 queue 名）
+	} `toml:"rabbitmq"`
 }
 
 type producerConfig struct {
+	// Engine 生产引擎：显式必填、无缺省（未配置即报错，防存量 kafka 部署静默切引擎）
+	Engine string `toml:"engine"`
+
 	Kafka struct {
 		Addrs []string `toml:"addrs"`
 	}
+
+	Redis redisConfig `toml:"redis"`
+
+	HTTPSQS struct {
+		Addr       string `toml:"addr"`    // 地址
+		Password   string `toml:"auth"`    // 密码
+		TimeoutSec int64  `toml:"timeout"` // 连接超时时间（秒）
+	} `toml:"httpsqs"`
+
+	RabbitMQ struct {
+		URL      string `toml:"url"`
+		Exchange string `toml:"exchange"`
+	} `toml:"rabbitmq"`
 }

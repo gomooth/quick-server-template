@@ -115,9 +115,14 @@ func TestQueuerShutdownReleasesProducer(t *testing.T) {
 		config.Current().Consumer.Engine = savedEngine
 	})
 
+	savedPEngine := config.Current().Producer.Engine
 	savedAddrs := config.Current().Producer.Kafka.Addrs
+	config.Current().Producer.Engine = "kafka"
 	config.Current().Producer.Kafka.Addrs = []string{"127.0.0.1:1"}
-	t.Cleanup(func() { config.Current().Producer.Kafka.Addrs = savedAddrs })
+	t.Cleanup(func() {
+		config.Current().Producer.Engine = savedPEngine
+		config.Current().Producer.Kafka.Addrs = savedAddrs
+	})
 
 	// 懒构造 producer（假地址，不真连）
 	_, err := mqhelper.GetProducer()

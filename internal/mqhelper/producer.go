@@ -1,3 +1,8 @@
+// Package mqhelper 之生产者注册表：业务生产者按 [producer].engine 显式
+// 必填（无缺省——防存量 kafka 部署静默切引擎）经 GetProducer 懒构造单例；
+// replay 用的按引擎生产者经 EngineProducer 每次新构造（消费方在哪条总线
+// 就投回哪条，与 [producer].engine 独立）。驱动 wiring 收敛在
+// internal/server/queuer/engines.go 唯一点（本包零驱动 import）。
 package mqhelper
 
 import (
@@ -7,52 +12,102 @@ import (
 
 	"server-api/internal/global"
 
+	"github.com/gomooth/xerror"
+
 	"github.com/gomooth/mq"
-	"github.com/gomooth/mq-kafka"
 )
 
-// producer 为平台消息设施：懒构造于首次 GetProducer；
-// 由 queuer 运行器的 Shutdown 统一收口释放（不注册 global.RegisterRelease）。
+// ErrProducerNotConfigured producer 未配置（engine 缺失）哨兵
+// （冒烟测试经 errors.Is 判定走环境门控 skip）。
+var ErrProducerNotConfigured = errors.New("mq producer not configured")
+
+// ProducerFactory 生产者构造工厂（闭包绑定配置）。
+type ProducerFactory func() (mq.IProducer, error)
+
 var (
-	mu       sync.Mutex
-	producer mq.IProducer
-	shutdown bool
+	producerMu        sync.Mutex
+	producerRegistry  = map[string]ProducerFactory{}
+	producer          mq.IProducer
+	producerShutdown  bool
 )
 
-// ErrProducerNotConfigured 未配置 Producer.Kafka.Addrs 的哨兵错误——
-// 冒烟测试经 errors.Is 判定走环境门控（skip 而非 fail）。
-var ErrProducerNotConfigured = errors.New("kafka producer addrs not configured")
+// RegisterProducer 登记生产者工厂（重复注册 panic：装配错误启动期暴露）。
+func RegisterProducer(name string, factory ProducerFactory) {
+	producerMu.Lock()
+	defer producerMu.Unlock()
 
-// GetProducer 返回 Kafka 生产者单例（懒构造，不建连）。
-// 未配置 Producer.Kafka.Addrs 返回 ErrProducerNotConfigured；
-// 已关闭后再调用返回独立的 shut down 错误（两类可区分）。
+	if _, dup := producerRegistry[name]; dup {
+		panic("mqhelper: duplicate producer engine registered: " + name)
+	}
+	producerRegistry[name] = factory
+}
+
+// producerFactoryFor 查表（未注册返回 error）。
+func producerFactoryFor(engine string) (ProducerFactory, error) {
+	producerMu.Lock()
+	factory, ok := producerRegistry[engine]
+	producerMu.Unlock()
+
+	if !ok {
+		return nil, xerror.Errorf("producer engine not registered: %s", engine)
+	}
+	return factory, nil
+}
+
+// GetProducer 返回业务生产者单例（按 [producer].engine 懒构造；
+// engine 未配置返回 ErrProducerNotConfigured，已关闭后调用返回 error）。
+// 由 queuer 运行器的 Shutdown 统一收口释放（不注册 global.RegisterRelease）。
 func GetProducer() (mq.IProducer, error) {
-	mu.Lock()
-	defer mu.Unlock()
+	engine := global.Config().Producer.Engine
+	if engine == "" {
+		return nil, ErrProducerNotConfigured
+	}
 
-	if shutdown {
-		return nil, errors.New("kafka producer is shut down")
+	producerMu.Lock()
+	defer producerMu.Unlock()
+
+	if producerShutdown {
+		return nil, errors.New("mq producer is shut down")
 	}
 	if producer != nil {
 		return producer, nil
 	}
-	if len(global.Config().Producer.Kafka.Addrs) == 0 {
-		return nil, ErrProducerNotConfigured
+
+	factory, ok := producerRegistry[engine]
+	if !ok {
+		return nil, xerror.Errorf("producer engine not registered: %s", engine)
 	}
 
-	producer = kafka.NewProducer(global.Config().Producer.Kafka.Addrs)
+	p, ferr := factory()
+	if ferr != nil {
+		return nil, ferr
+	}
+	producer = p
 	return producer, nil
 }
 
-// ShutdownProducer 关闭生产者（幂等；应在 app 关闭时调用）。
-func ShutdownProducer(ctx context.Context) error {
-	mu.Lock()
-	defer mu.Unlock()
+// EngineProducer 按指定引擎构造生产者（replay 命令用：每次新构造不缓存，
+// 与 GetProducer 单例互不复用；未注册引擎返回 error）。
+func EngineProducer(engine string) (mq.IProducer, error) {
+	if engine == "" {
+		return nil, ErrProducerNotConfigured
+	}
+	factory, err := producerFactoryFor(engine)
+	if err != nil {
+		return nil, err
+	}
+	return factory()
+}
 
-	if shutdown {
+// ShutdownProducer 关闭业务生产者单例（幂等；应在 app 关闭时调用）。
+func ShutdownProducer(ctx context.Context) error {
+	producerMu.Lock()
+	defer producerMu.Unlock()
+
+	if producerShutdown {
 		return nil
 	}
-	shutdown = true
+	producerShutdown = true
 	if producer == nil {
 		return nil
 	}

@@ -21,6 +21,7 @@ require (
 	github.com/gomooth/mq v0.0.0
 	github.com/gomooth/mq-httpsqs v0.0.0
 	github.com/gomooth/mq-kafka v0.0.0
+	github.com/gomooth/mq-rabbit v0.0.0
 	github.com/gomooth/mq-redis v0.0.0
 	github.com/gomooth/pkg v0.4.1
 	github.com/gomooth/utils v0.2.0
@@ -110,6 +111,7 @@ require (
 	github.com/quasoft/memstore v0.0.0-20191010062613-2bce066d2b0b // indirect
 	github.com/quic-go/qpack v0.6.0 // indirect
 	github.com/quic-go/quic-go v0.60.0 // indirect
+	github.com/rabbitmq/amqp091-go v1.17.0 // indirect
 	github.com/rcrowley/go-metrics v0.0.0-20250401214520-65e299d6c5c9 // indirect
 	github.com/twitchyliquid64/golang-asm v0.15.1 // indirect
 	github.com/ugorji/go/codec v1.3.1 // indirect
@@ -138,7 +140,7 @@ require (
 	gorm.io/driver/postgres v1.6.3 // indirect
 )
 
-// 联调期 replace（mq 五仓拆分 Phase 1；发版后移除并升版本，rabbit 仓 Phase 2 加入）：
+// 联调期 replace（mq 五仓拆分；发版后移除并升版本）：
 replace github.com/gomooth/mq => /Users/royee/Develop/PoeticalSoft/github.com/gomooth/mq
 
 replace github.com/gomooth/mq-kafka => /Users/royee/Develop/PoeticalSoft/github.com/gomooth/mq-kafka
@@ -146,3 +148,5 @@ replace github.com/gomooth/mq-kafka => /Users/royee/Develop/PoeticalSoft/github.
 replace github.com/gomooth/mq-redis => /Users/royee/Develop/PoeticalSoft/github.com/gomooth/mq-redis
 
 replace github.com/gomooth/mq-httpsqs => /Users/royee/Develop/PoeticalSoft/github.com/gomooth/mq-httpsqs
+
+replace github.com/gomooth/mq-rabbit => /Users/royee/Develop/PoeticalSoft/github.com/gomooth/mq-rabbit
