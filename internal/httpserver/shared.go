@@ -15,7 +15,7 @@ import (
 )
 
 // Setup 组装端口基础中间件链（顺序不要随意调整）：
-// Recovery → CORS → XSSFilter → HttpContext → [HttpLogger]。
+// Recovery → CORS → XSSFilter → TraceContext → HttpContext → [HttpLogger]。
 // 端口 HTTP 缓存不在此挂：实现归模块（account/internal/middleware），
 // 由面挂载点按 [server.<port>].cache.enabled 门控自挂（路由组级选择）。
 func Setup(r *gin.Engine) {
@@ -23,6 +23,7 @@ func Setup(r *gin.Engine) {
 	r.Use(CORS())
 
 	r.Use(XSSFilter())
+	r.Use(TraceContext())
 	r.Use(middleware.HttpContext())
 
 	// 开启 http 日志

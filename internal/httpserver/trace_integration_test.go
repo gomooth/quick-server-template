@@ -1,0 +1,240 @@
+package httpserver
+
+import (
+	"context"
+	"encoding/json"
+	"fmt"
+	"log/slog"
+	"net/http"
+	"net/http/httptest"
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+	"time"
+
+	"server-api/internal/config"
+	"server-api/internal/logger"
+	"server-api/internal/mqhelper"
+	"server-api/internal/telemetry"
+	"server-api/modules/example/consumer"
+	"server-api/testhelper"
+
+	"github.com/gin-gonic/gin"
+	pkgtelemetry "github.com/gomooth/pkg/framework/telemetry"
+	mqredis "github.com/gomooth/pkg/mq/redis"
+	"github.com/redis/go-redis/v9"
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
+	"go.opentelemetry.io/otel"
+	"go.opentelemetry.io/otel/propagation"
+	"go.opentelemetry.io/otel/trace"
+)
+
+// 集成冒烟（Task 10）：trace 开启后一条请求贯穿 Setup 链——handler 经
+// slog 默认 logger 打的日志行带 trace_id/span_id（pkg filelog handler 链内
+// Injector 注入）、客户端实际收到的响应头含 traceparent；trace 关闭则双双
+// 零副作用。另含 MQ 生产传播冒烟（redis JSON payload 注入 / kafka 环境门控）。
+
+// enableTraceInMemory 内存态开 trace（SampleRatio=1 全采样）并 Init：
+// provider 复位挂 t.Cleanup（Task 6 教训：helper 内 defer 会随 helper 返回
+// 提前触发，把 provider 复位回 noop，链路断在测试收尾前）。
+func enableTraceInMemory(t *testing.T) {
+	t.Helper()
+
+	if err := testhelper.SetupTest(); err != nil {
+		t.Fatalf("SetupTest 失败: %v", err)
+	}
+	config.Current().App.Trace = config.Trace{Enabled: true, SampleRatio: 1}
+	t.Cleanup(telemetry.Reset)
+	require.NoError(t, telemetry.Init(), "telemetry.Init 应成功（trace 已开）")
+}
+
+// replaceDefaultLogger 构造 JSON 落盘探针 logger 并临时替换 slog 默认 logger，
+// 返回日志文件路径。Injector 在 pkg filelog handler 链内（internal 包不可
+// import），故断言经落盘行读取（internal/logger format_test 先例）；还原挂
+// t.Cleanup 而非 helper 内 defer——探针 handler 经 slog 默认 logger 落盘，
+// helper 返回即还原会丢掉 handler 期写入。
+func replaceDefaultLogger(t *testing.T) string {
+	t.Helper()
+
+	dir := t.TempDir()
+	l := logger.New(logger.LogConfig{
+		Dir:        dir,
+		Level:      "debug",
+		FormatText: "json",
+	}, "trace-it")
+
+	old := slog.Default()
+	t.Cleanup(func() { slog.SetDefault(old) })
+	slog.SetDefault(l)
+
+	return filepath.Join(dir, "trace-it", time.Now().Format("2006-01-02")+".log")
+}
+
+// readHitLine 从落盘日志中取 msg=hit 的 JSON 行并解析（每日文件名，pkg
+// filelog DailyStack 默认）。
+func readHitLine(t *testing.T, logFile string) map[string]any {
+	t.Helper()
+
+	data, err := os.ReadFile(logFile)
+	require.NoError(t, err, "探针日志文件应存在: %s", logFile)
+
+	for _, line := range strings.Split(string(data), "\n") {
+		if !strings.Contains(line, `"msg":"hit"`) {
+			continue
+		}
+		var hit map[string]any
+		require.NoError(t, json.Unmarshal([]byte(line), &hit), "hit 行应可 JSON 解析: %q", line)
+		return hit
+	}
+	t.Fatalf("落盘日志应含 msg=hit 行: %s", logFile)
+	return nil
+}
+
+// newTraceProbeEngine 探针引擎：完整 Setup 链 + /probe 路由（handler 日志 +
+// 写响应体——首字节输出即冻结头图，正是可达性判据场景）。
+func newTraceProbeEngine() *gin.Engine {
+	gin.SetMode(gin.TestMode)
+	r := gin.New()
+	Setup(r)
+	r.GET("/probe", func(c *gin.Context) {
+		slog.InfoContext(c.Request.Context(), "hit")
+		c.String(http.StatusOK, "ok")
+	})
+	return r
+}
+
+// TestTraceEndToEndHttpRequestLogCarriesIDs 端到端：Init → Setup 链 → handler
+// slog.*Context 日志 → Injector 注入 → 客户端响应头。断言日志行 trace_id/
+// span_id 与客户端实际收到的 traceparent 同链同 span（真实 HTTP 头图快照，
+// Recorder 验证不了可达性）。
+func TestTraceEndToEndHttpRequestLogCarriesIDs(t *testing.T) {
+	enableTraceInMemory(t)
+
+	logFile := replaceDefaultLogger(t)
+	r := newTraceProbeEngine()
+
+	srv := httptest.NewServer(r)
+	t.Cleanup(srv.Close)
+
+	resp, err := http.Get(srv.URL + "/probe")
+	require.NoError(t, err)
+	defer func() { _ = resp.Body.Close() }()
+
+	// 客户端实际收到的响应头含 traceparent
+	tp := resp.Header.Get("traceparent")
+	require.NotEmpty(t, tp, "客户端应实际收到 traceparent 响应头")
+	parts := strings.Split(tp, "-")
+	require.Len(t, parts, 4, "traceparent 形如 version-traceid-spanid-flags: %s", tp)
+
+	// 日志行带 trace_id/span_id，且与响应头同链同 span
+	hit := readHitLine(t, logFile)
+	assert.Equal(t, parts[1], hit["trace_id"], "日志 trace_id 应与响应头 traceparent 同 TraceID")
+	assert.Equal(t, parts[2], hit["span_id"], "日志 span_id 应为同一 server span")
+}
+
+// TestTraceDisabledLogHasNoTraceFields 内存态 Enabled=false：同请求日志行
+// 不带 trace_id 键、响应头无 traceparent（现状一致性——trace 关闭零副作用）。
+func TestTraceDisabledLogHasNoTraceFields(t *testing.T) {
+	if err := testhelper.SetupTest(); err != nil {
+		t.Fatalf("SetupTest 失败: %v", err)
+	}
+	config.Current().App.Trace = config.Trace{}
+	telemetry.Reset() // 保险复位（前序同进程用例 Init 的残留）
+	t.Cleanup(telemetry.Reset)
+
+	logFile := replaceDefaultLogger(t)
+	r := newTraceProbeEngine()
+
+	srv := httptest.NewServer(r)
+	t.Cleanup(srv.Close)
+
+	resp, err := http.Get(srv.URL + "/probe")
+	require.NoError(t, err)
+	defer func() { _ = resp.Body.Close() }()
+
+	assert.Empty(t, resp.Header.Get("traceparent"), "trace 关闭时不应回写响应头")
+	hit := readHitLine(t, logFile)
+	assert.NotContains(t, hit, "trace_id", "trace 关闭时日志行不应带 trace_id 键")
+	assert.NotContains(t, hit, "span_id", "trace 关闭时日志行不应带 span_id 键")
+}
+
+// TestTraceMQRedisProducerMessageCarriesTraceparent MQ 传播冒烟（redis）：
+// 生产侧带 span ctx 经 pkg redis 引擎生产——traceparent 注入进 JSON payload
+// （LPush 原文），且与生产侧同链（TraceID 一致、SpanID 为生产者子 span）；
+// 消费侧提取契约经公共 propagator 还原同一 TraceID（消费 span 可挂链）。
+// redis 不可达时环境门控跳过（参照 mqhelper 测试先例）。
+func TestTraceMQRedisProducerMessageCarriesTraceparent(t *testing.T) {
+	enableTraceInMemory(t)
+
+	// MQ 原生地址优先；本地精简配置常缺 [consumer.redis]，回退 [data.redis]
+	//（冒烟只需任一可达实例，队列键有 trace-smoke 前缀不与业务键冲突）
+	addr := config.Current().Consumer.Redis.Addr
+	if addr == "" {
+		addr = config.Current().Data.Redis.Addr
+	}
+	require.NotEmpty(t, addr, "[consumer.redis]/[data.redis] 至少一处应配置地址")
+
+	client := redis.NewClient(&redis.Options{Addr: addr, DialTimeout: time.Second})
+	if err := client.Ping(context.Background()).Err(); err != nil {
+		t.Skipf("redis 不可达（%s），环境门控跳过 MQ 冒烟: %v", addr, err)
+	}
+	t.Cleanup(func() { _ = client.Close() })
+
+	ctx, span := pkgtelemetry.Tracer("mq-smoke").Start(context.Background(), "mq-parent")
+	defer span.End()
+
+	queue := fmt.Sprintf("trace-smoke:%d", time.Now().UnixNano())
+	t.Cleanup(func() { _ = client.Del(context.Background(), "queue:"+queue).Err() })
+
+	producer := mqredis.NewProducer(addr)
+	require.NoError(t, producer.Start(context.Background()), "redis producer 应启动成功")
+	t.Cleanup(func() { _ = producer.Shutdown(context.Background()) })
+
+	require.NoError(t, producer.Produce(ctx, queue, []byte(`{"k":"v"}`)), "生产应成功")
+
+	// 取回队列原文：JSON payload 内嵌 traceparent 字段（redis 传播口径）
+	raw, err := client.LPop(context.Background(), "queue:"+queue).Result()
+	require.NoError(t, err, "队列消息应可取回")
+	var body map[string]any
+	require.NoError(t, json.Unmarshal([]byte(raw), &body), "消息应为 JSON: %s", raw)
+	tp, ok := body["traceparent"].(string)
+	require.True(t, ok, "JSON 消息应含 traceparent 字段: %s", raw)
+
+	parts := strings.Split(tp, "-")
+	require.Len(t, parts, 4, "消息内 traceparent 应 4 段: %s", tp)
+	assert.Equal(t, span.SpanContext().TraceID().String(), parts[1],
+		"消息 traceparent 应与生产侧 span 同链（同 TraceID）")
+	assert.NotEqual(t, span.SpanContext().SpanID().String(), parts[2],
+		"消息内应为生产者子 span（新 SpanID），非透传父 span")
+
+	// 消费侧提取契约：propagator 从消息字段还原出同链上下文
+	carrier := propagation.MapCarrier{}
+	carrier.Set("traceparent", tp)
+	consumed := trace.SpanContextFromContext(
+		otel.GetTextMapPropagator().Extract(context.Background(), carrier))
+	assert.True(t, consumed.IsValid(), "提取的 SpanContext 应有效")
+	assert.Equal(t, span.SpanContext().TraceID().String(), consumed.TraceID().String(),
+		"消费侧提取应接续同一 TraceID")
+}
+
+// TestTraceMQKafkaProducerSmoke MQ 传播冒烟（kafka，环境门控）：生产侧带
+// span ctx 经 mqhelper 生产——kafka 的 traceparent 注入进消息 header（pkg
+// kafka 引擎 Produce 内完成，pkg 侧测试覆盖），本冒烟验证模板装配下生产
+// 通路可用；无 kafka 环境时 skip（参照 mqhelper 测试的环境门控注释先例）。
+func TestTraceMQKafkaProducerSmoke(t *testing.T) {
+	enableTraceInMemory(t)
+
+	pusher, err := mqhelper.GetProducer()
+	if err != nil {
+		t.Skipf("kafka producer 未配置，环境门控跳过: %v", err)
+	}
+
+	ctx, span := pkgtelemetry.Tracer("mq-smoke").Start(context.Background(), "kafka-parent")
+	defer span.End()
+
+	if err := pusher.Produce(ctx, consumer.TopicExampleData, []byte(`{"k":"v"}`)); err != nil {
+		t.Skipf("kafka 不可达，环境门控跳过: %v", err)
+	}
+}

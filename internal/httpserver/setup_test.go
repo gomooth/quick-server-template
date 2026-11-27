@@ -26,16 +26,18 @@ func TestSetupMiddlewareChainShape(t *testing.T) {
 	r := gin.New()
 	Setup(r)
 
-	// 测试配置 http_log=true：Recovery + CORS + XSSFilter + HttpContext + HttpLogger
-	//（gin.New 引擎无默认 logger/recovery；HttpLogger 随 [app].log.http_log 门控）
+	// 测试配置 http_log=true：Recovery + CORS + XSSFilter + TraceContext +
+	// HttpContext + HttpLogger（gin.New 引擎无默认 logger/recovery；
+	// HttpLogger 随 [app].log.http_log 门控）
 	names := make([]string, 0, len(r.Handlers))
 	for _, h := range r.Handlers {
 		names = append(names, funcName(h))
 	}
-	require.Len(t, r.Handlers, 5, "基础链形状: %v", names)
+	require.Len(t, r.Handlers, 6, "基础链形状: %v", names)
 	assert.Contains(t, names[0], "Recovery", "第 1 环：Recovery")
 	assert.Contains(t, names[1], "cors", "第 2 环：CORS（gin-contrib/cors，经 httpserver.CORS 包装）")
 	assert.Contains(t, names[2], "xss", "第 3 环：XSSFilter（gomooth xss，经 httpserver.XSSFilter 包装）")
-	assert.Contains(t, names[3], "HttpContext", "第 4 环：HttpContext（gomooth 共享件）")
-	assert.Contains(t, names[4], "HttpLogger", "第 5 环：HttpLogger（http_log=true）")
+	assert.Contains(t, names[3], "TraceContext", "第 4 环：TraceContext（W3C traceparent 提取/回写，须早于 HttpContext 建链）")
+	assert.Contains(t, names[4], "HttpContext", "第 5 环：HttpContext（gomooth 共享件）")
+	assert.Contains(t, names[5], "HttpLogger", "第 6 环：HttpLogger（http_log=true）")
 }
