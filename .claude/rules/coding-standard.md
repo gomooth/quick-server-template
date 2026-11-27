@@ -1,8 +1,8 @@
 ---
 paths:
-  - "/app/**/*"
-  - "/repository/**/*"
-  - "/domain/**/*"
+  - "/modules/**"
+  - "/modules/*/internal/**"
+  - "/shared/**"
 ---
 
 # 通用编码约定
@@ -23,19 +23,19 @@ paths:
 
 | 范围 | 定义位置 | 用途 |
 |------|---------|------|
-| `1xxx` | `app/openapi/internal/helper/ecode/vars.go` | OpenAPI 错误（签名/参数/权限） |
-| `3xxx` | `global/ecode/error_code.go` | 请求/数据错误 |
-| `4xxx` | `global/ecode/error_code.go` | 认证/授权错误 |
-| `100xxx` | `global/lang/msg.go` | 语言包消息码 |
+| `1xxx` | `modules/account/openapi/helper/ecode/vars.go` | OpenAPI 错误（签名/参数/权限） |
+| `3xxx` | `shared/ecode/error_code.go（通用码）与 modules/<模块>/internal/ecode（模块码）` | 请求/数据错误 |
+| `4xxx` | `shared/ecode/error_code.go（通用码）与 modules/<模块>/internal/ecode（模块码）` | 认证/授权错误 |
+| `100xxx` | `shared/lang/msg.go` | 语言包消息码 |
 
 ## 语言包与国际化
 
 翻译文件按语言标识（如 `zh_CN`、`en_US`）放在 `storage/langs/`，错误 KEY 保持字典顺序；支持的语言标识以该目录下实际文件为准。
 
-消息码用于国际化，编号从 `100000` 开始，定义在 `global/lang/msg.go` 的 `// NOTE:` 之后递增。启用方式：
+消息码用于国际化，编号从 `100000` 开始，定义在 `shared/lang/msg.go` 的 `// NOTE:` 之后递增。启用方式：
 
 - 通用：`restful.NewResponse(ctx, restful.WithResponseErrorMsgHandler(lang.Handler()))`
-- `app/http` 下可直接 `helper.NewResponse(ctx, true)`
+- 模块面内可直接 `helper.NewResponse(ctx, true)`（`modules/<模块>/internal/helper`）
 
 ## 设计模式
 

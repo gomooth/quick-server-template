@@ -4,7 +4,9 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 
 ## 项目概述
 
-基于Go的快速服务器模板，Gin框架，支持多种运行模式（HTTP服务、OpenAPI、定时任务、消息消费者）。
+基于 Go 的**领域模块化单体** monorepo 模板（Gin 框架）：平台层 + 业务模块（`modules/`），
+支持多种运行形态（用户端/管理端/OpenAPI 三个端口、定时任务、消息消费者、一次性命令），
+端口可同进程也可分进程部署（部署决策而非架构决策）。
 
 ## 常用命令
 
@@ -14,15 +16,18 @@ make build:linux              # 构建Linux版本（UPX压缩）
 make build:linux version=v1.0 # 指定版本号
 make clean                    # 清理构建产物
 
-./main                        # 启动所有服务
-./main -mode=web              # 只启动HTTP服务（端口8000）
-./main -mode=openapi          # 只启动OpenAPI服务（端口8001）
+./main                        # 启动所有服务（三端口+cron+consumer）
+./main -mode=user             # 只启动用户端端口（:8000）
+./main -mode=admin            # 只启动管理端端口（:8001）
+./main -mode=openapi          # 只启动三方开放面（:8002）
 ./main -mode=cronjob          # 只启动定时任务
 ./main -mode=consumer         # 只启动消息消费者
 ./main -mode=cmd -cmd.name=example-simple          # 执行一次性命令
 ./main -mode=cmd -cmd.name=example-simple -cmd.args=key1:value1
 ./main -version               # 查看版本
 
+# 新增业务模块（脚手架，独立仓 gomooth/mooth）
+mooth new-module <name> --faces user,admin,job
 # 配置
 # 配置文件：storage/config/config.toml
 # 远程配置：./main -conf=https://www.domain.com/app/config.toml
@@ -32,20 +37,36 @@ make clean                    # 清理构建产物
 ## 架构
 
 ```
-app/              → 服务实现（HTTP/OpenAPI/Job/Consumer）
-boot/             → 启动框架
-testhelper/       → 测试工具
-global/           → 基础设施（配置/日志/数据库/环境/错误码/Kafka常量）
-repository/       → 数据访问（Model/DAO/Cache/Attr/Filter）
-domain/           → 公共领域服务（lang/i18n）
-storage/          → 配置/日志/语言/静态资源
+cmd/server/        → 唯一入口（-mode 选运行形态）；装配经 modules 清单
+modules/           → 领域模块（职责分工一级轴）
+  account/         → 用户·角色·权限（模板自带）
+    userapi/ adminapi/ openapi/   → 面（public，薄：controller+路由挂载）
+    internal/{service,core?,model,dao,cache,attr,filter,ecode} → 模块私有
+    facade.go      → 跨模块唯一契约（只读服务 + 角色常量）
+  example/         → 示例模块（脚手架范本）
+  modules.go       → 装配清单（mooth 独占维护，无人手工编辑）
+internal/          → 平台层（零模块 import，守护测试强制）
+  bootstrap/ config/ database/ httpserver/ logger/ registry/ mqhelper/ archtest/
+  store/           → 平台持久化 store 子树（failedstore/langstore，gorm 不出平台）
+  server/          → 端口与运行器子树（包独立：边界完整 + 管理聚合）
+    userport/ adminport/ openapiport/ crontab/ queuer/
+shared/            → 跨领域横切：lang(i18n)、health、ecode 通用码（零 gorm）
+storage/           → 配置/日志/语言/静态资源
 ```
 
-依赖方向：`app/ → boot/ → global/ → domain/ → repository/`
+迁移所有权分布式：各模块经 `registry.RegisterMigration` 登记自己的
+AutoMigrate（模型即 DDL 权威），平台 store 由 bootstrap 登记；
+`global.MigrateData` 统一执行（auto_migrate 门控）。迁移禁建外键
+（关联仅存 id 软引用），索引一律 gorm 自动命名（sqlite 索引名为库级全局）。
+
+依赖方向：**装配层(cmd+modules 清单) → modules → shared → internal(平台)**。
+核心规则（`internal/archtest` 守护测试强制）：平台零模块 import；模块间只准 import
+对方 facade 根包；面间互不 import；能力包（internal/service/*）互不依赖；
+业务包不依赖面。会话键空间按端口隔离（Redis DB：user=10/admin=11）。
 
 ## 文档（按需加载）
 
-写代码前根据场景读取对应文档：
+写代码前根据场景读取对应文档（索引见 `docs/README.md`）：
 
 - 架构细节 → `docs/architecture.md`
 - 配置参数 → `docs/configuration.md`

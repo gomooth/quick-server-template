@@ -9,7 +9,7 @@ COPY . /src
 WORKDIR /src
 
 RUN set -ex \
-    && GOPROXY=https://goproxy.cn go build -ldflags="-s -w" -o ./bin/main \
+    && GOPROXY=https://goproxy.cn go build -ldflags="-s -w" -o ./bin/main ./cmd/server \
     && upx ./bin/main
 
 
@@ -24,7 +24,7 @@ RUN set -eux \
     # 创建相关目录
     && mkdir -p /app/config /app/storage/logs
 
-EXPOSE 8000
+EXPOSE 8000 8001 8002
 
 ENV CONF="config/config.toml"
 ENV MODE="all"

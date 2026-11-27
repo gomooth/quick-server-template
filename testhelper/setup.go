@@ -9,7 +9,7 @@ import (
 	"path/filepath"
 	"time"
 
-	"server-api/global"
+	"server-api/internal/global"
 )
 
 // SetupOptions 定义测试初始化的选项
@@ -73,7 +73,20 @@ func SetupTestWithOptions(opts SetupOptions) error {
 		var err error
 		configPath, err = findConfigFile()
 		if err != nil {
-			return err
+			// fresh clone（尚无 config.toml）：直接锚定 example 模板
+			//（sqlite 开箱配置，CWD 无关），而非静默跳过整包 DB 用例（误导性绿灯）
+			if !errors.Is(err, os.ErrNotExist) {
+				return err
+			}
+			root, rerr := FindProjectRoot()
+			if rerr != nil {
+				return err
+			}
+			example := filepath.Join(root, "storage", "config", "config.example.toml")
+			if _, serr := os.Stat(example); serr != nil {
+				return err
+			}
+			configPath = example
 		}
 	}
 
@@ -84,12 +97,12 @@ func SetupTestWithOptions(opts SetupOptions) error {
 
 	// 3. 覆盖环境设置（如果指定）
 	if opts.Env != "" {
-		global.Config.App.Env = opts.Env
+		global.Config().App.Env = opts.Env
 	}
 
 	// 4. 设置测试日志级别
 	if opts.LogLevel != "" {
-		global.Config.App.Log.Level = opts.LogLevel
+		global.Config().App.Log.Level = opts.LogLevel
 	}
 
 	// 5. 修复配置中的相对路径，使其相对于项目根目录
@@ -152,17 +165,17 @@ func fixRelativePaths() error {
 	}
 
 	// 修复日志目录
-	if !filepath.IsAbs(global.Config.App.Log.Dir) {
-		global.Config.App.Log.Dir = filepath.Join(projectRoot, global.Config.App.Log.Dir)
+	if !filepath.IsAbs(global.Config().App.Log.Dir) {
+		global.Config().App.Log.Dir = filepath.Join(projectRoot, global.Config().App.Log.Dir)
 		// 确保目录存在
-		if err := os.MkdirAll(global.Config.App.Log.Dir, 0755); err != nil {
-			return fmt.Errorf("failed to create log directory %s: %w", global.Config.App.Log.Dir, err)
+		if err := os.MkdirAll(global.Config().App.Log.Dir, 0755); err != nil {
+			return fmt.Errorf("failed to create log directory %s: %w", global.Config().App.Log.Dir, err)
 		}
 	}
 
 	// 修复静态资源路径（如果存在）
-	if global.Config.Server.HTTP.Resource.Path != "" && !filepath.IsAbs(global.Config.Server.HTTP.Resource.Path) {
-		global.Config.Server.HTTP.Resource.Path = filepath.Join(projectRoot, global.Config.Server.HTTP.Resource.Path)
+	if global.Config().Server.Resource.Path != "" && !filepath.IsAbs(global.Config().Server.Resource.Path) {
+		global.Config().Server.Resource.Path = filepath.Join(projectRoot, global.Config().Server.Resource.Path)
 	}
 
 	// 注意：当前版本的OpenAPI配置没有Resource字段
@@ -214,6 +227,6 @@ func SkipIfCI(t testingT) {
 
 // testingT 是testing.T的最小接口，避免直接依赖
 type testingT interface {
-	Skip(args ...interface{})
-	Skipf(format string, args ...interface{})
+	Skip(args ...any)
+	Skipf(format string, args ...any)
 }

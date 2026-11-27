@@ -1,6 +1,6 @@
 ---
 paths:
-  - "/repository/*/*cache/*"
+  - "/modules/*/internal/cache/*"
 ---
 
 # DB 缓存层开发规则

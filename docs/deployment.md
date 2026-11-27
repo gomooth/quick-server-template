@@ -4,7 +4,7 @@
 
 构建与运行命令见 `CLAUDE.md`「常用命令」与「快速开始」。本文只记录部署形态相关的配置：进程托管、容器化、健康检查、生产清单与版本管理。
 
-环境要求：Go 1.25+，MySQL 5.7+ 或 SQLite3 或 PostgreSQL，Redis 6.0+（可选）。
+环境要求：Go 1.27+，MySQL 5.7+ 或 SQLite3 或 PostgreSQL，Redis 6.0+（可选）。
 
 ## Systemd 服务配置
 
@@ -28,11 +28,12 @@ Environment="APP_ENV=prod"
 WantedBy=multi-user.target
 ```
 
-```bash
-sudo systemctl daemon-reload
-sudo systemctl start server-api
-sudo systemctl enable server-api
-sudo journalctl -u server-api -f    # 查看日志
+分进程部署（运维决策，代码结构不变）：
+
+```ini
+ExecStart=/opt/server-api/main -mode=user     # 用户端实例
+ExecStart=/opt/server-api/main -mode=admin    # 管理端实例（仅内网暴露）
+ExecStart=/opt/server-api/main -mode=openapi  # 三方开放面实例
 ```
 
 ## Docker 部署
@@ -46,14 +47,14 @@ COPY storage/config/config.toml ./storage/config/
 RUN mkdir -p storage/logs && \
     addgroup -g 1000 app && adduser -u 1000 -G app -s /bin/sh -D app
 USER app
-EXPOSE 8000 8001
+EXPOSE 8000 8001 8002
 CMD ["./main", "-mode=all"]
 ```
 
 ```bash
 docker build -t server-api:latest .
 docker run -d --name server-api \
-  -p 8000:8000 -p 8001:8001 \
+  -p 8000:8000 -p 8001:8001 -p 8002:8002 \
   -v ./storage/config:/app/storage/config \
   -v ./storage/logs:/app/storage/logs \
   server-api:latest
@@ -62,10 +63,11 @@ docker run -d --name server-api \
 ## 健康检查
 
 ```bash
-curl http://localhost:8000/ping       # 简单 pong 响应
+curl http://localhost:8000/ping       # 简单 pong 响应（每个端口都挂载）
 curl http://localhost:8000/healthz    # 存活探针
 curl http://localhost:8000/readyz     # 就绪探针（检查 DB/Redis/系统资源）
-curl http://localhost:8001/ping       # OpenAPI 服务
+curl http://localhost:8001/ping       # 管理端
+curl http://localhost:8002/ping       # 三方开放面
 ```
 
 ## 生产环境清单
@@ -75,7 +77,7 @@ curl http://localhost:8001/ping       # OpenAPI 服务
 - [ ] 设置 `app.clear_example_file=true`
 - [ ] 日志级别设为 `info`
 - [ ] 通过反向代理配置 HTTPS
-- [ ] 只开放必要端口（8000, 8001）
+- [ ] 只开放必要端口（8000/8001/8002；管理端仅内网）
 - [ ] 使用非 root 用户运行应用
 
 ## 版本管理

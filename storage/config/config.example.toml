@@ -1,28 +1,44 @@
 [server]
-    # HTTP 服务
-    [server.http]
+    # 静态资源（端口共享：上传域名与目录）
+    [server.resource]
+    # 资源域名
+    host = "https://res.domain.com"
+    # 资源上传目录。该目录为 host 的根目录，相对于项目根目录，或者使用绝对路径
+    path = "storage/public"
+
+    # 用户端端口（:8000，面向登录用户，JWT 鉴权独立）
+    [server.user]
     # 服务监听地址和端口
     addr = "0.0.0.0:8000"
     # 服务域名
     host = ""
-        # HTTP 静态资源：上传等
-        [server.http.resource]
-        # 资源域名
-        host = "https://res.domain.com"
-        # 资源上传目录。该目录为 host 的根目录，相对于项目根目录，或者使用绝对路径
-        path = "storage/public"
-
         # HTTP 缓存
-        [server.http.cache]
+        [server.user.cache]
         enabled = false
         addr    = "127.0.0.1:6379"
         auth    = ""
         db      = 4
+        # 会话 Redis DB（与其他端口隔离：同一用户两端登录互不顶号、注销不连坐）
+        [server.user.session]
+        db = 10
 
-    # OpenAPI 服务
+    # 管理端端口（:8001，面向管理后台，JWT 鉴权独立）
+    [server.admin]
+    addr = "0.0.0.0:8001"
+    host = ""
+        [server.admin.cache]
+        enabled = false
+        addr    = "127.0.0.1:6379"
+        auth    = ""
+        db      = 4
+        # 会话 Redis DB（与用户端隔离，默认 11）
+        [server.admin.session]
+        db = 11
+
+    # OpenAPI 三方开放面（:8002，AppID + 签名）
     [server.openapi]
     # 服务监听地址和端口
-    addr = "0.0.0.0:8001"
+    addr = "0.0.0.0:8002"
     # 服务域名
     host = ""
     # 签名调试开关（仅非生产环境使用，开启后匹配 debug_app_id 的请求将返回签名计算结果，不返回业务数据）
@@ -38,7 +54,6 @@
         auth    = ""
         db      = 4
 
-
 [app]
 # 服务标识
 id = "server-api"
@@ -47,11 +62,14 @@ name = "应用名"
 # app 环境
 env = "local"
 # 是否自动删除样例文件
-clear_example_file = true
+clear_example_file = false
 # 启动后是否自动删除配置文件
 clear_config_file = false
 # 监听配置文件变更，自动更新配置
 watch_config_enabled = false
+# pprof 调试服务（默认关闭；开启后 127.0.0.1:6060 提供 /debug/pprof/ 与 goroutineleak 诊断）
+pprof_enabled = false
+pprof_addr = "127.0.0.1:6060"
 # 密钥：jwt 认证等
 secret = "go-quick-server-template"
     # 管理后台配置
@@ -152,6 +170,8 @@ secret = "go-quick-server-template"
 
 # 消息消费者
 [consumer]
+    # 消费引擎：redis（默认）/ kafka / httpsqs
+    engine = "redis"
     [consumer.kafka]
     addrs   = ["127.0.0.1:9092"]
 

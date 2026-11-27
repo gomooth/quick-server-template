@@ -1,56 +1,57 @@
 ---
 paths:
-  - "/repository/**/*"
+  - "/modules/*/internal/**"
 ---
 
 # Repository 层开发规则
 
-## 目录结构
+## 目录结构（模块内）
 
 ```
-repository/
-├── platform/              # 按数据库名隔离，每个数据库一个顶层目录
-│   ├── pmodel/            # 表实体和视图实体
-│   ├── pdao/              # 数据访问对象
-│   ├── pcache/            # 缓存层
-│   ├── pattr/             # 业务属性类型（枚举）
-│   └── pfilter/           # 列表查询过滤器
-└── shared/                # 跨库共享类型
+modules/<模块>/internal/
+├── model/                 # 表实体和视图实体（DDL 权威：迁移读同一份模型）
+├── dao/                   # 数据访问对象
+├── cache/                 # 缓存层
+├── attr/                  # 业务属性类型（枚举）
+└── filter/                # 列表查询过滤器
 ```
 
-子目录前缀为库名首字母（`platform` → `p`）。新增数据库时创建对应前缀的目录组（如 `analytics` → `amodel/`、`adao/`、`acache/`、`aattr/`、`afilter/`）。
+跨库共享类型放模块 `facade.go` 契约（只读服务）。平台级持久化（failedstore/langstore）在 `internal/store/`，模板用户不新增。
 
 ## 数据库设计约定
 
 1. 表名均为实体复数形式（如 `users`, `langs`, `failed_jobs`）
-2. 每个表除自增 id 外，必须按顺序包含 `created_at, updated_at, deleted_at` 三个字段，放在字段末尾
-3. 禁止外键约束，引用外部表 id 做软约束（仅存 id，不建 FK）
-4. 所有表必须考虑索引建立和查询索引优化
-5. 表示是否等二义性的字段类型为 `tinyint(1) unsigned NOT NULL`
-6. 表示枚举的字段类型为 `tinyint(2) NOT NULL`
+2. 每张表除自增 `id` 外，按顺序包含 `created_at, updated_at, deleted_at` 三个显式字段（不嵌入 `gorm.Model`，便于加 comment/可移植 tag），放在字段末尾
+3. 禁止外键约束，引用外部表 id 做软约束（仅存 id，不建 FK；迁移入口已强制禁建）
+4. 索引一律 **gorm 自动命名**（`gorm:"index"` / `gorm:"uniqueIndex"`）——sqlite 索引名为库级全局，显式命名跨表撞名；组合唯一索引用 tag 分组（如 `gorm:"uniqueIndex:uk_genre_user"` 指定同组名）
+5. 所有表必须考虑索引建立和查询索引优化
+6. gorm tag 保持驱动可移植：不写裸 `type:INT(11) UNSIGNED` / `on update current_timestamp`（MySQL 专属 DDL 破坏 sqlite 开箱）；字段语义用 `primaryKey`/`not null;default:current_timestamp` 等语义 tag
+7. 表示是否等二义性的字段类型为 `tinyint(1) unsigned NOT NULL`
+8. 表示枚举的字段类型为 `tinyint(2) NOT NULL`
 
-## pmodel — 实体模型
+## model — 实体模型
 
 1. 每张表一个文件，文件名 `snake_case`，表名的单数形式（如 `表user_login_logs` -> `user_login_log`）
-2. 嵌入 `gorm.Model`；视图实体嵌入基础实体（而非 `gorm.Model`）
+2. 显式声明 `ID/CreatedAt/UpdatedAt/DeletedAt` 四字段（不嵌入 `gorm.Model`）；视图实体嵌入基础实体
 3. 列名不同时标注 `gorm:"column:xxx"`，表名不同时实现 `TableName()`
-4. 枚举字段用 `pattr` 业务类型（如 `Gender`、`OpenAPPState`），不用原生 `int8`/`string`
+4. 枚举字段用 `attr` 业务类型（如 `Gender`、`OpenAPPState`），不用原生 `int8`/`string`
 5. 可选时间用 `*time.Time`；模型可含业务方法（如 `HasPassword()`），但不含 DAO 操作
 
-## pattr — 业务属性类型
+## attr — 业务属性类型
+
 
 1. 每个业务概念一个文件
 2. 自定义类型 + `iota` 常量，负值用 `iota - N` 偏移
 3. 必须实现 `String()` 返回中文文本，内部 map 命名 `_xxxTitleMap`
 4. 必须提供 `ParseXxx(val int8) (Xxx, error)` 安全解析；字符串解析提供 `NewXxx(str) Xxx`
 
-## pfilter — 过滤器
+## filter — 过滤器
 
-1. 零值表示"不筛选"；仅当零值本身有查询意义时用指针（如 `*int`、`*pattr.OpenAPPState`）
+1. 零值表示"不筛选"；仅当零值本身有查询意义时用指针（如 `*int`、`*attr.OpenAPPState`）
 2. 批量 ID 用 `IDs []uint`；模糊匹配字段名加 `Like` 后缀
 3. 必须提供数据库表中索引字段的过滤
 
-## pdao — DAO
+## dao — DAO
 
 - DAO 接口以 `I` 开头（`IUser`、`IVWUser`、`ILang`）
 - 获取连接：`global.Database().Get("platform")`
@@ -62,17 +63,17 @@ repository/
 ```go
 type vwUser struct {
     db       *gorm.DB
-    dao      dbrepo.IDAO[pmodel.VWUser]
-    searcher dbrepo.ISearcher[pmodel.VWUser, pfilter.User]
+    dao      dbrepo.IDAO[model.VWUser]
+    searcher dbrepo.ISearcher[model.VWUser, filter.User]
 }
 
 func NewVWUser() IVWUser {
     result := &vwUser{}  // 先创建零值，让 buildFilter/getSortMapping 可引用
     db, _ := global.Database().Get("platform")
-    dao, _ := dbrepo.NewDAO[pmodel.VWUser](db)
-    searcher, _ := dbrepo.NewSearcher[pmodel.VWUser, pfilter.User](db,
-        dbrepo.WithFilterTransfer[pmodel.VWUser, pfilter.User](result.buildFilter),
-        dbrepo.WithSortMapping[pmodel.VWUser, pfilter.User](result.getSortMapping()),
+    dao, _ := dbrepo.NewDAO[model.VWUser](db)
+    searcher, _ := dbrepo.NewSearcher[model.VWUser, filter.User](db,
+        dbrepo.WithFilterTransfer[model.VWUser, filter.User](result.buildFilter),
+        dbrepo.WithSortMapping[model.VWUser, filter.User](result.getSortMapping()),
     )
     return &vwUser{db: db, dao: dao, searcher: searcher}
 }
@@ -85,9 +86,9 @@ func NewVWUser() IVWUser {
 ### buildFilter
 
 ```go
-func (u *vwUser) buildFilter(filter *pfilter.User, db *gorm.DB) *gorm.DB {
+func (u *vwUser) buildFilter(filter *filter.User, db *gorm.DB) *gorm.DB {
     if db == nil {
-        db = u.db.Model(pmodel.VWUser{})  // 必须，保证 Count 查询正确
+        db = u.db.Model(model.VWUser{})  // 必须，保证 Count 查询正确
     }
     if v := filter.AccountLike; len(v) > 0 {
         db = db.Where("account like ?", fmt.Sprintf("%%%s%%", v))
@@ -189,4 +190,4 @@ if result.RowsAffected == 0 {
 
 ## 依赖方向
 
-`pdao → pmodel, pattr, pfilter`（不反向依赖）。获取连接：`global.Database().Get("platform")`
+`dao → model, attr, filter`（不反向依赖）。获取连接：`global.Database().Get("platform")`

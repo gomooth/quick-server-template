@@ -1,7 +1,7 @@
 ---
 paths:
-  - "/app/http/**/*"
-  - "/app/openapi/**/*"
+  - "/modules/*/userapi/**"
+  - "/modules/*/adminapi/**"
 ---
 
 # API 开发规则
@@ -9,7 +9,7 @@ paths:
 ## API 分层规则
 
 ```
-internal/api/{端口}/{模块}
+modules/<模块>/<面>/（面）+ internal/service/<面>/（能力）
   controller.go   # 路由定义
   request.go      # 请求参数模型
   response.go     # 响应模型
@@ -21,20 +21,21 @@ internal/api/{端口}/{模块}
 - `service` 负责业务逻辑实现
 - 请求参数必须实现 `validator.IValidator` 接口
 
-### 端口选择规则：HTTP vs OpenAPI
+### 端口选择规则：user / admin / openapi
 
-新接口必须先判断归属端口，避免业务实现错位：
+新接口必须先判断归属端口（面），避免业务实现错位：
 
-| 判断维度 | HTTP 服务（`app/http`，端口 8000） | OpenAPI 服务（`app/openapi`，端口 8001） |
-|---------|-----------------------------------|-----------------------------------------|
+| 判断维度 | 用户端（`userapi`，:8000） | 管理端（`adminapi`，:8001） | 开放面（`openapi`，:8002） |
+|---------|---------------------------|----------------------------|---------------------------|
 | **服务对象** | 自有产品的前端/内部系统 | 外部第三方应用（OpenAPP） |
 | **认证方式** | JWT + 角色权限 | AppID + SHA1 签名 |
 | **典型场景** | 管理后台、C 端用户操作 | 三方数据推送、开放能力对接 |
 
 **选择原则：**
-- 面向**登录用户**（人）的接口 → HTTP 服务
-- 面向**第三方应用**（机器）的接口 → OpenAPI 服务
-- 犹豫时问自己：调用方是"人登录后操作"还是"应用拿 AppID 签名后调用"？前者走 HTTP，后者走 OpenAPI
+- 面向**登录用户**（人）的接口 → `modules/<模块>/userapi/`
+- 面向**管理后台**（ToB 运营）→ `modules/<模块>/adminapi/`
+- 面向**第三方应用**（机器，AppID 签名）→ `modules/<模块>/openapi/`
+- 犹豫时问自己：调用方是"用户登录后操作"、"管理员运营"还是"应用签名调用"？
 
 ### 端口命名规则：
   - `admin` - ToB，管理后台
@@ -59,7 +60,7 @@ internal/api/{端口}/{模块}
 - 推荐使用 `restful.NewResponse(ctx)` 处理响应
     - 使用 `restful.WithResponseErrorMsgHandler(lang.Handler())` 支持国际化错误提示
     - 响应方法：`WithError`(错误) / `WithMessage`(简单消息) / `Retrieve`(单个资源) / `Post`(创建/更新) / `ListWithPagination`(分页列表) / `Delete`(删除) 等
-    - `/app/http` 下响应优先使用 `helper.NewResponse` 包装
+    - 面内响应使用模块 `internal/helper` 的 `NewResponse` 包装
 - 禁止直接调用 DAO 层
 
 ## Request 规则
@@ -91,10 +92,10 @@ internal/api/{端口}/{模块}
 
 ### Service 错误处理
 
-Service 层**必须包装 DAO 层错误**，不对外暴露数据库细节，对用户提供友好提示。需要前端特殊处理的错误，在 `global/ecode/error_code.go` 中定义业务错误码：
+Service 层**必须包装 DAO 层错误**，不对外暴露数据库细节，对用户提供友好提示。需要前端特殊处理的错误，在 `shared/ecode/error_code.go（通用码）与 modules/<模块>/internal/ecode（模块码）` 中定义业务错误码：
 
 ```go
-// global/ecode/error_code.go
+// shared/ecode/error_code.go（通用码）与 modules/<模块>/internal/ecode（模块码）
 var (
     // 请求相关 (3xxx)
     ErrorBadRequest   = xcode.NewWithMessage(3001, "请求数据错误或不存在")
@@ -123,7 +124,7 @@ return nil, xerror.WithXCode(ecode.ErrorAuthParams)
 return nil, xerror.WrapWithXCode(err, ecode.ErrorSavedData)
 ```
 
-新增错误码在 `global/ecode/error_code.go` 的 `// NOTE:` 之后按分类递增（编号规则见 [coding-standard.md](coding-standard.md)）。
+新增错误码在 `shared/ecode/error_code.go（通用码）与 modules/<模块>/internal/ecode（模块码）` 的 `// NOTE:` 之后按分类递增（编号规则见 [coding-standard.md](coding-standard.md)）。
 
 ## 路由注册规则
 

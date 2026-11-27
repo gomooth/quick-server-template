@@ -1,6 +1,6 @@
 ---
 paths:
-  - "/app/consumer/**/*"
+  - "/modules/**"
 ---
 
 # 消费者约定
@@ -11,7 +11,7 @@ paths:
 
 ## Consumer 组织
 
-在 `app/consumer/internal/consumer/` 下按业务域创建子目录：
+在 `modules/<模块>/consumer/` 下按业务域创建子目录：
 
 ```
 consumer/
@@ -154,8 +154,8 @@ func KafkaRegister(s mq.IConsumeServer) error {
 
 Kafka 注册参数顺序：`topic, handler, options...`，consumer group 通过 `mq.WithGroup()` 选项传入。
 
-- consumer group 定义在 `global/kafka/cg/`
-- topic 定义在 `global/kafka/topic/`
+- consumer group 定义在 `模块内常量（example/consumer）/cg/`
+- topic 定义在 `模块内常量（example/consumer）/topic/`
 
 ## Release 资源释放
 
@@ -169,14 +169,14 @@ func SingleConsumerRelease() error { return nil }
 func KafkaRelease() error { return nil }
 ```
 
-## Kafka Producer
-
-使用 `helper.GetProducer()` 获取单例 producer（`sync.Once` 保证）：
+## 消息生产者（internal/mqhelper）
 
 ```go
-// app/consumer/internal/helper/producer.go
-pusher := helper.GetProducer()
-err := pusher.Produce(ctx, topic.ExampleData, []byte("message"))
+// internal/mqhelper/producer.go
+pusher, err := mqhelper.GetProducer() // 双返回值；未配置 addrs 或已关闭返回 error
+if err != nil { ... }
+err = pusher.Produce(ctx, consumer.TopicExampleData, []byte("message"))
 ```
 
-配置来自 `global.Config.Producer.Kafka.Addrs`。
+配置来自 `[producer]` 段。消费者声明经模块 Register() 以 registry.Consumer 登记
+（Engine ∈ redis/kafka/httpsqs，引擎由 `[consumer].engine` 决定）。

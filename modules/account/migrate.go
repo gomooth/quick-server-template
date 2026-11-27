@@ -1,0 +1,51 @@
+package account
+
+import (
+	"context"
+	"fmt"
+
+	"server-api/internal/database"
+	"server-api/internal/global"
+	"server-api/internal/registry"
+	"server-api/modules/account/internal/model"
+)
+
+// registerMigration 登记模块迁移：表所有权归模块（spec §9.9 分布式迁移），
+// 操作模型即 DDL 权威（迁移侧副本已废除，单一定义）。
+func registerMigration() {
+	registry.RegisterMigration(migrate)
+}
+
+// migrate AutoMigrate 本模块全部表 + 重建 vw_users 视图（幂等）。
+func migrate(ctx context.Context) error {
+	db, err := global.Database().Get(dbName())
+	if err != nil {
+		return fmt.Errorf("account migrate: get db failed: %w", err)
+	}
+
+	tables := map[any]string{
+		&model.User{}:         "用户表",
+		&model.UserStat{}:     "用户统计",
+		&model.UserRole{}:     "用户角色",
+		&model.UserLoginLog{}: "用户登录日志",
+		&model.UserWechat{}:   "微信绑定",
+		&model.UserAlipay{}:   "支付宝绑定",
+		&model.OpenAPP{}:      "Open APP",
+	}
+	for table, comment := range tables {
+		if err := database.AutoMigrateWithComment(db, table, comment); err != nil {
+			return fmt.Errorf("account migrate %T failed: %w", table, err)
+		}
+	}
+
+	// 视图（重建保证幂等）
+	if err := db.WithContext(ctx).Exec("DROP VIEW IF EXISTS vw_users").Error; err != nil {
+		return fmt.Errorf("account migrate drop view failed: %w", err)
+	}
+	if err := db.WithContext(ctx).Exec(
+		"CREATE VIEW vw_users AS SELECT u.* FROM users AS u").Error; err != nil {
+		return fmt.Errorf("account migrate create view failed: %w", err)
+	}
+
+	return nil
+}

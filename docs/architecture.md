@@ -1,189 +1,175 @@
 # 架构说明
 
+## 形态
+
+**领域模块化单体（modular monolith）**：领域为一级隔离轴（`modules/`），
+端口是薄装配面（可同进程可分进程——部署决策而非架构决策），
+跨模块协作 = facade 同步只读 + 共享 DB + Kafka；无跨进程业务调用。
+将某模块搬出进程 + 独立 DB + 网络接口调用 = 拆微服务（逃生门，非默认）。
+
 ## 目录结构
 
 ```
-├── app/                   # 应用层（服务实现）
-│   ├── http/              # HTTP服务（端口8000，toB/toC管理后台）
-│   │   ├── internal/
-│   │   │   ├── api/            # API控制器、服务层、请求/响应
-│   │   │   │   ├── admin/      #   管理端（ToB）：auth, user, file
-│   │   │   │   ├── user/       #   用户端（ToC）：auth
-│   │   │   │   └── health/     #   健康检查：Ping, Liveness, Readiness
-│   │   │   ├── middleware/     # 中间件（CORS、XSS过滤、HTTP缓存等）
-│   │   │   ├── route/          # 路由注册
-│   │   │   └── helper/         # 辅助函数（JWT配置、用户解析）
-│   │   ├── middleware.go       # 中间件包装
-│   │   └── main.go             # HTTP服务入口
-│   ├── openapi/           # OpenAPI服务（三方对接API，端口8001）
-│   │   ├── internal/
-│   │   │   ├── api/            # API实现（ping, system）
-│   │   │   ├── middleware/     # 中间件（签名认证、限流、缓存）
-│   │   │   ├── route/          # 路由注册
-│   │   │   └── helper/         # 辅助工具（签名、Header解析、错误码）
-│   │   ├── middleware.go       # 中间件包装
-│   │   └── main.go             # OpenAPI服务入口
-│   ├── job/               # 定时任务服务
-│   │   ├── internal/handler/   # 任务处理器（按业务域分子目录）
-│   │   ├── job.go              # Cron 注册
-│   │   └── command.go          # CMD 注册
-│   └── consumer/          # 消息消费者服务
-│       ├── internal/consumer/  # 消费者实现（按业务域分子目录）
-│       ├── internal/helper/    # 辅助工具（Kafka Producer）
-│       ├── kafka.go            # Kafka 消费者注册
-│       ├── single.go           # 单消费者注册（Redis/HTTPSQS）
-│       └── main.go             # 消费者服务入口
-├── boot/                  # 启动引导框架
-│   ├── internal/          # 各服务启动器
-│   ├── app.go             # 应用初始化（Boot + initialize）
-│   ├── config.go          # 启动参数结构（Param, ServerType）
-│   └── command.go         # 命令模式实现
-├── testhelper/            # 测试辅助工具包
-│   ├── setup.go           # 测试初始化逻辑
-│   └── finder.go          # 配置文件查找器
-├── global/                # 全局组件（基础设施层，公开包）
-│   ├── internal/          # 内部实现
-│   │   ├── database/      # 数据库连接和迁移
-│   │   ├── config/        # 配置解析和管理
-│   │   ├── logger/        # 日志系统实现
-│   │   └── locker/        # 分布式锁实现
-│   ├── ecode/             # 业务错误码定义
-│   ├── lang/              # 语言包消息码
-│   ├── kafka/             # Kafka 常量（consumer group, topic）
-│   ├── config.go          # 全局配置变量
-│   ├── database.go        # 数据库/Redis/缓存/锁初始化
-│   ├── env.go             # 环境判断（local/test/prod）
-│   ├── logger.go          # 日志初始化
-│   ├── role.go            # 角色权限定义（RoleUser/RoleSuper）
-│   ├── vars.go            # 构建参数
-│   └── var_const.go       # API 版本常量
-├── repository/            # 数据访问层（公共业务模型，公开包）
-│   ├── platform/          # 平台db相关
-│   │   ├── pattr/         # 业务数据属性类型
-│   │   ├── pcache/        # 缓存层实现
-│   │   ├── pdao/          # 数据访问对象实现
-│   │   ├── pfilter/       # 数据过滤器类型
-│   │   └── pmodel/        # 表实体模型
-│   └── shared/            # 共享类型
-├── domain/                # 公共领域服务层（公开包）
-│   └── lang/              # 语言包初始化和 i18n 处理
-├── storage/               # 存储目录（公共资源）
-│   ├── config/            # 配置文件
-│   ├── langs/             # 多语言文件
-│   ├── logs/              # 日志文件目录
-│   └── public/            # 静态文件目录
-├── main.go               # 程序入口
-├── go.mod                # Go模块定义
-├── Makefile              # 构建脚本
-└── README.md             # 项目说明文档
+├── cmd/server/main.go       # 唯一二进制入口；-mode 选运行形态；装配经 modules 清单
+├── modules/                 # ★ 领域模块 = 职责分工一级轴
+│   ├── account/             # 用户·角色·权限（模板自带）
+│   │   ├── userapi/         # 面（public，薄）：controller + 路由挂载
+│   │   ├── adminapi/        # 面向管理端
+│   │   ├── openapi/         # 三方开放面（含面中间件：签名/限流/请求缓存）
+│   │   ├── internal/        # 模块私有（编译器强制对外不可见）
+│   │   │   ├── service/     # 能力包：userauth/adminauth/adminuser/adminfile/openapisystem
+│   │   │   │                #   （request/response + 业务逻辑；互不依赖）
+│   │   │   ├── model/ dao/ cache/ attr/ filter/ ecode/
+│   │   │   └── helper/ middleware/
+│   │   ├── facade.go        # 跨模块唯一契约：UserBriefs/HasAnyRole + 角色常量
+│   │   ├── seed.go          # 管理员种子（经 registry.BootHook 挂载）
+│   │   ├── migrate.go       # 模块迁移闭包（RegisterMigration 登记，模型即 DDL 权威）
+│   │   └── account.go       # Register()：三面路由 + 迁移/启动/释放钩子自登记
+│   ├── example/             # 示例模块（脚手架范本：job/command/三引擎消费者/facade 示范）
+│   └── modules.go           # 装配清单（mooth 独占维护，无人手工编辑）
+├── internal/                # 平台层（零模块 import，archtest 守护强制）
+│   ├── bootstrap/           # 装配：initialize → 迁移 → BootHooks → Manager Run → global.Release
+│   ├── config/              # TOML 解析 + atomic 热重载（Swap/Current）
+│   ├── database/            # RWMutex 连接注册表 + 统一迁移入口（AutoMigrateWithComment）
+│   ├── httpserver/          # 端口共用：Setup 中间件链 / Runner 生命周期壳 / 错误上报
+│   ├── logger/ registry/ mqhelper/ archtest/
+│   ├── store/               # 平台持久化 store 子树（gorm 不出平台层）
+│   │   ├── failedstore/     # 失败任务/消费落库（job 失败记录）
+│   │   └── langstore/       # 语言包持久化（langs 表）
+│   ├── global/              # 配置/日志/DB/Redis/缓存/锁门面 accessor
+│   └── server/              # 运行器子树（包独立）
+│       ├── userport/        # :8000 用户端（JWT，会话 DB10）
+│       ├── adminport/       # :8001 管理端（JWT，会话 DB11，键空间隔离）
+│       ├── openapiport/     # :8002 三方开放面（AppID+签名）
+│       ├── crontab/         # cron 运行器（registry.Jobs，logger/失败落库包装）
+│       └── queuer/          # 消费运行器（[consumer].engine 决定 redis/kafka）
+├── shared/                  # 跨领域横切（零 gorm：持久化归平台 store / 模块）
+│   ├── lang/                # i18n 纯逻辑（加载器+lang:reload 命令，表经 langstore）
+│   ├── health/              # 健康检查领域 + api/（每端口挂载）
+│   └── ecode/               # 通用码 3xxx/4xxx
+└── storage/                 # 配置/日志/语言/静态资源
 ```
 
-## 依赖方向
+## 依赖方向与 import 白名单
 
 ```
-app/ → boot/ → global/ → repository/ → domain/
+装配层（cmd + modules/modules.go）→ modules → shared → internal(平台)
 ```
 
-- 上层可以导入下层
-- 下层不应导入上层
-- 同级包可以相互导入
+| 调用方 | 只准 import |
+|---|---|
+| 平台 `internal/*` | **禁止 import 任何模块**（零例外） |
+| 面包 `modules/*/userapi` 等 | 本模块 `internal/service/*` + 平台 + shared |
+| `internal/service/*` 能力包 | 互不依赖；各依赖本模块 model/dao + 平台 + shared |
+| 其他模块 | **只准 import 对方 facade 根包**（`server-api/modules/<name>`） |
+| 业务包（`modules/*/internal/**`） | 不依赖任何面 |
+| 装配层（cmd、modules 清单） | 各模块 Register 入口（唯一豁免点） |
 
-## 核心组件
+以上由 `internal/archtest` 守护测试强制（基于直接 import 图）。
 
-1. **配置管理** (`global/internal/config/`) — TOML格式，多源配置，热重载
-2. **数据库** (`global/internal/database/`) — 多数据库支持，GORM集成，自动迁移
-3. **日志系统** (`global/logger.go`) — 结构化日志，slog 适配，文件轮转
-4. **认证授权** — JWT认证（HTTP），AppID+签名认证（OpenAPI），角色权限（RBAC）
-5. **缓存系统** — Redis 缓存，分布式锁
-6. **消息队列** (`app/consumer/`) — Kafka、Redis、HTTPSQS
-7. **定时任务** (`app/job/`) — Cron表达式，分布式调度
+## 分包与聚合判据
+
+import 白名单管「谁能引用谁」；本节管「新包放哪、哪些包该聚合」——新增包、挪包、
+聚合犹豫时按以下判据裁决（速查版见 `.claude/rules/architecture-standard.md`，
+编辑结构时自动注入）。
+
+### 1. 分层判据：包位于所有消费者的最低层之下
+
+一个包的目录层级不得高于它的**任何一个**消费者。目录树是依赖图的投影——
+读者从树就能读出「谁在下」，不靠逐个翻 import。
+
+> 案例：`internal/store/langstore` 不放 `shared/lang/internal`。lang 持久化被
+> shared/lang（跨领域）消费，而 shared 在 internal 之上——store 必须降到
+> 消费链最低层（平台层）才能被两边引用。
+
+### 2. 聚合判据：共享抽象才聚合，共享依赖不聚合
+
+- **聚合的理由是共享抽象/共享机制**：同一机制的多形态（`server/` 五包共享
+  「运行形态」抽象）、同一抽象的多实现，才值得聚合进一个子树。
+- **仅共享底层依赖不构成聚合理由**：一批包都 import gorm ≠ 该聚合成一个
+  大目录。技术分类聚合是 dao god-package 反模式的重演。
+- **rule of three**：两处重复容忍，第三处出现才提取共享内核——过早抽象
+  比重复更贵。
+
+### 3. 机制层与形态层分立
+
+- **机制**（被消费的通用能力，如 `httpserver` 的 Runner/Setup）独立成包，
+  位于消费者的目录之下、平级于消费它们的子树。
+- **形态**（`-mode` 的运行形态选项）按形态聚合（`server/` 子树五包与
+  `-mode` 五个值一一对应）。
+- 两轴不合并：`server/httpserver` 会把机制伪装成第六种形态——机制被
+  `server/userport` 消费，同树平级等于目录谎报层级。
+
+### 4. 子树分组触发线
+
+- 根 `internal/` 下出现 ≥2 个同类前缀包即分子树（先例：`failedstore` +
+  `langstore` → `internal/store/`）。
+- **模板仓现在做，业务仓等触发**：克隆者第一眼看到的应是最终形态；
+- 模块自有持久化放 `modules/<m>/internal`——模块数量增长不推高
+  `internal/store` 膨胀（平台 store 只收跨领域真正的平台件）。
+
+### 5. middleware 归属
+
+```
+层 1  协议级（引擎全局链）   internal/httpserver/      Setup 按序挂
+层 2  模块私有实现           modules/<m>/internal/middleware/
+层 3  挂载点组装             模块 faces 挂路由时 group.Use(...)   ← 生效处
+（跨仓共享件在 gomooth/pkg/http/middleware，模板不改动）
+```
+
+| 新中间件性质 | 落点 |
+|---|---|
+| 所有端口都要 / 协议相关（trace id、header 解析） | `internal/httpserver/`，入 Setup 链并更新链注释与形状测试 |
+| 单领域使用（鉴权、签名、业务缓存） | `modules/<m>/internal/middleware/` + 挂载点 `Use`（配置门控） |
+| 「机制归平台、实现按模块变」 | 挂载点自挂模式（实现归模块、配置门控、面挂载点生效）——不设平台注入位 |
+| 跨模块业务横切 | 先问能否做成 facade 只读服务；属协议性才下沉 httpserver，否则是「模块间只准 facade」的违例信号 |
+
+端口 HTTP 缓存即「挂载点自挂」样板：实现 `account/internal/middleware`、
+门控 `[server.<port>].cache.enabled`、生效 `userapi` 挂载点。
 
 ## 启动流程
 
-### 正常启动（Boot 模式）
-
 ```
-main.go → step() [解析命令行参数]
-  → boot.Boot(cnf)
-    → initialize(cnf)
-      → global.ParseConfig()     # 1. 加载配置
-      → global.InitLogger()      # 2. 初始化日志（传入 logCategory）
-      → global.InitDataBase()    # 3. 初始化基础设施（DB → Locker → Redis → Cache）
-    → global.MigrateData()       # 4. 数据库迁移
-    → lang.Init(ctx)             # 5. 初始化语言包
-    → app.NewManager()           # 6. 创建应用管理器
-    → 注册配置文件监听器（可选）
-    → 注册服务到 Manager
-    → apps.Run(ctx)              # 7. 启动所有服务（阻塞）
+cmd/server/main.go → modules.RegisterAll()   # 各模块登记面/任务/命令/消费者/钩子/迁移
+  → bootstrap.Boot(cnf)
+    → initialize：ParseConfig → InitLogger → InitDataBase（DB→Locker→Redis→Cache）
+    → registerPlatformMigrations（平台 store 表）→ MigrateData（registry.Migrations 统一执行）
+    → registry.BootHooks()（管理员种子等）
+    → app.Manager 注册运行器（-mode 决定：all=user+admin+openapi+cron+consumer）
+    → apps.Run(ctx)（信号 → 逆序 Shutdown）
+    → global.Release（LIFO：模块释放钩子 + cache→redis→locker→db）
 ```
 
-### 命令模式（Command 模式）
+**迁移所有权（分布式）**：表的所有者声明自己的 AutoMigrate——模块在
+`modules/<m>/migrate.go` 经 `registry.RegisterMigration` 登记（操作模型即 DDL
+权威，无迁移侧副本）；平台 store（failedstore/langstore）由 bootstrap 统一
+登记。`global.MigrateData` 在 `auto_migrate` 门控下按注册顺序统一执行。
+迁移经 `database.AutoMigrateWithComment` 走统一入口：MySQL 表注释、
+sqlite 跳注释、**禁建外键**（has-many 关联不落 FK 约束，仅存 id 软引用）、
+索引一律 gorm 自动命名（sqlite 索引名为库级全局，显式命名跨表撞名）。
 
-```
-main.go → boot.Command(cnf)
-  → initialize(cnf)             # 同上
-  → jobapp.CMDRegister(cmd)     # 注册所有命令
-  → cmd.Execute(name, args...)  # 执行指定命令
-```
+cmd 模式：`bootstrap.Command` → `registry.CommandByName` → 执行（cmd.timeout 可包裹超时）→ `global.Release`。
 
-### 初始化顺序
+## 模块解剖与扩展点
 
-`global.InitDataBase()` 内部按以下顺序初始化，有依赖关系：
-
-```
-initDB()      → 注册数据库连接
-initLocker()  → 分布式锁（可独立于 Redis）
-initRedis()   → Redis 连接 + SessionStoreClient（DB=10）
-initCache()   → 缓存管理器（依赖 Redis）
-```
-
-每个组件都检查 `enabled` 配置，禁用时跳过并打印日志。
-
-## 模式切换
-
-通过 `-mode` 参数控制启动哪些服务：
-
-| mode 值 | 注册的服务 | 日志分类 |
-|---------|-----------|---------|
-| `all` | Web + OpenAPI + Cronjob + Consumer | `all` |
-| `web` | HTTP 服务 | `default` |
-| `openapi` | OpenAPI 服务 | `openapi` |
-| `cron` / `job` / `cronjob` | 定时任务 | `cronjob` |
-| `consumer` | 消息消费者 | `consumer` |
-| `cmd` / `command` | 一次性命令 | `command` |
-
-## 服务生命周期
-
-每个服务实现 `app.IServer` 接口：
-
-```
-New(ctx) → 创建服务实例
-  → 启动 HTTP/Cron/Consumer 等
-  → 运行中（阻塞）
-  → 收到信号 → Release() 释放资源
-```
-
-各服务的 `Release()` 函数用于清理资源（关闭连接、停止消费者等），当前模板中大部分为空实现，按需填充。
-
-资源释放分两层：
-
-- app 层 `Release()`/`Shutdown()`：释放 app 私有资源（如 consumer 的 producer、各 app 独占连接），由 `app.Manager` 在收到信号后逆序调用。
-- `global.Release`：释放全局共享基础设施（DB 连接池、Redis、Cache、Locker），LIFO 顺序，由 `boot.Boot` 在 `apps.Run` 返回后统一调用。注册通过 `global.RegisterRelease`，在各 init 阶段完成。
-
-注意：`Release` 执行后再调用 `RegisterRelease` 会 panic（生命周期倒置）；`Release` 本身幂等，重复调用返回 nil。
+- **新增模块**：`mooth new-module <name> --faces user,admin,job`（独立仓 gomooth/mooth）；
+  生成整棵子树 + 重生成 `modules/modules.go` 清单——不改任何手写文件。
+- **新增面**：`mooth add-face <module> --face <f>`。
+- **ecode 号段**：通用 3xxx/4xxx 在 `shared/ecode`；模块业务码按号段递增
+  （account 1xxx 为迁移保留段、example 6xxx……声明在各模块 README 首行；新模块从 5xxx 起）。
+- **会话隔离**：[server.user].session.db（默认 10）与 [server.admin].session.db（默认 11）——
+  同一用户两端登录互不顶号、注销不连坐。
 
 ## 全局组件访问
 
 | 组件 | 访问方式 | 禁用时行为 |
 |------|---------|-----------|
-| 配置 | `global.Config` | — |
+| 配置 | `global.Config()`（原子读） | — |
 | 日志 | `global.Log`（`*slog.Logger`） | — |
 | 环境 | `global.Env()` | — |
 | 数据库 | `global.Database().Get("platform")` | 返回未注册错误 |
-| Redis | `global.RedisClient()` | 返回 `("redis client is disabled" error)` |
-| 分布式锁 | `global.Locker()` | 返回 `("locker is disabled" error)` |
-| 缓存 | `global.StringCacheManager()` | 返回 `("cache manager is disabled" error)` |
-| Session | `global.SessionStoreClient` | `nil`（需 Redis 启用） |
-| 构建参数 | `global.BuildParam` | — |
-| 全局释放钩子注册 | `global.RegisterRelease(fn)` | Release 后调用将 panic |
-| 全局资源释放 | `global.Release(ctx)` | 幂等，重复调用返回 nil |
+| Redis | `global.RedisClient()` | 返回 error |
+| 分布式锁 | `global.Locker()` | 返回 error |
+| 缓存 | `global.StringCacheManager()` | 返回 error |
+| 会话客户端 | `global.SessionStoreClient`（user DB10）/ `global.AdminSessionStoreClient`（DB11） | nil |
+| 释放钩子 | `global.RegisterRelease(fn)` / `global.Release(ctx)`（幂等，LIFO） | Release 后注册 panic |
