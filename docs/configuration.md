@@ -25,6 +25,11 @@ db_connect = "platform"   # 模块使用的数据库连接名（默认 platform�
 `[consumer].engine`：`redis`（默认）/ `kafka` / `httpsqs`——由 queuer 运行器读取，
 非法值启动报错不静默空转。
 
+引擎构造经 `internal/server/queuer/engines.go` 注册表（平台唯一 wiring 点）。**所选
+引擎的连接地址未配置时启动即报错**（如 engine=redis 而 `[consumer.redis].addr` 为
+空——含「未登记任何该引擎消费者」的裸裁剪部署；此前静默跳过的行为已改为显式报错）。
+不用某引擎的克隆者裁剪方式见 `.claude/rules/consumer.md`「引擎裁剪」。
+
 ## pprof 调试服务
 
 `[app].pprof_enabled`（默认 false）+ `[app].pprof_addr`（默认 127.0.0.1:6060）：

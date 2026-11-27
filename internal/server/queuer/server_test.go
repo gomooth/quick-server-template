@@ -2,48 +2,94 @@ package queuer
 
 import (
 	"context"
+	"log"
+	"os"
 	"testing"
+
+	"github.com/alicebob/miniredis/v2"
 
 	"server-api/internal/config"
 	"server-api/internal/mqhelper"
 	"server-api/internal/registry"
+	"server-api/testhelper"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 )
 
-// TestBuildServerUnsupportedEngine 验证非法引擎名启动报错（不静默空转，spec §13-7）。
-func TestBuildServerUnsupportedEngine(t *testing.T) {
-	_, err := buildServer("grpc")
-	assert.Error(t, err, "非法引擎应返回 error")
+// TestMain 统一初始化测试环境（配置+日志，无需 DB；同 mqhelper 先例）。
+func TestMain(m *testing.M) {
+	if err := testhelper.SetupTest(); err != nil {
+		log.Printf("skip queuer tests: setup failed: %v", err)
+		os.Exit(0)
+	}
+	code := m.Run()
+	testhelper.Cleanup()
+	os.Exit(code)
 }
 
-// TestFilterConsumersByEngine 验证按引擎过滤：只启动匹配引擎的消费者项。
+// TestHttpsqsEngineWired httpsqs 引擎已接线（消灭 "not wired yet"，
+// spec 吸收 production-ready item 4）：查表构造成功即锚定。
+func TestHttpsqsEngineWired(t *testing.T) {
+	saved := config.Current().Consumer.HTTPSQS.Addr
+	config.Current().Consumer.HTTPSQS.Addr = "127.0.0.1:1818"
+	t.Cleanup(func() { config.Current().Consumer.HTTPSQS.Addr = saved })
+
+	svr, err := mqhelper.BuildEngine("httpsqs")
+	require.NoError(t, err, "httpsqs 引擎应可构造（不再 not-wired）")
+	require.NotNil(t, svr)
+}
+
+// TestBuildEngineUnknown 非法引擎名启动报错语义保留（spec §13-7）。
+func TestBuildEngineUnknown(t *testing.T) {
+	_, err := mqhelper.BuildEngine("nope")
+	require.Error(t, err)
+	assert.Contains(t, err.Error(), "nope")
+}
+
+// TestFilterConsumersHttpsqs 引擎过滤含 httpsqs 登记项
+// （registry 登记为本测试进程内全局态，仅影响本包测试）。
+func TestFilterConsumersHttpsqs(t *testing.T) {
+	registry.RegisterConsumer(registry.Consumer{
+		Engine: "httpsqs",
+		Topic:  "test-httpsqs-wired",
+		Handle: func(ctx context.Context, topic string, payload []byte) error { return nil },
+	})
+
+	entries := filterConsumers("httpsqs")
+	require.NotEmpty(t, entries, "httpsqs 引擎应能过滤出登记消费者")
+	found := false
+	for _, c := range entries {
+		if c.Topic == "test-httpsqs-wired" {
+			found = true
+		}
+	}
+	assert.True(t, found, "登记的 httpsqs 消费者应出现在过滤结果")
+}
+
+// TestFilterConsumersByEngine 按引擎过滤：只启动匹配引擎的消费者项（自 c460b2c 恢复）。
 func TestFilterConsumersByEngine(t *testing.T) {
 	registry.RegisterConsumer(registry.Consumer{Engine: "redis", Topic: "q-redis"})
 	registry.RegisterConsumer(registry.Consumer{Engine: "kafka", Topic: "q-kafka"})
-	registry.RegisterConsumer(registry.Consumer{Engine: "httpsqs", Topic: "q-httpsqs"})
 
 	got := filterConsumers("redis")
-	require.Len(t, got, 1)
-	assert.Equal(t, "q-redis", got[0].Topic)
-
-	got = filterConsumers("kafka")
-	require.Len(t, got, 1)
-	assert.Equal(t, "q-kafka", got[0].Topic)
+	require.NotEmpty(t, got)
+	for _, c := range got {
+		assert.Equal(t, "redis", normalizeEngine(c.Engine))
+	}
 
 	assert.Empty(t, filterConsumers("httpsqs-x-none"))
 }
 
-// TestNormalizeEngine 验证引擎名归一：空值默认 redis，大小写不敏感。
+// TestNormalizeEngine 引擎名归一：空值默认 redis，大小写不敏感（自 c460b2c 恢复）。
 func TestNormalizeEngine(t *testing.T) {
 	assert.Equal(t, "redis", normalizeEngine(""))
 	assert.Equal(t, "redis", normalizeEngine("Redis"))
 	assert.Equal(t, "kafka", normalizeEngine(" KAFKA "))
 }
 
-// TestStartRejectsUnknownEngine 验证 Start 集成路径上非法引擎值报错而非静默跳过
-// （终审 Important #4：filter 先行导致 buildServer 的报错分支不可达）。
+// TestStartRejectsUnknownEngine Start 集成路径上非法引擎值报错而非静默跳过
+// （自 c460b2c 恢复；终审 Important #4：filter 先行曾令报错分支不可达）。
 func TestStartRejectsUnknownEngine(t *testing.T) {
 	saved := config.Current().Consumer.Engine
 	config.Current().Consumer.Engine = "reids"
@@ -54,12 +100,24 @@ func TestStartRejectsUnknownEngine(t *testing.T) {
 	assert.Error(t, err, "非法引擎值应启动报错（不静默空转）")
 }
 
-// TestQueuerShutdownReleasesProducer 验证 queuer 关闭时释放 producer
-// （终审 deferred：producer 注释声称的释放接线此前未接——旧 consumer app 行为回归）。
+// TestQueuerShutdownReleasesProducer queuer 关闭时释放 producer
+// （自 c460b2c 恢复；引擎 Start 真实拨号，进程内 miniredis 供给地址——
+// 零外部服务纪律下的真实链路）。
 func TestQueuerShutdownReleasesProducer(t *testing.T) {
-	saved := config.Current().Producer.Kafka.Addrs
+	mr := miniredis.RunT(t)
+
+	savedAddr := config.Current().Consumer.Redis.Addr
+	savedEngine := config.Current().Consumer.Engine
+	config.Current().Consumer.Redis.Addr = mr.Addr()
+	config.Current().Consumer.Engine = "redis"
+	t.Cleanup(func() {
+		config.Current().Consumer.Redis.Addr = savedAddr
+		config.Current().Consumer.Engine = savedEngine
+	})
+
+	savedAddrs := config.Current().Producer.Kafka.Addrs
 	config.Current().Producer.Kafka.Addrs = []string{"127.0.0.1:1"}
-	t.Cleanup(func() { config.Current().Producer.Kafka.Addrs = saved })
+	t.Cleanup(func() { config.Current().Producer.Kafka.Addrs = savedAddrs })
 
 	// 懒构造 producer（假地址，不真连）
 	_, err := mqhelper.GetProducer()

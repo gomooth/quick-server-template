@@ -3,32 +3,14 @@ package consumer
 import (
 	"context"
 	"log/slog"
-	"server-api/internal/global"
-	"time"
 
-	httpsqsdirect "github.com/gomooth/httpsqs"
 	"github.com/gomooth/mq"
-	"github.com/gomooth/mq-httpsqs"
 )
 
-// HttpSQSHandler HTTPSQS 消费者处理器
+// HttpSQSHandler HTTPSQS 消费者处理器（引擎构造统一走平台 engines.go 注册表，
+// 模块只声明 registry.Consumer{Engine: "httpsqs", Handle: ...}）。
 var HttpSQSHandler mq.IHandler = mq.FuncHandler(func(ctx context.Context, msg mq.Message) error {
 	pos, _ := msg.HttpsqSPosition()
 	slog.InfoContext(ctx, "httpsqs consumer receive", "data", string(msg.Data), "pos", pos)
 	return nil
 })
-
-// NewHTTPSQSConsumer 创建 HTTPSQS 消费者
-func NewHTTPSQSConsumer() mq.IConsumeServer {
-	client := httpsqsdirect.NewClient(&httpsqsdirect.Config{
-		Addr:     global.Config().Consumer.HTTPSQS.Addr,
-		Password: global.Config().Consumer.HTTPSQS.Password,
-		Timeout:  time.Duration(global.Config().Consumer.HTTPSQS.Timeout) * time.Second,
-	})
-
-	return httpsqs.NewConsumer(
-		httpsqs.WithHTTPSQSClient(client),
-		httpsqs.WithMaxRetry(3),
-		httpsqs.WithConsumer("test", HttpSQSHandler),
-	)
-}

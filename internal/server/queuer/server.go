@@ -1,5 +1,6 @@
-// Package queuer 消费者运行器：消费引擎由 [consumer].engine 配置决定
-// （redis/kafka/httpsqs，替换原 newSingle() 硬编码，spec §13-7），
+// Package queuer 消费者运行器：消费引擎由 [consumer].engine 配置决定，
+// 经 engines.go 注册表查表构造（未注册/不支持启动报错，不静默空转，
+// spec §13-7；驱动 import 收敛于 engines.go 唯一 wiring 点），
 // 消费者经 registry 装配清单登记（spec §9.9），按引擎过滤后挂载。
 package queuer
 
@@ -20,9 +21,6 @@ import (
 
 	"github.com/gomooth/pkg/framework/app"
 	"github.com/gomooth/mq"
-	mqkafka "github.com/gomooth/mq-kafka"
-	mqredis "github.com/gomooth/mq-redis"
-	goredis "github.com/redis/go-redis/v9"
 )
 
 type server struct {
@@ -44,32 +42,6 @@ func normalizeEngine(engine string) string {
 	return e
 }
 
-// buildServer 按引擎构造消费服务（未注册/不支持返回 error，不静默空转）。
-func buildServer(engine string) (mq.IConsumeServer, error) {
-	switch engine {
-	case "redis":
-		rc := config.Current().Consumer.Redis
-		return mqredis.NewConsumer(
-			rc.Addr,
-			mqredis.WithConsumerRedisConfig(&goredis.Options{
-				Addr:     rc.Addr,
-				Password: rc.Password,
-				DB:       rc.DB,
-			}),
-		), nil
-	case "kafka":
-		return mqkafka.NewConsumer(
-			config.Current().Consumer.Kafka.Addrs,
-			mqkafka.WithFailedHandler(failedHandler),
-		), nil
-	case "httpsqs":
-		// httpsqs 消费引擎暂未接线（示例见 app/consumer/internal/consumer/example）
-		return nil, xerror.New("consumer engine httpsqs not wired yet")
-	default:
-		return nil, xerror.Errorf("consumer engine not support: %s", engine)
-	}
-}
-
 // filterConsumers 取指定引擎的消费者登记项。
 func filterConsumers(engine string) []registry.Consumer {
 	all := registry.Consumers()
@@ -86,7 +58,7 @@ func (s *server) Start(ctx context.Context) error {
 	s.engine = normalizeEngine(config.Current().Consumer.Engine)
 
 	// 引擎合法性先行校验：非法值启动报错，不静默空转（spec §13-7）
-	if _, err := buildServer(s.engine); err != nil {
+	if _, err := mqhelper.BuildEngine(s.engine); err != nil {
 		return err
 	}
 
@@ -96,7 +68,7 @@ func (s *server) Start(ctx context.Context) error {
 		return nil
 	}
 
-	svr, err := buildServer(s.engine)
+	svr, err := mqhelper.BuildEngine(s.engine)
 	if err != nil {
 		return err
 	}

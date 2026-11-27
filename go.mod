@@ -11,17 +11,17 @@ go 1.27.0
 
 require (
 	github.com/BurntSushi/toml v1.5.0
+	github.com/alicebob/miniredis/v2 v2.41.0
 	github.com/eko/gocache/lib/v4 v4.4.0
 	github.com/eko/gocache/store/redis/v4 v4.2.13
 	github.com/fsnotify/fsnotify v1.9.0
 	github.com/gin-contrib/sessions v1.1.4
 	github.com/gin-gonic/gin v1.12.0
-	github.com/gomooth/httpsqs v0.2.0
 	github.com/gomooth/locker v0.2.0
 	github.com/gomooth/mq v0.0.0
-	github.com/gomooth/mq-httpsqs v0.0.0-00010101000000-000000000000
-	github.com/gomooth/mq-kafka v0.0.0-00010101000000-000000000000
-	github.com/gomooth/mq-redis v0.0.0-00010101000000-000000000000
+	github.com/gomooth/mq-httpsqs v0.0.0
+	github.com/gomooth/mq-kafka v0.0.0
+	github.com/gomooth/mq-redis v0.0.0
 	github.com/gomooth/pkg v0.4.1
 	github.com/gomooth/utils v0.2.0
 	github.com/gomooth/xerror v0.1.0
@@ -70,6 +70,7 @@ require (
 	github.com/goccy/go-yaml v1.19.2 // indirect
 	github.com/golang-jwt/jwt/v5 v5.3.1 // indirect
 	github.com/gomodule/redigo v1.9.3 // indirect
+	github.com/gomooth/httpsqs v0.2.0 // indirect
 	github.com/google/uuid v1.6.0 // indirect
 	github.com/gorilla/context v1.1.2 // indirect
 	github.com/gorilla/css v1.0.1 // indirect
@@ -114,6 +115,7 @@ require (
 	github.com/ugorji/go/codec v1.3.1 // indirect
 	github.com/vmihailenco/msgpack/v5 v5.4.1 // indirect
 	github.com/vmihailenco/tagparser/v2 v2.0.0 // indirect
+	github.com/yuin/gopher-lua v1.1.1 // indirect
 	go.mongodb.org/mongo-driver/v2 v2.10.1 // indirect
 	go.opentelemetry.io/auto/sdk v1.2.1 // indirect
 	go.opentelemetry.io/otel/exporters/otlp/otlptrace v1.47.0 // indirect

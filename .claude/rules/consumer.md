@@ -11,23 +11,19 @@ paths:
 
 ## Consumer 组织
 
-在 `modules/<模块>/consumer/` 下按业务域创建子目录：
+在 `modules/<模块>/consumer/` 下按引擎分文件（平铺，与 example 模块一致）：
 
 ```
-consumer/
-├── example/
-│   ├── redis_consumer.go
-│   ├── kafka_consumer.go
-│   └── httpsqs_consumer.go
-└── email/
-    └── redis_consumer.go
+modules/example/consumer/
+├── topic.go              # topic/group 常量
+├── redis_consumer.go     # redis 引擎 handler
+├── kafka_consumer.go     # kafka 引擎 handler
+└── httpsqs_consumer.go   # httpsqs 引擎 handler
 ```
-
-## 开发约定
 
 ## 统一处理器接口
 
-所有消费者使用 `mq.IHandler` 接口，可通过 `mq.FuncHandler` 将函数转为接口：
+所有消费者使用 `mq.IHandler` 接口（`github.com/gomooth/mq`），可通过 `mq.FuncHandler` 将函数转为接口：
 
 ```go
 // mq.IHandler 接口
@@ -42,18 +38,19 @@ var Handler mq.IHandler = mq.FuncHandler(func(ctx context.Context, msg mq.Messag
 })
 ```
 
-`mq.Message` 包含字段：`Data []byte`、`Queue string`，以及消息队列特定方法（如 `msg.HttpsqSPosition()`）。
+`mq.Message` 包含字段：`Data []byte`、`Queue string`，以及引擎专属访问器（如 `msg.HttpsqSPosition()`、`msg.KafkaGroup()`）。
 
-## Redis 消费者
+## 各引擎 handler（模块只声明 handler，引擎构造归平台）
 
 ```go
-// consumer/example/redis_consumer.go
-package example
+// modules/<模块>/consumer/redis_consumer.go
+package consumer
 
 import (
     "context"
     "log/slog"
-    "github.com/gomooth/pkg/mq"
+
+    "github.com/gomooth/mq"
 )
 
 var RedisHandler mq.IHandler = mq.FuncHandler(func(ctx context.Context, msg mq.Message) error {
@@ -62,121 +59,45 @@ var RedisHandler mq.IHandler = mq.FuncHandler(func(ctx context.Context, msg mq.M
 })
 ```
 
-## Kafka 消费者
+kafka/httpsqs 同构（httpsqs 可用 `msg.HttpsqSPosition()`）。**不要在模块内自建引擎/客户端**——引擎构造统一在 `internal/server/queuer/engines.go` 注册表（平台唯一 wiring 点），失败落库（failedstore）由平台统一注入。
+
+## 注册入口（模块 Register 登记进 registry）
+
+消费者经模块 `Register()` 以 `registry.Consumer` 登记，引擎由 `[consumer].engine` 配置决定，不存在模块级引擎选择：
 
 ```go
-// consumer/example/kafka_consumer.go
-package example
-
-import (
-    "context"
-    "log/slog"
-    "github.com/gomooth/pkg/mq"
-)
-
-var KafkaConsumer mq.IHandler = mq.FuncHandler(func(ctx context.Context, msg mq.Message) error {
-    slog.DebugContext(ctx, "example kafka consumer handle, only print", "queue", msg.Queue, "msg", string(msg.Data))
-    return nil
-})
-```
-
-## HTTPSQS 消费者
-
-HTTPSQS 消费者较复杂，需创建 client 和 consumer 实例：
-
-```go
-// consumer/example/httpsqs_consumer.go
-package example
-
-import (
-    "context"
-    "log/slog"
-    "server-api/global"
-    "time"
-
-    httpsqsdirect "github.com/gomooth/httpsqs"
-    "github.com/gomooth/pkg/mq"
-    "github.com/gomooth/pkg/mq/httpsqs"
-)
-
-var HttpSQSHandler mq.IHandler = mq.FuncHandler(func(ctx context.Context, msg mq.Message) error {
-    pos, _ := msg.HttpsqSPosition()
-    slog.InfoContext(ctx, "httpsqs consumer receive", "data", string(msg.Data), "pos", pos)
-    return nil
-})
-
-func NewHTTPSQSConsumer() mq.IConsumeServer {
-    client := httpsqsdirect.NewClient(&httpsqsdirect.Config{
-        Addr:     global.Config.Consumer.HTTPSQS.Addr,
-        Password: global.Config.Consumer.HTTPSQS.Password,
-        Timeout:  time.Duration(global.Config.Consumer.HTTPSQS.Timeout) * time.Second,
+// modules/<模块>/<模块>.go
+func Register() {
+    registry.RegisterConsumer(registry.Consumer{
+        Engine: "redis",                    // ∈ redis / kafka / httpsqs / rabbitmq(Phase 2)
+        Topic:  "test",
+        Handle: bridgeHandler(consumer.RedisHandler),
     })
-
-    return httpsqs.NewConsumer(
-        httpsqs.WithHTTPSQSClient(client),
-        httpsqs.WithMaxRetry(3),
-        httpsqs.WithConsumer("test", HttpSQSHandler),
-    )
+    registry.RegisterConsumer(registry.Consumer{
+        Engine: "kafka",
+        Topic:  consumer.TopicExampleData,  // topic 常量定义在模块 consumer 包
+        Group:  consumer.GroupExampleRecorder,
+        Handle: bridgeHandler(consumer.KafkaConsumer),
+    })
 }
 ```
 
-## 两种注册入口
+kafka 引擎的 consumer group 经 `Group` 字段传入（内部转 `mq.WithGroup()`）。
 
-### SingleConsumerRegister — Redis/HTTPSQS
-
-```go
-// single.go
-func SingleConsumerRegister(s mq.IConsumeServer) error {
-    if err := s.Register("test", example.RedisHandler); err != nil {
-        return err
-    }
-
-    // NOTE: 注册其它消费者
-
-    return nil
-}
-```
-
-### KafkaRegister — Kafka
-
-```go
-// kafka.go
-func KafkaRegister(s mq.IConsumeServer) error {
-    if err := s.Register(topic.ExampleData, example.KafkaConsumer, mq.WithGroup(cg.ExampleRecorder)); err != nil {
-        return err
-    }
-
-    // NOTE: 注册其他消费者
-
-    return nil
-}
-```
-
-Kafka 注册参数顺序：`topic, handler, options...`，consumer group 通过 `mq.WithGroup()` 选项传入。
-
-- consumer group 定义在 `模块内常量（example/consumer）/cg/`
-- topic 定义在 `模块内常量（example/consumer）/topic/`
-
-## Release 资源释放
-
-每个注册入口对应一个 Release 函数：
-
-```go
-// single.go
-func SingleConsumerRelease() error { return nil }
-
-// kafka.go
-func KafkaRelease() error { return nil }
-```
+- 消费失败的落库（failed_listener）与重试耗尽由平台 engines.go 统一注入 FailedHandler，模块无需自理
+- `bridgeHandler` 将 `mq.IHandler` 适配为 registry 的归一化 Handle 签名（见 example 模块）
 
 ## 消息生产者（internal/mqhelper）
 
 ```go
-// internal/mqhelper/producer.go
+// internal/mqhelper
 pusher, err := mqhelper.GetProducer() // 双返回值；未配置 addrs 或已关闭返回 error
 if err != nil { ... }
 err = pusher.Produce(ctx, consumer.TopicExampleData, []byte("message"))
 ```
 
-配置来自 `[producer]` 段。消费者声明经模块 Register() 以 registry.Consumer 登记
-（Engine ∈ redis/kafka/httpsqs，引擎由 `[consumer].engine` 决定）。
+配置来自 `[producer]` 段（现仅 kafka；Phase 2 多引擎化：`[producer].engine` 显式必填 + 引擎段配齐）。生产者的生命周期由 queuer 运行器 Shutdown 统一收口，业务方勿自管。
+
+## 引擎裁剪（克隆者）
+
+不用某引擎：删 `internal/server/queuer/engines.go` 对应注册块 + `go mod tidy`，该驱动仓及独占依赖（如 sarama）整个从构建消失。
