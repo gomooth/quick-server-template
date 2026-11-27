@@ -9,6 +9,8 @@ import (
 
 	"server-api/internal/global"
 	"server-api/internal/registry"
+
+	pkgtelemetry "github.com/gomooth/pkg/framework/telemetry"
 )
 
 // Command 执行一次性命令（-mode=cmd）：命令经 registry 装配清单登记（spec §9.11）。
@@ -28,9 +30,21 @@ func Command(cnf Param) error {
 			defer cancel()
 		}
 
-		if err := cmd.Run(ctx, parseCMDArgs(conf.Args)); nil != err {
-			slog.Error("command failed", "task", conf.Name, "args", conf.Args, "err", err)
+		// cmd 根 span（tracer 名 "cmd"、span 名 "cmd <name>"）：timeout 包裹
+		// 保持在外层——timeout ctx 为父、span ctx 为子，超时取消可被 span
+		// 内逻辑观察
+		cmdCtx, span := pkgtelemetry.Tracer("cmd").Start(ctx, "cmd "+conf.Name)
+		defer span.End()
+
+		if err := cmd.Run(cmdCtx, parseCMDArgs(conf.Args)); nil != err {
+			slog.ErrorContext(cmdCtx, "command failed", "task", conf.Name, "args", conf.Args, "err", err)
 		}
+
+		// 根 span 显式 End：须先于下方 global.Release（LIFO 末位是
+		// telemetry.Shutdown）——defer 版要到函数返回才触发，晚于 provider
+		// 关停，SDK 会丢弃根 span（OTLP 树缺根）。span.End 幂等，defer
+		// 保留作提前返回等错误路径兜底。
+		span.End()
 	} else {
 		// 沿用现状语义：未知名 warn 不致命
 		slog.Warn("command not found", "task", conf.Name)

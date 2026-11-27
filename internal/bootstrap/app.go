@@ -12,6 +12,7 @@ import (
 	"server-api/internal/server/openapiport"
 	"server-api/internal/server/queuer"
 	"server-api/internal/server/userport"
+	"server-api/internal/telemetry"
 	"server-api/shared/lang"
 	"time"
 
@@ -32,6 +33,15 @@ func initialize(cnf Param) error {
 	if err := global.InitLogger(cnf.LogCategory()); err != nil {
 		return fmt.Errorf("init logger failed: %w", err)
 	}
+
+	// 初始化链路追踪（DB 之前：gorm/redis 的 span 插件需 provider 先就位；
+	// 配置未开时零副作用）
+	if err := telemetry.Init(); err != nil {
+		return fmt.Errorf("init trace failed: %w", err)
+	}
+
+	// Release 注册先于 InitDataBase（LIFO）：DB/Redis 先关，trace flush 收尾
+	global.RegisterRelease(telemetry.Shutdown)
 
 	// 初始化db
 	if err := global.InitDataBase(); err != nil {
