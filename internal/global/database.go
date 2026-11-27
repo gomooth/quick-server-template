@@ -9,6 +9,7 @@ import (
 	"server-api/internal/database"
 	inlocker "server-api/internal/global/internal/locker"
 	"server-api/internal/registry"
+	"server-api/internal/telemetry"
 	"strings"
 	"time"
 
@@ -103,6 +104,15 @@ func initDB() error {
 			}
 		}
 
+		// db span 追踪插件：Trace 未启用或 DbSpan 关闭时 GormPlugin 返回 nil，
+		// 不注入（WithGORMPlugin 对 nil 亦 no-op，判空使装配意图显式）。
+		// 插件持有方言态（Initialize 写 db.system），逐连接独立构造，
+		// 避免多连接共享同一实例时 system 串染
+		var connectOpts []dbutil.ConnectOption
+		if p := telemetry.GormPlugin(); p != nil {
+			connectOpts = append(connectOpts, dbutil.WithGORMPlugin(p))
+		}
+
 		c, err := dbutil.Connect(&dbutil.Option{
 			Name: db.Name,
 			Config: &dbutil.ConnectConfig{
@@ -114,7 +124,7 @@ func initDB() error {
 				MaxLifeTime: db.MaxLifeTime,
 			},
 			Logger: Log,
-		})
+		}, connectOpts...)
 		if err != nil {
 			return err
 		}
@@ -137,11 +147,18 @@ func initRedis() error {
 		return nil
 	}
 
+	// redis span 追踪 hook：三个 client 构造后统一挂载。Trace 未启用或
+	// RedisSpan 关闭时 RedisHook 返回 nil——AddHook(nil) 会 panic，判空必须
+	redisHook := telemetry.RedisHook()
+
 	_redisClient = redis.NewClient(&redis.Options{
 		Addr:     config.Current().Data.Redis.Addr,
 		Password: config.Current().Data.Redis.Password,
 		DB:       config.Current().Data.Redis.DB,
 	})
+	if redisHook != nil {
+		_redisClient.AddHook(redisHook)
+	}
 	if err := _redisClient.Ping(context.Background()).Err(); nil != err {
 		return xerror.Wrap(err, "redis client connect failed")
 	}
@@ -161,6 +178,9 @@ func initRedis() error {
 		Password: config.Current().Data.Redis.Password,
 		DB:       userSessionDB,
 	})
+	if redisHook != nil {
+		SessionStoreClient.AddHook(redisHook)
+	}
 	if err := SessionStoreClient.Ping(context.Background()).Err(); nil != err {
 		return xerror.Wrap(err, "redis client connect failed")
 	}
@@ -170,6 +190,9 @@ func initRedis() error {
 		Password: config.Current().Data.Redis.Password,
 		DB:       adminSessionDB,
 	})
+	if redisHook != nil {
+		AdminSessionStoreClient.AddHook(redisHook)
+	}
 	if err := AdminSessionStoreClient.Ping(context.Background()).Err(); nil != err {
 		return xerror.Wrap(err, "redis client connect failed")
 	}

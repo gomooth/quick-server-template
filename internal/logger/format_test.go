@@ -1,0 +1,100 @@
+// Package logger_test 验证 [app.log] format 配置接线：FormatText="json" 时
+// logger.New 走 JSON handler（落盘行可 JSON 解析且含 level 字段）；空串与
+// 未知值保持默认 text（WithFormatString 语义：非 "json" 一律 text）。
+package logger_test
+
+import (
+	"encoding/json"
+	"fmt"
+	"log/slog"
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+	"time"
+
+	"server-api/internal/logger"
+	"server-api/testhelper"
+
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
+)
+
+// writeProbe 用给定 FormatText 构造 logger 并经 slog.SetDefault 写一条含
+// 唯一探针 id 的 Info 日志，返回当日日志文件路径与探针 id。New 为 filelog
+// 落盘（非内存 writer），断言即读落盘行；目录取项目根绝对路径——默认
+// storage/logs 是相对路径，测试 CWD 在包目录。
+func writeProbe(t *testing.T, formatText string) (logFile, probe string) {
+	t.Helper()
+
+	if err := testhelper.SetupTest(); err != nil {
+		t.Fatalf("SetupTest 失败: %v", err)
+	}
+
+	root, err := testhelper.FindProjectRoot()
+	require.NoError(t, err)
+
+	dir := filepath.Join(root, "storage", "logs")
+	probe = fmt.Sprintf("format-probe-%d", time.Now().UnixNano())
+
+	l := logger.New(logger.LogConfig{
+		Dir:        dir,
+		Level:      "debug",
+		FormatText: formatText,
+	}, "format-test")
+	require.NotNil(t, l)
+
+	old := slog.Default()
+	defer slog.SetDefault(old)
+	slog.SetDefault(l)
+	slog.Info("format probe", "probe_id", probe)
+
+	return filepath.Join(dir, "format-test", time.Now().Format("2006-01-02")+".log"), probe
+}
+
+// findProbeLine 返回落盘日志中含探针的行。
+func findProbeLine(t *testing.T, logFile, probe string) string {
+	t.Helper()
+
+	data, err := os.ReadFile(logFile)
+	require.NoError(t, err, "当日日志文件应存在")
+
+	for _, line := range strings.Split(string(data), "\n") {
+		if strings.Contains(line, probe) {
+			return line
+		}
+	}
+	t.Fatalf("应写入含探针 %q 的日志行", probe)
+	return ""
+}
+
+// TestLoggerNewFormatJSON FormatText="json"：slog.SetDefault 后 slog.Info 一条，
+// 读 storage/logs/format-test/<今日>.log——行可 JSON 解析且含 level 字段。
+func TestLoggerNewFormatJSON(t *testing.T) {
+	logFile, probe := writeProbe(t, "json")
+	line := findProbeLine(t, logFile, probe)
+
+	var hit map[string]any
+	require.NoError(t, json.Unmarshal([]byte(line), &hit), "json 格式日志行应可解析: %q", line)
+
+	assert.Equal(t, "INFO", hit["level"], "JSON 行应含 level 字段")
+	assert.Equal(t, "format probe", hit["msg"])
+}
+
+// TestLoggerNewFormatTextDefault FormatText 空串/未知值：仍走默认 text
+// handler（空串语义为 text 而非 JSON），行以 time= 开头、不可按 JSON 解析。
+func TestLoggerNewFormatTextDefault(t *testing.T) {
+	for _, tc := range []struct{ name, format string }{
+		{"empty", ""},
+		{"unknown", "yaml"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			logFile, probe := writeProbe(t, tc.format)
+			line := findProbeLine(t, logFile, probe)
+
+			assert.True(t, strings.HasPrefix(line, "time="), "text handler 行应以 time= 开头: %q", line)
+			var m map[string]any
+			assert.Error(t, json.Unmarshal([]byte(line), &m), "text 行不应可 JSON 解析: %q", line)
+		})
+	}
+}

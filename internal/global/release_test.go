@@ -8,7 +8,11 @@ import (
 )
 
 func TestRelease_LIFOOrder(t *testing.T) {
+	// 用例前置复位 + t.Cleanup 后置复位：每例都以 Release() 收尾会把包级
+	// released 态泄漏给后续（外部包 global_test 的）用例——其 InitDataBase
+	// 走 RegisterRelease 即触发 lifecycle inversion panic
 	resetReleaseForTest()
+	t.Cleanup(resetReleaseForTest)
 
 	var order []int
 	var mu sync.Mutex
@@ -46,6 +50,7 @@ func TestRelease_LIFOOrder(t *testing.T) {
 
 func TestRelease_Idempotent(t *testing.T) {
 	resetReleaseForTest()
+	t.Cleanup(resetReleaseForTest)
 
 	calls := 0
 	RegisterRelease(func(ctx context.Context) error {
@@ -64,6 +69,7 @@ func TestRelease_Idempotent(t *testing.T) {
 
 func TestRelease_AggregatesErrors(t *testing.T) {
 	resetReleaseForTest()
+	t.Cleanup(resetReleaseForTest)
 
 	errA := errors.New("a")
 	errB := errors.New("b")
@@ -87,6 +93,7 @@ func TestRelease_AggregatesErrors(t *testing.T) {
 
 func TestRegisterRelease_NilNoop(t *testing.T) {
 	resetReleaseForTest()
+	t.Cleanup(resetReleaseForTest)
 
 	RegisterRelease(nil)
 
@@ -97,6 +104,7 @@ func TestRegisterRelease_NilNoop(t *testing.T) {
 
 func TestRegisterRelease_AfterReleasePanics(t *testing.T) {
 	resetReleaseForTest()
+	t.Cleanup(resetReleaseForTest)
 
 	RegisterRelease(func(ctx context.Context) error { return nil })
 	if err := Release(context.Background()); err != nil {

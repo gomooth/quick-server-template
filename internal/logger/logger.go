@@ -19,6 +19,7 @@ func New(cnf LogConfig, category string) *slog.Logger {
 	return pkglogger.NewFileLogger(
 		logPath,
 		pkglogger.WithLevelString(cnf.Level),
+		pkglogger.WithFormatString(cnf.FormatText), // 非 "json"（含空串）一律 text
 		pkglogger.WithStdPrint(cnf.StdPrint),
 	)
 }
