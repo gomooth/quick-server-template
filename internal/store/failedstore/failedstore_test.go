@@ -148,3 +148,38 @@ func TestListFailuresBadTarget(t *testing.T) {
 	_, _, err = failedstore.ListFailures(context.Background(), db, "nope", 0, 10)
 	assert.Error(t, err)
 }
+
+// TestGetListenerFailure replay 按 id 取原始消息（失败闭环）。
+func TestGetListenerFailure(t *testing.T) {
+	db, err := global.Database().Get("platform")
+	require.NoError(t, err)
+	require.NoError(t, db.AutoMigrate(failedstore.MigrateModels()...))
+	t.Cleanup(func() { db.Exec("DELETE FROM failed_listeners WHERE topic = 'fl-get-test'") })
+
+	ctx := context.Background()
+	require.NoError(t, failedstore.SaveListenerFailure(ctx, db, failedstore.ListenerFailure{
+		Group: "fl-get-group", Topic: "fl-get-test", Msg: "original-msg", Reason: "boom",
+	}))
+
+	recs, _, err := failedstore.ListFailures(ctx, db, "listeners", 0, 50)
+	require.NoError(t, err)
+	var id uint64
+	found := false
+	for _, r := range recs {
+		if r.Topic == "fl-get-test" {
+			id, found = r.ID, true
+		}
+	}
+	require.True(t, found, "fl-get-test 行应在未处理列表")
+
+	got, err := failedstore.GetListenerFailure(ctx, db, id)
+	require.NoError(t, err)
+	require.NotNil(t, got)
+	assert.Equal(t, "fl-get-test", got.Topic)
+	assert.Equal(t, "original-msg", got.Msg)
+	assert.Equal(t, "fl-get-group", got.Group)
+
+	none, err := failedstore.GetListenerFailure(ctx, db, 99999999)
+	require.NoError(t, err)
+	assert.Nil(t, none, "不存在的 id 返回 nil")
+}

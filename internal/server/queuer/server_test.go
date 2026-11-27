@@ -17,9 +17,9 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
-// TestMain 统一初始化测试环境（配置+日志，无需 DB；同 mqhelper 先例）。
+// TestMain 统一初始化测试环境（失败闭环命令测试需 DB：SetupTestWithDB 超集形态）。
 func TestMain(m *testing.M) {
-	if err := testhelper.SetupTest(); err != nil {
+	if err := testhelper.SetupTestWithDB(); err != nil {
 		log.Printf("skip queuer tests: setup failed: %v", err)
 		os.Exit(0)
 	}

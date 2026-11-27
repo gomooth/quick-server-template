@@ -10,6 +10,7 @@ package failedstore
 
 import (
 	"context"
+	"errors"
 	"time"
 
 	"github.com/gomooth/xerror"
@@ -158,4 +159,26 @@ func MarkListenerHandled(ctx context.Context, db *gorm.DB, id uint64, compensate
 			"handled_at":  &now,
 			"compensated": compensated,
 		}).Error
+}
+
+// GetListenerFailure replay 按 id 取原始失败记录（不存在返回 nil, nil）。
+func GetListenerFailure(ctx context.Context, db *gorm.DB, id uint64) (*ListenerFailure, error) {
+	if db == nil {
+		return nil, nil
+	}
+	var row failedListener
+	err := db.WithContext(ctx).Where("id = ?", id).First(&row).Error
+	if err != nil {
+		if errors.Is(err, gorm.ErrRecordNotFound) {
+			return nil, nil
+		}
+		return nil, err
+	}
+	return &ListenerFailure{
+		Group:   row.ConsumeGroup,
+		Topic:   row.Topic,
+		Msg:     row.Msg,
+		Payload: row.FailedPayload,
+		Reason:  row.FailedReason,
+	}, nil
 }

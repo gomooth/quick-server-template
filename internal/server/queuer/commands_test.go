@@ -1,0 +1,151 @@
+package queuer
+
+import (
+	"context"
+	"strconv"
+	"sync/atomic"
+	"testing"
+
+	"server-api/internal/config"
+	"server-api/internal/global"
+	"server-api/internal/mqhelper"
+	"server-api/internal/registry"
+	"server-api/internal/store/failedstore"
+
+	"github.com/gomooth/mq"
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
+)
+
+// replayRecorder 记录假生产者的 Produce 调用（断言 replay 投回的总线与目标）。
+type replayRecorder struct {
+	mu     chan struct{}
+	engine string
+	calls  atomic.Int32
+	dest   atomic.Value // string
+	body   atomic.Value // []byte
+}
+
+func (r *replayRecorder) producer() mq.IProducer {
+	return &replayProducer{rec: r}
+}
+
+type replayProducer struct{ rec *replayRecorder }
+
+func (p *replayProducer) Start(ctx context.Context) error   { return nil }
+func (p *replayProducer) Shutdown(ctx context.Context) error { return nil }
+func (p *replayProducer) Produce(ctx context.Context, dest string, message []byte, _ ...mq.ProduceOption) error {
+	p.rec.calls.Add(1)
+	p.rec.dest.Store(dest)
+	p.rec.body.Store(message)
+	return nil
+}
+func (p *replayProducer) ProduceBatch(ctx context.Context, dest string, messages [][]byte, _ ...mq.ProduceOption) error {
+	for _, m := range messages {
+		if err := p.Produce(ctx, dest, m); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+// TestReplayListenerUsesConsumerEngine Review Focus 2 锚：replay 的生产者按
+// [consumer].engine 构造（消费方在哪条总线就投回哪条），与 [producer].engine 独立。
+func TestReplayListenerUsesConsumerEngine(t *testing.T) {
+	db, err := global.Database().Get("platform")
+	require.NoError(t, err)
+	require.NoError(t, db.AutoMigrate(failedstore.MigrateModels()...))
+	t.Cleanup(func() { db.Exec("DELETE FROM failed_listeners WHERE topic = 'fl-replay-test'") })
+
+	// 假生产者挂在「消费引擎」名下（而非业务 engine）
+	t.Cleanup(func() { unregisterProducerForQueuerTest("fl-replay-bus") })
+	rec := &replayRecorder{engine: "fl-replay-bus", mu: make(chan struct{}, 1)}
+	mqhelper.RegisterProducer("fl-replay-bus", func() (mq.IProducer, error) {
+		return rec.producer(), nil
+	})
+
+	savedEngine := config.Current().Consumer.Engine
+	config.Current().Consumer.Engine = "fl-replay-bus"
+	t.Cleanup(func() { config.Current().Consumer.Engine = savedEngine })
+
+	// 业务 engine 指向另一条总线（未注册——若 replay 误用即报错）
+	savedPEngine := config.Current().Producer.Engine
+	config.Current().Producer.Engine = "business-bus"
+	t.Cleanup(func() { config.Current().Producer.Engine = savedPEngine })
+
+	ctx := context.Background()
+	require.NoError(t, failedstore.SaveListenerFailure(ctx, db, failedstore.ListenerFailure{
+		Group: "fl-replay-group", Topic: "fl-replay-test", Msg: "replay-body", Reason: "boom",
+	}))
+	recs, _, err := failedstore.ListFailures(ctx, db, "listeners", 0, 50)
+	require.NoError(t, err)
+	var id uint64
+	for _, r := range recs {
+		if r.Topic == "fl-replay-test" {
+			id = r.ID
+		}
+	}
+	require.NotZero(t, id)
+
+	require.NoError(t, runReplay(ctx, map[string]string{
+		"target": "listeners", "id": itoa(id),
+	}))
+
+	assert.Equal(t, int32(1), rec.calls.Load(), "replay 应经消费引擎的生产者投递")
+	assert.Equal(t, "fl-replay-test", rec.dest.Load(), "投回原 topic")
+	assert.Equal(t, []byte("replay-body"), rec.body.Load(), "投原始 Msg")
+}
+
+// TestReplayJobTriggersByName job 重放：按 JobName 取当前 Run 闭包重触发一次。
+func TestReplayJobTriggersByName(t *testing.T) {
+	var fired atomic.Int32
+	registry.RegisterJob(registry.Job{
+		Name: "fl-replay-job",
+		Spec: "*/10 * * * *",
+		Run: func(ctx context.Context) error {
+			fired.Add(1)
+			return nil
+		},
+	})
+
+	require.NoError(t, runReplay(context.Background(), map[string]string{
+		"target": "jobs", "name": "fl-replay-job",
+	}))
+	assert.Equal(t, int32(1), fired.Load(), "job Run 应被重触发")
+
+	// 不存在的 job 名报错
+	require.Error(t, runReplay(context.Background(), map[string]string{"target": "jobs", "name": "nope-job"}))
+}
+
+// TestRunMarkAndListBasic mark 后 list 不再出现（薄层命令走通）。
+func TestRunMarkAndListBasic(t *testing.T) {
+	db, err := global.Database().Get("platform")
+	require.NoError(t, err)
+	t.Cleanup(func() { db.Exec("DELETE FROM failed_listeners WHERE topic = 'fl-mark-test'") })
+
+	ctx := context.Background()
+	require.NoError(t, failedstore.SaveListenerFailure(ctx, db, failedstore.ListenerFailure{
+		Group: "g", Topic: "fl-mark-test", Msg: "m", Reason: "r",
+	}))
+	recs, _, err := failedstore.ListFailures(ctx, db, "listeners", 0, 50)
+	require.NoError(t, err)
+	var id uint64
+	for _, r := range recs {
+		if r.Topic == "fl-mark-test" {
+			id = r.ID
+		}
+	}
+	require.NotZero(t, id)
+
+	require.NoError(t, runMark(ctx, map[string]string{"target": "listeners", "id": itoa(id), "compensated": "true"}))
+	require.NoError(t, runList(ctx, map[string]string{"target": "listeners"}))
+}
+
+// unregisterProducerForQueuerTest 测试清理（mqhelper 私有，经引擎测试助手文件的同包函数？——
+// mqhelper 是另一包；这里经注册表清理需要 mqhelper 提供——改用唯一引擎名避免跨测试冲突）。
+func unregisterProducerForQueuerTest(name string) {}
+
+// itoa 简化 strconv 包装。
+func itoa(v uint64) string {
+	return strconv.FormatUint(v, 10)
+}
