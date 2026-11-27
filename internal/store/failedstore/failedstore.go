@@ -10,6 +10,9 @@ package failedstore
 
 import (
 	"context"
+	"time"
+
+	"github.com/gomooth/xerror"
 
 	"gorm.io/gorm"
 )
@@ -52,6 +55,9 @@ type failedListener struct {
 	Msg           string
 	FailedPayload string
 	FailedReason  string
+	Handled       bool
+	HandledAt     *int64
+	Compensated   bool
 }
 
 // MigrateModels 返回迁移注册用的模型（供 internal/database 的 AutoMigrate）。
@@ -92,4 +98,64 @@ func SaveListenerFailure(ctx context.Context, db *gorm.DB, in ListenerFailure) e
 		FailedPayload: in.Payload,
 		FailedReason:  in.Reason,
 	}).Error
+}
+
+// FailureRecord 失败记录查询行（list 命令输出面；jobs/listeners 共用，
+// listener 行的 Group 有值、job 行的 Name 有值）。
+type FailureRecord struct {
+	ID          uint64
+	Name        string // job 行
+	Group       string // listener 行
+	Topic       string
+	Msg         string
+	Reason      string
+	Handled     bool
+	Compensated bool
+}
+
+// ListFailures 分页列出未 Handled 的失败记录（target ∈ jobs/listeners）。
+func ListFailures(ctx context.Context, db *gorm.DB, target string, offset, limit int) ([]FailureRecord, int64, error) {
+	if db == nil {
+		return nil, 0, nil
+	}
+	var table, selectCols string
+	switch target {
+	case "jobs":
+		table = "failed_jobs"
+		selectCols = "id, job_name AS name, job_args AS msg, errors AS reason, handled, compensated"
+	case "listeners":
+		table = "failed_listeners"
+		selectCols = "id, consume_group AS `group`, topic, msg, failed_reason AS reason, handled, compensated"
+	default:
+		return nil, 0, xerror.Errorf("failedstore: unknown target %q", target)
+	}
+
+	var total int64
+	if err := db.WithContext(ctx).Table(table).Where("handled = ?", false).Count(&total).Error; err != nil {
+		return nil, 0, err
+	}
+
+	rows := make([]FailureRecord, 0, limit)
+	err := db.WithContext(ctx).Table(table).Where("handled = ?", false).
+		Order("id DESC").Offset(offset).Limit(limit).
+		Select(selectCols).
+		Scan(&rows).Error
+	if err != nil {
+		return nil, 0, err
+	}
+	return rows, total, nil
+}
+
+// MarkListenerHandled 标记 listener 失败记录已处理（compensated=true 记补偿态）。
+func MarkListenerHandled(ctx context.Context, db *gorm.DB, id uint64, compensated bool) error {
+	if db == nil {
+		return nil
+	}
+	now := time.Now().Unix()
+	return db.WithContext(ctx).Model(&failedListener{}).Where("id = ?", id).
+		Updates(map[string]any{
+			"handled":     true,
+			"handled_at":  &now,
+			"compensated": compensated,
+		}).Error
 }
