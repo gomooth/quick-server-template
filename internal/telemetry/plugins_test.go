@@ -10,6 +10,7 @@ package telemetry_test
 
 import (
 	"context"
+	"errors"
 	"net/http"
 	"strings"
 	"testing"
@@ -24,6 +25,7 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 	"go.opentelemetry.io/otel"
+	"go.opentelemetry.io/otel/codes"
 	"go.opentelemetry.io/otel/log"
 	"go.opentelemetry.io/otel/metric"
 	metricnoop "go.opentelemetry.io/otel/metric/noop"
@@ -31,6 +33,7 @@ import (
 	sdktrace "go.opentelemetry.io/otel/sdk/trace"
 	"go.opentelemetry.io/otel/sdk/trace/tracetest"
 	"go.opentelemetry.io/otel/trace"
+	"gorm.io/gorm"
 )
 
 // recorderProvider pkgtelemetry.Provider 测试替身：TracerProvider 返回挂
@@ -184,4 +187,115 @@ func TestPluginsDisabledReturnNil(t *testing.T) {
 		assert.Nil(t, telemetry.GormPlugin(), "trace=%+v 时 GormPlugin 应返回 nil", cnf)
 		assert.Nil(t, telemetry.RedisHook(), "trace=%+v 时 RedisHook 应返回 nil", cnf)
 	}
+}
+
+// TestRedisHookMarksErrorStatus next 返回错误：span 应标 Error 状态
+// （trace 延后清理 T3——失败命令在 trace 树上可见失败原因）。
+func TestRedisHookMarksErrorStatus(t *testing.T) {
+	if err := testhelper.SetupTest(); err != nil {
+		t.Fatalf("SetupTest 失败: %v", err)
+	}
+	recorder := setupRecorder(t)
+	config.Current().App.Trace = config.Trace{Enabled: true, RedisSpan: true}
+
+	hook := telemetry.RedisHook()
+	require.NotNil(t, hook)
+
+	cmd := redis.NewStringCmd(context.Background(), "get", "foo")
+	next := func(_ context.Context, _ redis.Cmder) error {
+		return errors.New("boom")
+	}
+
+	require.Error(t, hook.ProcessHook(next)(context.Background(), cmd))
+
+	spans := recorder.Ended()
+	require.Len(t, spans, 1)
+	assert.Equal(t, codes.Error, spans[0].Status().Code, "失败命令 span 应为 Error 状态")
+	assert.NotEmpty(t, spans[0].Events(), "RecordError 应留事件")
+}
+
+// TestRedisHookRedisNilNotError redis.Nil（未命中）是正常语义：span 保持
+// 非 Error（不污染成功率指标）。
+func TestRedisHookRedisNilNotError(t *testing.T) {
+	if err := testhelper.SetupTest(); err != nil {
+		t.Fatalf("SetupTest 失败: %v", err)
+	}
+	recorder := setupRecorder(t)
+	config.Current().App.Trace = config.Trace{Enabled: true, RedisSpan: true}
+
+	hook := telemetry.RedisHook()
+	require.NotNil(t, hook)
+
+	cmd := redis.NewStringCmd(context.Background(), "get", "foo")
+	next := func(_ context.Context, _ redis.Cmder) error {
+		return redis.Nil
+	}
+
+	require.ErrorIs(t, hook.ProcessHook(next)(context.Background(), cmd), redis.Nil)
+
+	spans := recorder.Ended()
+	require.Len(t, spans, 1)
+	assert.NotEqual(t, codes.Error, spans[0].Status().Code, "redis.Nil 不应标 Error")
+}
+
+// TestGormPluginMarksErrorOnFailedSQL 失败 SQL：db span 应标 Error 状态
+// （红灯同时实证错误路径 after callback 是否执行——span 未 End 则 recorder
+// 无记录，需改挂点）。
+func TestGormPluginMarksErrorOnFailedSQL(t *testing.T) {
+	if err := testhelper.SetupTest(); err != nil {
+		t.Fatalf("SetupTest 失败: %v", err)
+	}
+	recorder := setupRecorder(t)
+	config.Current().App.Trace = config.Trace{Enabled: true, DbSpan: true}
+
+	db, err := dbutil.Connect(
+		&dbutil.Option{Name: "otel-db-err", Config: &dbutil.ConnectConfig{Driver: "sqlite", Dsn: "file::memory:?cache=shared"}},
+		dbutil.WithGORMPlugin(telemetry.GormPlugin()),
+	)
+	require.NoError(t, err)
+
+	var v int
+	require.Error(t, db.Raw("select * from not_exist_table_x").Scan(&v).Error)
+
+	var span sdktrace.ReadOnlySpan
+	found := false
+	for _, s := range recorder.Ended() {
+		if strings.HasPrefix(s.Name(), "db ") {
+			found, span = true, s
+		}
+	}
+	require.True(t, found, "错误路径的 db span 应被 End 并记录（after callback 须执行）")
+	assert.Equal(t, codes.Error, span.Status().Code, "失败 SQL span 应为 Error 状态")
+	assert.NotEmpty(t, span.Events(), "RecordError 应留事件")
+}
+
+// TestGormPluginRecordNotFoundNotError gorm.ErrRecordNotFound（First 未
+// 命中）是正常存在性检查语义：span 不标 Error——与 redis.Nil 同等豁免
+// （reviewer Minor：未命中不污染错误率视图）。
+func TestGormPluginRecordNotFoundNotError(t *testing.T) {
+	if err := testhelper.SetupTest(); err != nil {
+		t.Fatalf("SetupTest 失败: %v", err)
+	}
+	recorder := setupRecorder(t)
+	config.Current().App.Trace = config.Trace{Enabled: true, DbSpan: true}
+
+	db, err := dbutil.Connect(
+		&dbutil.Option{Name: "otel-db-nf", Config: &dbutil.ConnectConfig{Driver: "sqlite", Dsn: "file::memory:?cache=shared"}},
+		dbutil.WithGORMPlugin(telemetry.GormPlugin()),
+	)
+	require.NoError(t, err)
+
+	type nfRow struct{ ID uint }
+	require.NoError(t, db.AutoMigrate(&nfRow{}))
+	require.ErrorIs(t, db.First(&nfRow{}, 99999).Error, gorm.ErrRecordNotFound)
+
+	var span sdktrace.ReadOnlySpan
+	found := false
+	for _, s := range recorder.Ended() {
+		if strings.HasPrefix(s.Name(), "db ") {
+			found, span = true, s
+		}
+	}
+	require.True(t, found, "未命中查询的 db span 应被记录")
+	assert.NotEqual(t, codes.Error, span.Status().Code, "RecordNotFound 不应标 Error")
 }

@@ -65,23 +65,28 @@ func (f funcJob) Run(ctx context.Context, _ ...string) error {
 	return f.run(ctx)
 }
 
-func (s server) failedSaver(jobName string, in []string, err error) {
+// failedSaver 失败落库（pkg job v0.4.0 契约：ctx 即该轮次链路——失败记录
+// 与轮次 span 同 trace）。超时/停机取消的轮次 ctx 先经 WithoutCancel 剥离
+// 取消传播（链路值保留）：落库在已取消 ctx 下必然失败，而失败记录恰在
+// 超时/停机路径最需留痕（pkg 侧 v0.4.1 起回调内已修，此处兜底幂等无害）。
+func (s server) failedSaver(ctx context.Context, jobName string, in []string, err error) {
+	ctx = context.WithoutCancel(ctx)
 	db, derr := global.Database().Get("platform")
 	if nil != derr {
-		slog.ErrorContext(s.ctx, "cronjob failed saver get db failed", "err", derr)
+		slog.ErrorContext(ctx, "cronjob failed saver get db failed", "err", derr)
 		return
 	}
 
 	argsBytes, _ := json.Marshal(in)
 	payloadBytes, _ := json.Marshal(xerror.ParsePayload(err))
 
-	if serr := failedstore.SaveJobFailure(context.Background(), db, failedstore.JobFailure{
+	if serr := failedstore.SaveJobFailure(ctx, db, failedstore.JobFailure{
 		Name:    jobName,
 		Args:    string(argsBytes),
 		Payload: string(payloadBytes),
 		Errors:  xerror.StackTrace(err),
 	}); serr != nil {
-		slog.ErrorContext(s.ctx, "cronjob failed saver failed", "err", serr)
+		slog.ErrorContext(ctx, "cronjob failed saver failed", "err", serr)
 	}
 }
 

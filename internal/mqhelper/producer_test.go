@@ -24,14 +24,15 @@ func TestMain(m *testing.M) {
 	os.Exit(code)
 }
 
-// TestGetProducerWithoutAddrs 验证未配置 Kafka 地址时返回 error 而非懒建实例。
+// TestGetProducerWithoutAddrs 验证未配置 Kafka 地址时返回哨兵错误
+// ErrProducerNotConfigured（冒烟测试经 errors.Is 判定走环境门控 skip）。
 func TestGetProducerWithoutAddrs(t *testing.T) {
 	saved := global.Config().Producer.Kafka.Addrs
 	global.Config().Producer.Kafka.Addrs = nil
 	defer func() { global.Config().Producer.Kafka.Addrs = saved }()
 
 	_, err := GetProducer()
-	assert.Error(t, err, "无 Kafka 配置时应返回 error")
+	assert.ErrorIs(t, err, ErrProducerNotConfigured, "无 Kafka 配置时应返回哨兵 ErrProducerNotConfigured")
 }
 
 // TestGetProducerAfterShutdown 验证关闭后 GetProducer 返回 error 而非已关闭实例。

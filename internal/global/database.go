@@ -243,6 +243,11 @@ func initCache() error {
 			Password: cnf.Password,
 			DB:       cnf.DB,
 		})
+		// redis span 追踪 hook（trace 延后清理：cache client 与主库同待遇；
+		// Trace 未启用或 RedisSpan 关闭时 RedisHook 返回 nil——判空防 AddHook(nil) panic）
+		if h := telemetry.RedisHook(); h != nil {
+			cacheClient.AddHook(h)
+		}
 		if err := cacheClient.Ping(context.Background()).Err(); nil != err {
 			return xerror.Wrap(err, "cache redis connect failed")
 		}
@@ -291,6 +296,14 @@ func initLocker() error {
 	}
 	if nil != err {
 		return err
+	}
+
+	// redis span 追踪 hook（trace 延后清理：locker client 同主库待遇；
+	// 构造后挂载——锁操作晚于启动期，无竞态；判空防 AddHook(nil) panic）
+	if client != nil {
+		if h := telemetry.RedisHook(); h != nil {
+			client.AddHook(h)
+		}
 	}
 
 	_locker = lock

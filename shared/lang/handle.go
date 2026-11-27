@@ -25,7 +25,6 @@ var single singleflight.Group
 var supportedLanguages = make([]language.Tag, 0)
 
 const (
-	singleKey    = "lang"
 	msgKeyFormat = "lang:%s:%d"
 )
 
@@ -33,27 +32,29 @@ func getMsgKey(language language.Tag, code int) string {
 	return fmt.Sprintf(msgKeyFormat, language.String(), code)
 }
 
-func Handler() ([]language.Tag, func(code int, lang language.Tag) string) {
+// Handler 返回支持语言与错误消息处理器（pkg restful v0.4.0 契约：ctx 首参
+// ——请求链路随错误翻译传入，缓存查询挂请求 span）。
+func Handler() ([]language.Tag, func(ctx context.Context, code int, lang language.Tag) string) {
 	return supportedLanguages, langHandle()
 }
 
-func langHandle() func(code int, lang language.Tag) string {
-	ctx := context.Background()
-
-	return func(code int, lang language.Tag) string {
-		v, err, _ := single.Do(singleKey, func() (any, error) {
-			key := getMsgKey(lang, code)
+// langHandle 返回消息查询闭包。ctx 由调用方传入（请求链路）；
+// singleflight 以 (lang, code) 消息键合并——并发同键共取一次，异键不串
+// 台（合并期间用首个请求的 ctx，缓存取文案语义无损）。
+func langHandle() func(ctx context.Context, code int, lang language.Tag) string {
+	return func(ctx context.Context, code int, lang language.Tag) string {
+		v, err, _ := single.Do(getMsgKey(lang, code), func() (any, error) {
 			cacheManager, err := global.StringCacheManager()
 			if nil != err {
-				slog.Warn("get Cache Manager failed", "lang", lang, "code", code, "err", err)
+				slog.WarnContext(ctx, "get Cache Manager failed", "lang", lang, "code", code, "err", err)
 				return "", nil
 			}
-			return cacheManager.Get(ctx, key)
+			return cacheManager.Get(ctx, getMsgKey(lang, code))
 		})
 
 		if nil != err {
 			if !errors.Is(err, redis.Nil) {
-				slog.Error("get lang failed", "lang", lang, "err", err)
+				slog.ErrorContext(ctx, "get lang failed", "lang", lang, "err", err)
 			}
 			return ""
 		}
@@ -72,7 +73,7 @@ func Content(ctx context.Context, code xcode.XCode) string {
 	}
 
 	lang := detectLanguage(gtx)
-	msg := langHandle()(code.Code(), lang)
+	msg := langHandle()(ctx, code.Code(), lang)
 	if len(msg) == 0 {
 		return code.String()
 	}

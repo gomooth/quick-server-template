@@ -74,12 +74,22 @@ func Init() error {
 	}
 
 	// endpoint 非空才注册导出：http:// 前缀剥离后取 host:port（明文传输，
-	// 生产走内网或反代终结 TLS）
-	if endpoint := strings.TrimPrefix(cnf.OtlpEndpoint, "http://"); endpoint != "" {
-		exp, err := otlptracehttp.New(context.Background(),
-			otlptracehttp.WithEndpoint(endpoint),
-			otlptracehttp.WithInsecure(),
-		)
+	// 生产走内网或反代终结 TLS）；https:// 前缀同样剥离 scheme 但走 TLS
+	// （不传 WithInsecure——生产自签需反代终结或系统信任证书）
+	endpoint := cnf.OtlpEndpoint
+	insecure := true
+	if strings.HasPrefix(endpoint, "https://") {
+		insecure = false
+		endpoint = strings.TrimPrefix(endpoint, "https://")
+	} else {
+		endpoint = strings.TrimPrefix(endpoint, "http://")
+	}
+	if endpoint != "" {
+		exporterOpts := []otlptracehttp.Option{otlptracehttp.WithEndpoint(endpoint)}
+		if insecure {
+			exporterOpts = append(exporterOpts, otlptracehttp.WithInsecure())
+		}
+		exp, err := otlptracehttp.New(context.Background(), exporterOpts...)
 		if err != nil {
 			return err
 		}

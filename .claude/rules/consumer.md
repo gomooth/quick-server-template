@@ -57,7 +57,7 @@ import (
 )
 
 var RedisHandler mq.IHandler = mq.FuncHandler(func(ctx context.Context, msg mq.Message) error {
-    slog.Info("redis consumer receive", "data", string(msg.Data))
+    slog.InfoContext(ctx, "redis consumer receive", "data", string(msg.Data))
     return nil
 })
 ```
@@ -75,7 +75,7 @@ import (
 )
 
 var KafkaConsumer mq.IHandler = mq.FuncHandler(func(ctx context.Context, msg mq.Message) error {
-    slog.Debug("example kafka consumer handle, only print", "queue", msg.Queue, "msg", string(msg.Data))
+    slog.DebugContext(ctx, "example kafka consumer handle, only print", "queue", msg.Queue, "msg", string(msg.Data))
     return nil
 })
 ```
@@ -101,7 +101,7 @@ import (
 
 var HttpSQSHandler mq.IHandler = mq.FuncHandler(func(ctx context.Context, msg mq.Message) error {
     pos, _ := msg.HttpsqSPosition()
-    slog.Info("httpsqs consumer receive", "data", string(msg.Data), "pos", pos)
+    slog.InfoContext(ctx, "httpsqs consumer receive", "data", string(msg.Data), "pos", pos)
     return nil
 })
 

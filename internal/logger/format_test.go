@@ -21,10 +21,12 @@ import (
 )
 
 // writeProbe 用给定 FormatText 构造 logger 并经 slog.SetDefault 写一条含
-// 唯一探针 id 的 Info 日志，返回当日日志文件路径与探针 id。New 为 filelog
+// 唯一探针 id 的 Info 日志，返回候选日志文件路径与探针 id。New 为 filelog
 // 落盘（非内存 writer），断言即读落盘行；目录取项目根绝对路径——默认
-// storage/logs 是相对路径，测试 CWD 在包目录。
-func writeProbe(t *testing.T, formatText string) (logFile, probe string) {
+// storage/logs 是相对路径，测试 CWD 在包目录。写探针前取 d0、写后取 d1，
+// 跨午夜窗口下两个日期文件都作为候选（T6 flake 修复：写入后取名会错过
+// 探针实际落盘的「昨日」文件）。
+func writeProbe(t *testing.T, formatText string) (logFiles []string, probe string) {
 	t.Helper()
 
 	if err := testhelper.SetupTest(); err != nil {
@@ -36,6 +38,7 @@ func writeProbe(t *testing.T, formatText string) (logFile, probe string) {
 
 	dir := filepath.Join(root, "storage", "logs")
 	probe = fmt.Sprintf("format-probe-%d", time.Now().UnixNano())
+	d0 := time.Now().Format("2006-01-02")
 
 	l := logger.New(logger.LogConfig{
 		Dir:        dir,
@@ -49,30 +52,50 @@ func writeProbe(t *testing.T, formatText string) (logFile, probe string) {
 	slog.SetDefault(l)
 	slog.Info("format probe", "probe_id", probe)
 
-	return filepath.Join(dir, "format-test", time.Now().Format("2006-01-02")+".log"), probe
+	d1 := time.Now().Format("2006-01-02")
+	logFiles = []string{filepath.Join(dir, "format-test", d0+".log")}
+	if d1 != d0 {
+		logFiles = append(logFiles, filepath.Join(dir, "format-test", d1+".log"))
+	}
+	return logFiles, probe
 }
 
-// findProbeLine 返回落盘日志中含探针的行。
-func findProbeLine(t *testing.T, logFile, probe string) string {
+// findProbeLine 依次试读候选日志文件，返回含探针的行。
+func findProbeLine(t *testing.T, logFiles []string, probe string) string {
 	t.Helper()
 
-	data, err := os.ReadFile(logFile)
-	require.NoError(t, err, "当日日志文件应存在")
-
-	for _, line := range strings.Split(string(data), "\n") {
-		if strings.Contains(line, probe) {
-			return line
+	for _, logFile := range logFiles {
+		data, err := os.ReadFile(logFile)
+		if err != nil {
+			continue // 候选缺失：跨午夜时探针在另一日期文件
+		}
+		for _, line := range strings.Split(string(data), "\n") {
+			if strings.Contains(line, probe) {
+				return line
+			}
 		}
 	}
-	t.Fatalf("应写入含探针 %q 的日志行", probe)
+	t.Fatalf("应写入含探针 %q 的日志行: %v", probe, logFiles)
 	return ""
+}
+
+// TestFindProbeLineCandidates 多路径试读逻辑本身：仅第二候选文件存在且含
+// 探针行时仍可命中（模拟跨午夜：d0 文件缺失、探针在 d1 文件）。
+func TestFindProbeLineCandidates(t *testing.T) {
+	dir := t.TempDir()
+	missing := filepath.Join(dir, "2000-01-01.log")
+	existing := filepath.Join(dir, "2000-01-02.log")
+	require.NoError(t, os.WriteFile(existing, []byte("noise\nprobe line here\n"), 0o644))
+
+	line := findProbeLine(t, []string{missing, existing}, "probe")
+	assert.Equal(t, "probe line here", line)
 }
 
 // TestLoggerNewFormatJSON FormatText="json"：slog.SetDefault 后 slog.Info 一条，
 // 读 storage/logs/format-test/<今日>.log——行可 JSON 解析且含 level 字段。
 func TestLoggerNewFormatJSON(t *testing.T) {
-	logFile, probe := writeProbe(t, "json")
-	line := findProbeLine(t, logFile, probe)
+	logFiles, probe := writeProbe(t, "json")
+	line := findProbeLine(t, logFiles, probe)
 
 	var hit map[string]any
 	require.NoError(t, json.Unmarshal([]byte(line), &hit), "json 格式日志行应可解析: %q", line)
@@ -89,8 +112,8 @@ func TestLoggerNewFormatTextDefault(t *testing.T) {
 		{"unknown", "yaml"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			logFile, probe := writeProbe(t, tc.format)
-			line := findProbeLine(t, logFile, probe)
+			logFiles, probe := writeProbe(t, tc.format)
+			line := findProbeLine(t, logFiles, probe)
 
 			assert.True(t, strings.HasPrefix(line, "time="), "text handler 行应以 time= 开头: %q", line)
 			var m map[string]any

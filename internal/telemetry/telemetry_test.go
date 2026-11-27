@@ -180,3 +180,38 @@ func TestInitUnreachableEndpointStillSucceeds(t *testing.T) {
 	otel.Handle(errors.New("fake otel error"))
 	assert.Contains(t, buf.String(), "fake otel error")
 }
+
+// TestInitHttpsEndpointAccepted https 前缀被接受（TLS 模式）：Init 成功且
+// 导出失败（端口不可达）被错误处理器路由——与明文用例同收尾行为，锁定
+// https:// 分支不炸、不当作明文 endpoint。secure/明文语义由 WithInsecure
+// 选项决定，SDK 不暴露 endpoint 解析结果，黑盒不可区分（行为锁定用例）。
+func TestInitHttpsEndpointAccepted(t *testing.T) {
+	if err := testhelper.SetupTest(); err != nil {
+		t.Fatalf("SetupTest 失败: %v", err)
+	}
+
+	l, err := net.Listen("tcp", "127.0.0.1:0")
+	require.NoError(t, err)
+	endpoint := "https://" + l.Addr().String()
+	require.NoError(t, l.Close())
+
+	config.Current().App.Trace = config.Trace{
+		Enabled:      true,
+		OtlpEndpoint: endpoint,
+		SampleRatio:  1,
+	}
+	defer telemetry.Reset()
+
+	require.NoError(t, telemetry.Init(), "https 前缀 endpoint 不应让 Init 失败")
+
+	var buf bytes.Buffer
+	orig := slog.Default()
+	slog.SetDefault(slog.New(slog.NewTextHandler(&buf, &slog.HandlerOptions{Level: slog.LevelError})))
+	defer slog.SetDefault(orig)
+
+	_, span := pkgtelemetry.Tracer("t").Start(context.Background(), "s")
+	span.End()
+	_ = telemetry.Shutdown(context.Background())
+
+	assert.Contains(t, buf.String(), "otel error", "错误应路由进 slog（导出尝试已发生）")
+}

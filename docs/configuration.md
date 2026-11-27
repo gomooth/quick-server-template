@@ -38,7 +38,7 @@ db_connect = "platform"   # 模块使用的数据库连接名（默认 platform�
 | 键 | 默认 | 语义 |
 |---|---|---|
 | `enabled` | `false` | 总开关：关闭 = 全局 noop（provider/propagator），零开销 |
-| `otlp_endpoint` | `""` | OTLP collector 地址（`host:port`，`http://` 前缀自动剥离）；**仅支持明文 http://**——TLS 终结交由反代/collector 前置；**空 = 不上报**，span 仍 recording，`trace_id`/`span_id` 仅进本地日志关联 |
+| `otlp_endpoint` | `""` | OTLP collector 地址（`host:port`，`http://`/`https://` 前缀自动剥离）；`http://`（或无前缀）走明文（TLS 终结交由反代/collector 前置），`https://` 走 TLS（自签证书需系统信任或反代终结）；**空 = 不上报**，span 仍 recording，`trace_id`/`span_id` 仅进本地日志关联 |
 | `sample_ratio` | 缺省 `0.0`（= 全丢弃），手写段必须显式设置；推荐 `1.0` | 采样率 0.0~1.0（越界收敛：0=全丢弃、1=全采样）；采样器为 `ParentBased + TraceIDRatioBased`——带远端父链的请求跟随父决策，本地根按比例 |
 | `db_span` | `false` | GORM SQL span（`db <op>`，属性含 db.system/rows/elapsed） |
 | `redis_span` | `false` | go-redis 命令 span（`redis <cmd>`） |

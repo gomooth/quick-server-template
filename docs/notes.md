@@ -16,7 +16,7 @@
 - **模式别名**：`cron`/`job`/`cronjob` 等效；`cmd`/`command` 等效
 - **配置文件删除**：`clear_config_file=true` 会删除本地配置文件，Docker 挂载卷时需注意
 - **热重载**：watch 配置目录，配置原子整体替换（并发安全）；DB/Redis 连接与 `[app.trace]`（采样器运行期不可切换）仍需重启生效
-- **OTLP 不可达**：`otlp_endpoint` 配了但 collector 连不上——不 crash、不阻塞启动（批量导出异步重试）；错误经 otel ErrorHandler 收敛进 slog（`otel error` 行），排障先查 collector 可达性与 endpoint（`host:port`，`http://` 前缀自动剥离）
+- **OTLP 不可达**：`otlp_endpoint` 配了但 collector 连不上——不 crash、不阻塞启动（批量导出异步重试）；错误经 otel ErrorHandler 收敛进 slog（`otel error` 行），排障先查 collector 可达性与 endpoint（`host:port`，`http://`/`https://` 前缀自动剥离）
 - **MQ 链路传播口径**：kafka 经消息 header 双向传播（不改消息体）；redis/httpsqs 仅对 **JSON 消息**生效——traceparent 等字段内嵌进 JSON payload，注入会向 payload **追加字段**（异构消费方需知晓解析时忽略未知字段）；业务代码向引擎 API 传 ctx 即自动传播（生产注入/消费提取），无需手工传字段
 
 ## 性能提醒

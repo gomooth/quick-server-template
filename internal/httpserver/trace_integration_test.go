@@ -55,10 +55,14 @@ func enableTraceInMemory(t *testing.T) {
 // import），故断言经落盘行读取（internal/logger format_test 先例）；还原挂
 // t.Cleanup 而非 helper 内 defer——探针 handler 经 slog 默认 logger 落盘，
 // helper 返回即还原会丢掉 handler 期写入。
-func replaceDefaultLogger(t *testing.T) string {
+//
+// 返回日志目录与写入前日期：写入发生在 helper 返回之后的请求处理期，
+// 跨午夜窗口下（写入跨过 0 点）当日文件是 d1、探针落盘在 d0——调用侧在
+// 请求完成后经 logFileCandidates 拼两个候选依次试读（T6 flake 修复）。
+func replaceDefaultLogger(t *testing.T) (dir, dateBefore string) {
 	t.Helper()
 
-	dir := t.TempDir()
+	dir = t.TempDir()
 	l := logger.New(logger.LogConfig{
 		Dir:        dir,
 		Level:      "debug",
@@ -69,26 +73,39 @@ func replaceDefaultLogger(t *testing.T) string {
 	t.Cleanup(func() { slog.SetDefault(old) })
 	slog.SetDefault(l)
 
-	return filepath.Join(dir, "trace-it", time.Now().Format("2006-01-02")+".log")
+	return filepath.Join(dir, "trace-it"), time.Now().Format("2006-01-02")
 }
 
-// readHitLine 从落盘日志中取 msg=hit 的 JSON 行并解析（每日文件名，pkg
-// filelog DailyStack 默认）。
-func readHitLine(t *testing.T, logFile string) map[string]any {
+// logFileCandidates 写入前日期 d0 与读文件时日期拼候选路径（同刻去重）。
+// dir 为日志子目录（logger 名，如 trace-it）。
+func logFileCandidates(dir, d0 string) []string {
+	d1 := time.Now().Format("2006-01-02")
+	if d0 == d1 {
+		return []string{filepath.Join(dir, d0+".log")}
+	}
+	return []string{filepath.Join(dir, d0+".log"), filepath.Join(dir, d1+".log")}
+}
+
+// readHitLine 依次试读候选日志文件，取 msg=hit 的 JSON 行并解析（每日
+// 文件名，pkg filelog DailyStack 默认；跨午夜时候选含两个日期文件）。
+func readHitLine(t *testing.T, files []string) map[string]any {
 	t.Helper()
 
-	data, err := os.ReadFile(logFile)
-	require.NoError(t, err, "探针日志文件应存在: %s", logFile)
-
-	for _, line := range strings.Split(string(data), "\n") {
-		if !strings.Contains(line, `"msg":"hit"`) {
-			continue
+	for _, logFile := range files {
+		data, err := os.ReadFile(logFile)
+		if err != nil {
+			continue // 候选缺失：跨午夜时探针在另一日期文件
 		}
-		var hit map[string]any
-		require.NoError(t, json.Unmarshal([]byte(line), &hit), "hit 行应可 JSON 解析: %q", line)
-		return hit
+		for _, line := range strings.Split(string(data), "\n") {
+			if !strings.Contains(line, `"msg":"hit"`) {
+				continue
+			}
+			var hit map[string]any
+			require.NoError(t, json.Unmarshal([]byte(line), &hit), "hit 行应可 JSON 解析: %q", line)
+			return hit
+		}
 	}
-	t.Fatalf("落盘日志应含 msg=hit 行: %s", logFile)
+	t.Fatalf("落盘日志应含 msg=hit 行: %v", files)
 	return nil
 }
 
@@ -112,7 +129,7 @@ func newTraceProbeEngine() *gin.Engine {
 func TestTraceEndToEndHttpRequestLogCarriesIDs(t *testing.T) {
 	enableTraceInMemory(t)
 
-	logFile := replaceDefaultLogger(t)
+	logDir, d0 := replaceDefaultLogger(t)
 	r := newTraceProbeEngine()
 
 	srv := httptest.NewServer(r)
@@ -129,7 +146,7 @@ func TestTraceEndToEndHttpRequestLogCarriesIDs(t *testing.T) {
 	require.Len(t, parts, 4, "traceparent 形如 version-traceid-spanid-flags: %s", tp)
 
 	// 日志行带 trace_id/span_id，且与响应头同链同 span
-	hit := readHitLine(t, logFile)
+	hit := readHitLine(t, logFileCandidates(logDir, d0))
 	assert.Equal(t, parts[1], hit["trace_id"], "日志 trace_id 应与响应头 traceparent 同 TraceID")
 	assert.Equal(t, parts[2], hit["span_id"], "日志 span_id 应为同一 server span")
 }
@@ -144,7 +161,7 @@ func TestTraceDisabledLogHasNoTraceFields(t *testing.T) {
 	telemetry.Reset() // 保险复位（前序同进程用例 Init 的残留）
 	t.Cleanup(telemetry.Reset)
 
-	logFile := replaceDefaultLogger(t)
+	logDir, d0 := replaceDefaultLogger(t)
 	r := newTraceProbeEngine()
 
 	srv := httptest.NewServer(r)
@@ -155,7 +172,7 @@ func TestTraceDisabledLogHasNoTraceFields(t *testing.T) {
 	defer func() { _ = resp.Body.Close() }()
 
 	assert.Empty(t, resp.Header.Get("traceparent"), "trace 关闭时不应回写响应头")
-	hit := readHitLine(t, logFile)
+	hit := readHitLine(t, logFileCandidates(logDir, d0))
 	assert.NotContains(t, hit, "trace_id", "trace 关闭时日志行不应带 trace_id 键")
 	assert.NotContains(t, hit, "span_id", "trace 关闭时日志行不应带 span_id 键")
 }

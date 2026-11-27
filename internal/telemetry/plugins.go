@@ -2,12 +2,14 @@ package telemetry
 
 import (
 	"context"
+	"errors"
 	"net/http"
 	"time"
 
 	"github.com/redis/go-redis/v9"
 	"go.opentelemetry.io/otel"
 	"go.opentelemetry.io/otel/attribute"
+	"go.opentelemetry.io/otel/codes"
 	"go.opentelemetry.io/otel/propagation"
 	"go.opentelemetry.io/otel/trace"
 	"gorm.io/gorm"
@@ -108,7 +110,8 @@ func (p *gormPlugin) before(op string) func(*gorm.DB) {
 	}
 }
 
-// after 返回操作级 after callback：补 rows/elapsed 属性后 End span。
+// after 返回操作级 after callback：补 rows/elapsed 属性后 End span；失败
+// SQL 标 Error 状态并记录错误（错误路径 after 照常执行——span 不丢）。
 // InstanceGet 未命中或类型不符（非本插件起的语句）时静默跳过。
 func (p *gormPlugin) after() func(*gorm.DB) {
 	return func(db *gorm.DB) {
@@ -124,6 +127,12 @@ func (p *gormPlugin) after() func(*gorm.DB) {
 			attribute.Int64(attrDbRows, db.RowsAffected),
 			attribute.Int64(attrDbElapsedMs, time.Since(state.start).Milliseconds()),
 		)
+		// 未命中豁免：gorm.ErrRecordNotFound 与 redis.Nil 同为存在性检查的
+		// 正常语义（First 查不到），不标 Error——避免污染错误率视图
+		if err := db.Error; err != nil && !errors.Is(err, gorm.ErrRecordNotFound) {
+			state.span.RecordError(err)
+			state.span.SetStatus(codes.Error, err.Error())
+		}
 		state.span.End()
 	}
 }
@@ -153,12 +162,18 @@ func (redisHook) ProcessPipelineHook(next redis.ProcessPipelineHook) redis.Proce
 }
 
 // ProcessHook 每条命令包 "redis <cmd>" span；next 收到的 ctx 携带该 span，
-// 下游（含重试/日志）可在同一链路内。
+// 下游（含重试/日志）可在同一链路内。命令失败标 Error 状态（redis.Nil
+// 是「未命中」正常语义，不标——避免污染错误率视图）。
 func (redisHook) ProcessHook(next redis.ProcessHook) redis.ProcessHook {
 	return func(ctx context.Context, cmd redis.Cmder) error {
 		ctx, span := pkgtelemetry.Tracer("redis").Start(ctx, "redis "+cmd.Name())
-		defer span.End()
-		return next(ctx, cmd)
+		err := next(ctx, cmd)
+		if err != nil && !errors.Is(err, redis.Nil) {
+			span.RecordError(err)
+			span.SetStatus(codes.Error, err.Error())
+		}
+		span.End()
+		return err
 	}
 }
 

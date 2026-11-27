@@ -19,8 +19,13 @@ var (
 	shutdown bool
 )
 
+// ErrProducerNotConfigured 未配置 Producer.Kafka.Addrs 的哨兵错误——
+// 冒烟测试经 errors.Is 判定走环境门控（skip 而非 fail）。
+var ErrProducerNotConfigured = errors.New("kafka producer addrs not configured")
+
 // GetProducer 返回 Kafka 生产者单例（懒构造，不建连）。
-// 未配置 Producer.Kafka.Addrs、或已关闭后再调用，均返回 error。
+// 未配置 Producer.Kafka.Addrs 返回 ErrProducerNotConfigured；
+// 已关闭后再调用返回独立的 shut down 错误（两类可区分）。
 func GetProducer() (mq.IProducer, error) {
 	mu.Lock()
 	defer mu.Unlock()
@@ -32,7 +37,7 @@ func GetProducer() (mq.IProducer, error) {
 		return producer, nil
 	}
 	if len(global.Config().Producer.Kafka.Addrs) == 0 {
-		return nil, errors.New("kafka producer addrs not configured")
+		return nil, ErrProducerNotConfigured
 	}
 
 	producer = kafka.NewProducer(global.Config().Producer.Kafka.Addrs)

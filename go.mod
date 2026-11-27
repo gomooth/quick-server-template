@@ -18,7 +18,7 @@ require (
 	github.com/gin-gonic/gin v1.12.0
 	github.com/gomooth/httpsqs v0.2.0
 	github.com/gomooth/locker v0.2.0
-	github.com/gomooth/pkg v0.3.0
+	github.com/gomooth/pkg v0.4.1
 	github.com/gomooth/utils v0.2.0
 	github.com/gomooth/xerror v0.1.0
 	github.com/redis/go-redis/v9 v9.19.0
