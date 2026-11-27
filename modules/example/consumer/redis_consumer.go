@@ -4,7 +4,7 @@ import (
 	"context"
 	"log/slog"
 
-	"github.com/gomooth/pkg/mq"
+	"github.com/gomooth/mq"
 )
 
 // RedisHandler Redis 消费者处理器

@@ -7,8 +7,8 @@ import (
 	"time"
 
 	httpsqsdirect "github.com/gomooth/httpsqs"
-	"github.com/gomooth/pkg/mq"
-	"github.com/gomooth/pkg/mq/httpsqs"
+	"github.com/gomooth/mq"
+	"github.com/gomooth/mq-httpsqs"
 )
 
 // HttpSQSHandler HTTPSQS 消费者处理器

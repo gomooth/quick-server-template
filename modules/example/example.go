@@ -12,7 +12,7 @@ import (
 	"server-api/modules/account"
 	"server-api/modules/example/consumer"
 
-	"github.com/gomooth/pkg/mq"
+	"github.com/gomooth/mq"
 )
 
 // Register 装配入口：登记本模块的任务/命令/消费者（由 modules/modules.go 清单调用）。

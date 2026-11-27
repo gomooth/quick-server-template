@@ -7,8 +7,8 @@ import (
 
 	"server-api/internal/global"
 
-	"github.com/gomooth/pkg/mq"
-	"github.com/gomooth/pkg/mq/kafka"
+	"github.com/gomooth/mq"
+	"github.com/gomooth/mq-kafka"
 )
 
 // producer 为平台消息设施：懒构造于首次 GetProducer；

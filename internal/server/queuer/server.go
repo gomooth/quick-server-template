@@ -19,9 +19,9 @@ import (
 	"github.com/gomooth/xerror"
 
 	"github.com/gomooth/pkg/framework/app"
-	"github.com/gomooth/pkg/mq"
-	mqkafka "github.com/gomooth/pkg/mq/kafka"
-	mqredis "github.com/gomooth/pkg/mq/redis"
+	"github.com/gomooth/mq"
+	mqkafka "github.com/gomooth/mq-kafka"
+	mqredis "github.com/gomooth/mq-redis"
 	goredis "github.com/redis/go-redis/v9"
 )
 

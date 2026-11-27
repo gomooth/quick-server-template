@@ -22,7 +22,7 @@ import (
 
 	"github.com/gin-gonic/gin"
 	pkgtelemetry "github.com/gomooth/pkg/framework/telemetry"
-	mqredis "github.com/gomooth/pkg/mq/redis"
+	mqredis "github.com/gomooth/mq-redis"
 	"github.com/redis/go-redis/v9"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
