@@ -5,50 +5,45 @@ import (
 	"testing"
 
 	"server-api/internal/config"
-	"server-api/internal/global"
 	"server-api/internal/mqhelper"
+
+	"github.com/alicebob/miniredis/v2"
+	goredis "github.com/redis/go-redis/v9"
 
 	"github.com/stretchr/testify/require"
 )
 
-// TestRabbitPusherExample rabbit 生产者冒烟（需真实 broker；本地配置无 url 时
-// skip 环境门控——I-4：本测试必须在 queuer 包跑（engines.go 的 init 在此二进制
-// 链接，生产者注册表可达；mqhelper 包链接不到注册表）。
-func TestRabbitPusherExample(t *testing.T) {
-	if global.Config().Producer.RabbitMQ.URL == "" {
-		t.Skip("rabbitmq url not configured, skip smoke")
-	}
+// TestRedisPusherExample redis 生产者冒烟（miniredis 真链路——默认形态唯一
+// 引擎；I-4：本测试必须在 queuer 包跑，engines.go 的 init 在此二进制链接，
+// 生产注册表可达；mqhelper 包链接不到该注册）。
+// 经 EngineProducer 走注册表而非 GetProducer 单例：TestQueuerShutdownReleasesProducer
+// （server_test.go，文件序在前）已 ShutdownProducer 后 mqhelper 的 producerShutdown
+// 闩锁在本测试进程内永久生效，GetProducer 在其后必报 "mq producer is shut down"
+// （旧 resetProducerSingleton 只调 ShutdownProducer，实为闩锁而非复位——旧
+// rabbit/kafka 冒烟因环境门控 skip 从未暴露）；EngineProducer 每次新构造、与
+// 单例互不复用（形态同 commands_test.go 的 replay 全链路先例：Start 后 Produce）。
+func TestRedisPusherExample(t *testing.T) {
+	mr := miniredis.RunT(t)
 
 	savedEngine := config.Current().Producer.Engine
-	config.Current().Producer.Engine = "rabbitmq"
-	t.Cleanup(func() { config.Current().Producer.Engine = savedEngine })
-	resetProducerSingleton(t)
+	savedAddr := config.Current().Producer.Redis.Addr
+	config.Current().Producer.Engine = "redis"
+	config.Current().Producer.Redis.Addr = mr.Addr()
+	t.Cleanup(func() {
+		config.Current().Producer.Engine = savedEngine
+		config.Current().Producer.Redis.Addr = savedAddr
+	})
 
-	p, err := mqhelper.GetProducer()
+	p, err := mqhelper.EngineProducer("redis")
+	require.NoError(t, err, "engines.go init 登记的 redis 生产工厂应可达")
+	require.NoError(t, p.Start(context.Background()))
+	t.Cleanup(func() { _ = p.Shutdown(context.Background()) })
+
+	require.NoError(t, p.Produce(context.Background(), "smoke-redis-topic", []byte("smoke")))
+
+	client := goredis.NewClient(&goredis.Options{Addr: mr.Addr()})
+	defer client.Close()
+	n, err := client.LLen(context.Background(), "queue:smoke-redis-topic").Result()
 	require.NoError(t, err)
-	require.NoError(t, p.Produce(context.Background(), "test-rabbit", []byte("smoke")))
-}
-
-// TestKafkaPusherExample kafka 生产者冒烟（同上环境门控；engines.go 注册表可达）。
-func TestKafkaPusherExample(t *testing.T) {
-	if len(global.Config().Producer.Kafka.Addrs) == 0 {
-		t.Skip("kafka addrs not configured, skip smoke")
-	}
-
-	savedEngine := config.Current().Producer.Engine
-	config.Current().Producer.Engine = "kafka"
-	t.Cleanup(func() { config.Current().Producer.Engine = savedEngine })
-	resetProducerSingleton(t)
-
-	p, err := mqhelper.GetProducer()
-	require.NoError(t, err)
-	for i := range 10 {
-		require.NoError(t, p.Produce(context.Background(), "example-data", []byte{byte('a' + i)}))
-	}
-}
-
-// resetProducerSingleton 经 Shutdown 复位单例（GetProducer/ShutdownProducer 语义）。
-func resetProducerSingleton(t *testing.T) {
-	t.Helper()
-	_ = mqhelper.ShutdownProducer(context.Background())
+	require.Equal(t, int64(1), n, "produce 应落 redis 队列（queue: 前缀，成环 produce 半边）")
 }

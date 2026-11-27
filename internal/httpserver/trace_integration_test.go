@@ -17,11 +17,12 @@ import (
 	"server-api/internal/logger"
 	"server-api/internal/mqhelper"
 	"server-api/internal/telemetry"
-	"server-api/modules/example/consumer"
 	"server-api/testhelper"
 
+	"github.com/alicebob/miniredis/v2"
 	"github.com/gin-gonic/gin"
 	pkgtelemetry "github.com/gomooth/framework/telemetry"
+	"github.com/gomooth/mq"
 	mqredis "github.com/gomooth/mq-redis"
 	"github.com/redis/go-redis/v9"
 	"github.com/stretchr/testify/assert"
@@ -34,7 +35,8 @@ import (
 // 集成冒烟（Task 10）：trace 开启后一条请求贯穿 Setup 链——handler 经
 // slog 默认 logger 打的日志行带 trace_id/span_id（pkg filelog handler 链内
 // Injector 注入）、客户端实际收到的响应头含 traceparent；trace 关闭则双双
-// 零副作用。另含 MQ 生产传播冒烟（redis JSON payload 注入 / kafka 环境门控）。
+// 零副作用。另含 MQ 生产传播冒烟（redis JSON payload 注入，两条：引擎直连
+// 与平台 mqhelper 装配路径）。
 
 // enableTraceInMemory 内存态开 trace（SampleRatio=1 全采样）并 Init：
 // provider 复位挂 t.Cleanup（Task 6 教训：helper 内 defer 会随 helper 返回
@@ -236,22 +238,55 @@ func TestTraceMQRedisProducerMessageCarriesTraceparent(t *testing.T) {
 		"消费侧提取应接续同一 TraceID")
 }
 
-// TestTraceMQKafkaProducerSmoke MQ 传播冒烟（kafka，环境门控）：生产侧带
-// span ctx 经 mqhelper 生产——kafka 的 traceparent 注入进消息 header（pkg
-// kafka 引擎 Produce 内完成，pkg 侧测试覆盖），本冒烟验证模板装配下生产
-// 通路可用；无 kafka 环境时 skip（参照 mqhelper 测试的环境门控注释先例）。
-func TestTraceMQKafkaProducerSmoke(t *testing.T) {
+// TestTraceMQRedisProduceSmoke MQ 传播冒烟（redis，经平台装配路径）：生产侧带
+// span ctx 经 mqhelper.GetProducer 生产（本测试二进制不链接 queuer 的
+// engines.go init，I-4 先例：自注册 "redis" 生产工厂，形态参照 mqhelper 的
+// TestRedisProduceSmoke）——LPush 原文 JSON payload 内嵌非空 traceparent
+// （mq-redis 生产 envelope 的 trace 标识字段：W3C TraceContext 注入，非
+// trace_id/span_id 平铺键），且与生产侧同链（同 TraceID）。miniredis 真链路，
+// 无环境依赖不门控。
+func TestTraceMQRedisProduceSmoke(t *testing.T) {
 	enableTraceInMemory(t)
 
-	pusher, err := mqhelper.GetProducer()
-	if err != nil {
-		t.Skipf("kafka producer 未配置，环境门控跳过: %v", err)
-	}
+	mr := miniredis.RunT(t)
 
-	ctx, span := pkgtelemetry.Tracer("mq-smoke").Start(context.Background(), "kafka-parent")
+	mqhelper.RegisterProducer("redis", func() (mq.IProducer, error) {
+		pc := config.Current().Producer.Redis
+		return mqredis.NewProducer(mqredis.ProducerConfig{Addr: pc.Addr, Password: pc.Password, DB: pc.DB}), nil
+	})
+
+	savedEngine := config.Current().Producer.Engine
+	savedAddr := config.Current().Producer.Redis.Addr
+	config.Current().Producer.Engine = "redis"
+	config.Current().Producer.Redis.Addr = mr.Addr()
+	t.Cleanup(func() {
+		config.Current().Producer.Engine = savedEngine
+		config.Current().Producer.Redis.Addr = savedAddr
+	})
+	// 生产者单例生命周期收口（幂等；LIFO：先于 miniredis 关闭执行）
+	t.Cleanup(func() { _ = mqhelper.ShutdownProducer(context.Background()) })
+
+	ctx, span := pkgtelemetry.Tracer("mq-smoke").Start(context.Background(), "redis-parent")
 	defer span.End()
 
-	if err := pusher.Produce(ctx, consumer.TopicExampleData, []byte(`{"k":"v"}`)); err != nil {
-		t.Skipf("kafka 不可达，环境门控跳过: %v", err)
-	}
+	pusher, err := mqhelper.GetProducer()
+	require.NoError(t, err, "redis producer 应懒构造成功（miniredis 可达）")
+	require.NoError(t, pusher.Produce(ctx, "trace-smoke-topic", []byte(`{"k":"v"}`)), "生产应成功")
+
+	// 取回队列原文：JSON payload 内嵌 traceparent 字段（redis 传播口径；
+	// 消息须为合法 JSON——InjectTraceContext 仅对 JSON 消息注入）
+	client := redis.NewClient(&redis.Options{Addr: mr.Addr()})
+	defer func() { _ = client.Close() }()
+	raw, err := client.LPop(context.Background(), "queue:trace-smoke-topic").Result()
+	require.NoError(t, err, "队列消息应可取回")
+	var body map[string]any
+	require.NoError(t, json.Unmarshal([]byte(raw), &body), "消息应为 JSON: %s", raw)
+	tp, ok := body["traceparent"].(string)
+	require.True(t, ok, "JSON 消息应含 traceparent 字段: %s", raw)
+	require.NotEmpty(t, tp, "traceparent 应非空（trace 开启时生产侧注入）")
+
+	parts := strings.Split(tp, "-")
+	require.Len(t, parts, 4, "traceparent 形如 version-traceid-spanid-flags: %s", tp)
+	assert.Equal(t, span.SpanContext().TraceID().String(), parts[1],
+		"消息 traceparent 应与生产侧 span 同链（同 TraceID）")
 }

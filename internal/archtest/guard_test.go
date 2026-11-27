@@ -3,6 +3,7 @@
 package archtest
 
 import (
+	"fmt"
 	"os/exec"
 	"regexp"
 	"strings"
@@ -13,7 +14,7 @@ import (
 
 var (
 	moduleRe  = regexp.MustCompile(`^server-api/modules/([^/]+)`)
-	faceRe    = regexp.MustCompile(`^server-api/modules/([^/]+)/(userapi|adminapi|openapi)/`)
+	faceRe    = regexp.MustCompile(`^server-api/modules/([^/]+)/(userapi|adminapi|openapi|consumer)(/.+)?$`)
 	serviceRe = regexp.MustCompile(`^server-api/modules/([^/]+)/internal/service/`)
 )
 
@@ -57,13 +58,14 @@ func loadDeps(t *testing.T) map[string][]string {
 	return deps
 }
 
-// faceOf 判断包是否为面（userapi/adminapi/openapi）并返回其模块名。
-func faceOf(pkg string) (string, bool) {
+// faceOf 判断包是否为面（userapi/adminapi/openapi/consumer 的根包或子包；
+// consumer 按约定平铺，modules/<m>/consumer 根包即叶子包），返回其模块名与面名。
+func faceOf(pkg string) (module, face string, ok bool) {
 	m := faceRe.FindStringSubmatch(pkg)
 	if m == nil {
-		return "", false
+		return "", "", false
 	}
-	return m[1], true
+	return m[1], m[2], true
 }
 
 // R1（spec §9.9）：平台层 internal/* 禁止 import 任何模块（零例外）。
@@ -119,31 +121,144 @@ func TestServicePackagesIsolated(t *testing.T) {
 	}
 }
 
-// R4（spec §8）：面间互不 import（任何模块的面，包括同模块）。
-func TestFacesDoNotImportFaces(t *testing.T) {
-	for pkg, ds := range loadDeps(t) {
-		if _, ok := faceOf(pkg); !ok {
+// checkFacesDoNotImportFaces 实现 R4（spec §8）：面间互不 import（任何模块的面，包括同模块）。
+// 同面族豁免：同 module + 同 face 的根包/子包互引合法（如 userapi 根 import 自己的 userapi/helper）。
+// 返回违规描述列表。
+func checkFacesDoNotImportFaces(deps map[string][]string) []string {
+	var violations []string
+	for pkg, ds := range deps {
+		pModule, pFace, pOK := faceOf(pkg)
+		if !pOK {
 			continue
 		}
 		for _, d := range ds {
-			if _, ok := faceOf(d); ok && d != pkg {
-				t.Errorf("面 %s import 了其他面 %s（面间互不 import）", pkg, d)
+			dModule, dFace, dOK := faceOf(d)
+			if dOK && (dModule != pModule || dFace != pFace) {
+				violations = append(violations,
+					fmt.Sprintf("面 %s import 了其他面 %s（面间互不 import）", pkg, d))
 			}
+		}
+	}
+	return violations
+}
+
+// R4（spec §8）：面间互不 import（任何模块的面，包括同模块；同面族根/子包互引豁免）。
+func TestFacesDoNotImportFaces(t *testing.T) {
+	if vs := checkFacesDoNotImportFaces(loadDeps(t)); len(vs) > 0 {
+		for _, v := range vs {
+			t.Error(v)
 		}
 	}
 }
 
-// R5（spec §8）：业务包（modules/*/internal/**）不依赖任何面。
-func TestBusinessNoFaceImport(t *testing.T) {
-	for pkg, ds := range loadDeps(t) {
+// checkBusinessNoFaceImport 实现 R5（spec §8）：业务包（modules/*/internal/**）不依赖任何面。
+// 面含根包（consumer 平铺叶子即根包形态），核心红线 core→consumer 由此机器强制。返回违规描述列表。
+func checkBusinessNoFaceImport(deps map[string][]string) []string {
+	var violations []string
+	for pkg, ds := range deps {
 		if !strings.HasPrefix(pkg, "server-api/modules/") ||
 			!strings.Contains(pkg, "/internal/") {
 			continue
 		}
 		for _, d := range ds {
-			if _, ok := faceOf(d); ok {
-				t.Errorf("业务包 %s 依赖了面 %s（core/service/dao/model 不得依赖面）", pkg, d)
+			if _, _, ok := faceOf(d); ok {
+				violations = append(violations,
+					fmt.Sprintf("业务包 %s 依赖了面 %s（core/service/dao/model 不得依赖面）", pkg, d))
 			}
 		}
+	}
+	return violations
+}
+
+// R5（spec §8）：业务包（modules/*/internal/**）不依赖任何面。
+func TestBusinessNoFaceImport(t *testing.T) {
+	if vs := checkBusinessNoFaceImport(loadDeps(t)); len(vs) > 0 {
+		for _, v := range vs {
+			t.Error(v)
+		}
+	}
+}
+
+// —— 合成图单测：钉死面根包覆盖（faceRe 曾要求面名后跟 `/` 导致根包永不匹配）与同面族豁免，
+// 防守护空转回退。合成 deps 带 server-api/modules/ 前缀以走真实过滤路径。——
+
+func TestCheckBusinessNoFaceImportSynthetic(t *testing.T) {
+	cases := []struct {
+		name string
+		deps map[string][]string
+		want int
+	}{
+		{
+			name: "core 依赖 consumer 面根包（平铺叶子形态）即违规",
+			deps: map[string][]string{
+				"server-api/modules/examplemod/internal/core": {"server-api/modules/examplemod/consumer"},
+			},
+			want: 1,
+		},
+		{
+			name: "core 依赖 consumer 子包仍违规（既有语义不回退）",
+			deps: map[string][]string{
+				"server-api/modules/examplemod/internal/core": {"server-api/modules/examplemod/consumer/handler"},
+			},
+			want: 1,
+		},
+		{
+			name: "依赖非面包不违规",
+			deps: map[string][]string{
+				"server-api/modules/examplemod/internal/core": {"server-api/modules/examplemod/internal/dao"},
+			},
+			want: 0,
+		},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			if vs := checkBusinessNoFaceImport(tc.deps); len(vs) != tc.want {
+				t.Fatalf("违规数 = %d, want = %d：%v", len(vs), tc.want, vs)
+			}
+		})
+	}
+}
+
+func TestCheckFacesDoNotImportFacesSynthetic(t *testing.T) {
+	cases := []struct {
+		name string
+		deps map[string][]string
+		want int
+	}{
+		{
+			name: "consumer 面根包 import 他面（跨面）即违规",
+			deps: map[string][]string{
+				"server-api/modules/examplemod/consumer": {"server-api/modules/examplemod/userapi"},
+			},
+			want: 1,
+		},
+		{
+			name: "userapi 面根包 import 自己的子包豁免（同面族）",
+			deps: map[string][]string{
+				"server-api/modules/examplemod/userapi": {"server-api/modules/examplemod/userapi/helper/x"},
+			},
+			want: 0,
+		},
+		{
+			name: "userapi 子包 import 兄弟面 consumer 子包仍违规（既有语义不回退）",
+			deps: map[string][]string{
+				"server-api/modules/examplemod/userapi/helper/x": {"server-api/modules/examplemod/consumer/handler"},
+			},
+			want: 1,
+		},
+		{
+			name: "跨模块同面名仍违规（豁免按 module+face 双维度，非仅面名）",
+			deps: map[string][]string{
+				"server-api/modules/examplemod/userapi": {"server-api/modules/othermod/userapi"},
+			},
+			want: 1,
+		},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			if vs := checkFacesDoNotImportFaces(tc.deps); len(vs) != tc.want {
+				t.Fatalf("违规数 = %d, want = %d：%v", len(vs), tc.want, vs)
+			}
+		})
 	}
 }

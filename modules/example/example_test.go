@@ -41,15 +41,22 @@ func TestCommandsRegisteredViaManifest(t *testing.T) {
 	assert.True(t, ok, "lang:reload 应在 shared 注册")
 }
 
-// TestRabbitConsumerRegistered example 模块声明 rabbitmq 引擎消费者（引擎对称收尾；
-// 自调 Register 幂等，不依赖同包其他测试的注册顺序）。
-func TestRabbitConsumerRegistered(t *testing.T) {
+// TestRedisConsumerOnly example 模块收敛 redis 单引擎消费者演示（V2：四引擎
+// 演示收敛为 redis 单演示；自调 Register 幂等，不依赖同包其他测试的注册顺序——
+// 本测试二进制内只有 example 登记消费者，可全量断言无非 redis 登记项）。
+func TestRedisConsumerOnly(t *testing.T) {
 	example.Register()
-	found := false
+
+	redisTest := false
+	var nonRedis []registry.Consumer
 	for _, c := range registry.Consumers() {
-		if c.Engine == "rabbitmq" && c.Topic == "test-rabbit" {
-			found = true
+		if c.Engine == "redis" && c.Topic == "test" {
+			redisTest = true
+		}
+		if c.Engine != "redis" {
+			nonRedis = append(nonRedis, c)
 		}
 	}
-	assert.True(t, found, "example 应登记 rabbitmq 引擎消费者（topic=test-rabbit）")
+	assert.True(t, redisTest, "example 应登记 redis 引擎消费者（topic=test）")
+	assert.Empty(t, nonRedis, "example 不应登记非 redis 引擎消费者: %+v", nonRedis)
 }

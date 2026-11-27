@@ -184,41 +184,23 @@ secret = "go-quick-server-template"
 
 # 消息消费者
 [consumer]
-    # 消费引擎：redis（默认）/ kafka / httpsqs / rabbitmq
+    # 消费引擎：redis（默认）；kafka/httpsqs/rabbitmq 经 `mooth add-consumer/add-producer --engine` 启用或手工接线（docs/mq.md）
     engine = "redis"
-    [consumer.kafka]
-    addrs   = ["127.0.0.1:9092"]
 
     [consumer.redis]
     addr    = "127.0.0.1:6379"
     auth    = ""
     db      = 3
 
-    [consumer.httpsqs]
-    addr    = "127.0.0.1:1218"
-    auth    = ""
-    timeout = 10
-
 
 # 消息生产者
 [producer]
     # 生产引擎：显式必填、无缺省（未配置即报错，防存量 kafka 部署静默切引擎）
-    # ∈ redis / kafka / httpsqs / rabbitmq
+    # redis（默认）；kafka/httpsqs/rabbitmq 经 `mooth add-consumer/add-producer --engine` 启用或手工接线（docs/mq.md）
     engine  = "redis"
-
-    [producer.kafka]
-    addrs   = ["127.0.0.1:9092"]
 
     [producer.redis]
     addr    = "127.0.0.1:6379"
     auth    = ""
     db      = 3
 
-    [producer.httpsqs]
-    addr    = "127.0.0.1:1218"
-    auth    = ""
-    timeout = 3
-
-    [producer.rabbitmq]
-    url      = "amqp://guest:guest@127.0.0.1:5672/"
-    exchange = ""

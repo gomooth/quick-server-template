@@ -1,6 +1,7 @@
 // Package example 示例模块：脚手架生成物的范本（spec §17-1）。
-// 演示一个模块如何登记定时任务、一次性命令、消费者（三种引擎），
-// 以及如何经 facade 只读消费其他模块（account）。
+// 演示一个模块如何登记定时任务、一次性命令、消费者（redis 单引擎演示），
+// 如何经 facade 只读消费其他模块（account），以及 internal/core 的
+// 消息词汇表与生产范本（消费与生产共享同一 topic 常量）。
 package example
 
 import (
@@ -11,6 +12,7 @@ import (
 	"server-api/internal/registry"
 	"server-api/modules/account"
 	"server-api/modules/example/consumer"
+	"server-api/modules/example/internal/core"
 
 	"github.com/gomooth/mq"
 )
@@ -33,34 +35,28 @@ func Register() {
 				version = args["version"]
 			}
 			fmt.Printf("example simple job args: version=%s, isTest=%v\n", version, args["test"] != "")
-			return runCommon(ctx)
+			if err := runCommon(ctx); err != nil {
+				return err
+			}
+			// 生产范本调用示范（容错）：生产失败仅告警，命令仍成功
+			if err := core.PublishTest(ctx, []byte("example-produce-demo")); err != nil {
+				slog.WarnContext(ctx, "example publish demo failed", "err", err)
+			}
+			return nil
 		},
 	})
 
-	// 消费者示例：redis / kafka / httpsqs 三种引擎声明（引擎由 [consumer].engine 决定）
+	// 消费者示例：redis 引擎声明（引擎由 [consumer].engine 决定，业务处理在面 consumer/）
 	registry.RegisterConsumer(registry.Consumer{
 		Engine: "redis",
-		Topic:  "test",
-		Handle: bridgeHandler(consumer.RedisHandler),
-	})
-	registry.RegisterConsumer(registry.Consumer{
-		Engine: "kafka",
-		Topic:  consumer.TopicExampleData,
-		Group:  consumer.GroupExampleRecorder,
-		Handle: bridgeHandler(consumer.KafkaConsumer),
-	})
-	registry.RegisterConsumer(registry.Consumer{
-		Engine: "httpsqs",
-		Topic:  "test",
-		Handle: bridgeHandler(consumer.HttpSQSHandler),
+		Topic:  core.TopicTest,
+		Handle: bridgeHandler(consumer.TestHandler),
 	})
 
-	// 消费者示例：rabbitmq 引擎声明（v1 语义：Sync 重试；requeue 不支持）
-	registry.RegisterConsumer(registry.Consumer{
-		Engine: "rabbitmq",
-		Topic:  "test-rabbit",
-		Handle: bridgeHandler(consumer.RabbitHandler),
-	})
+	// NOTE: 新面登记加在此处之前
+	// NOTE: 新任务登记加在此处之前
+	// NOTE: 新命令登记加在此处之前
+	// NOTE: 新消费者登记加在此处之前
 }
 
 // RunExample 定时任务入口（cron 包装由 crontab 运行器统一处理）。

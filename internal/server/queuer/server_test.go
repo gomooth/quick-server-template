@@ -28,16 +28,28 @@ func TestMain(m *testing.M) {
 	os.Exit(code)
 }
 
-// TestHttpsqsEngineWired httpsqs 引擎已接线（消灭 "not wired yet"，
-// spec 吸收 production-ready item 4）：查表构造成功即锚定。
-func TestHttpsqsEngineWired(t *testing.T) {
-	saved := config.Current().Consumer.HTTPSQS.Addr
-	config.Current().Consumer.HTTPSQS.Addr = "127.0.0.1:1818"
-	t.Cleanup(func() { config.Current().Consumer.HTTPSQS.Addr = saved })
+// TestRedisEngineWired redis 引擎默认接线（A2 收敛锚：默认形态唯一引擎）。
+// 构造不拨号，addr 仅 NewEngine 入参——空配置下给哨兵地址再查表构造。
+func TestRedisEngineWired(t *testing.T) {
+	saved := config.Current().Consumer.Redis.Addr
+	config.Current().Consumer.Redis.Addr = "127.0.0.1:6379"
+	t.Cleanup(func() { config.Current().Consumer.Redis.Addr = saved })
 
-	svr, err := mqhelper.BuildEngine("httpsqs")
-	require.NoError(t, err, "httpsqs 引擎应可构造（不再 not-wired）")
+	svr, err := mqhelper.BuildEngine("redis")
+	require.NoError(t, err, "redis 引擎应可构造（默认接线）")
 	require.NotNil(t, svr)
+}
+
+// TestNonRedisEnginesNotWiredByDefault 默认引擎面收敛锚（A2）：非 redis 引擎
+// 默认不接线。断言错误语义为「not registered」而非配置校验失败——注册与否
+// 即 wiring 面，与引擎地址配置无关（防空 addrs/URL 下因构造校验报错而
+// 假绿）。
+func TestNonRedisEnginesNotWiredByDefault(t *testing.T) {
+	for _, name := range []string{"kafka", "httpsqs", "rabbitmq"} {
+		_, err := mqhelper.BuildEngine(name)
+		require.Error(t, err, "默认形态非 redis 引擎不应接线：%s", name)
+		assert.Contains(t, err.Error(), "not registered", "%s 应报未注册", name)
+	}
 }
 
 // TestBuildEngineUnknown 非法引擎名启动报错语义保留（spec §13-7）。
@@ -148,18 +160,8 @@ func (f *fakeReleaseProducer) ProduceBatch(ctx context.Context, dest string, mes
 	return nil
 }
 
-// TestRabbitEngineWired rabbit 引擎已接线（engines.go 注册，Review Focus 4 锚）。
-func TestRabbitEngineWired(t *testing.T) {
-	saved := config.Current().Consumer.RabbitMQ.URL
-	config.Current().Consumer.RabbitMQ.URL = "amqp://127.0.0.1:5672/"
-	t.Cleanup(func() { config.Current().Consumer.RabbitMQ.URL = saved })
-
-	svr, err := mqhelper.BuildEngine("rabbitmq")
-	require.NoError(t, err, "rabbitmq 引擎应可构造")
-	require.NotNil(t, svr)
-}
-
-// TestFilterConsumersRabbitmq rabbitmq 引擎过滤（自登记形态）。
+// TestFilterConsumersRabbitmq rabbitmq 引擎过滤（自登记形态；registry 登记项
+// 与 engines.go 默认接线面无关——过滤逻辑对任意引擎名生效）。
 func TestFilterConsumersRabbitmq(t *testing.T) {
 	registry.RegisterConsumer(registry.Consumer{
 		Engine: "rabbitmq",
@@ -170,7 +172,6 @@ func TestFilterConsumersRabbitmq(t *testing.T) {
 	entries := filterConsumers("rabbitmq")
 	require.NotEmpty(t, entries, "rabbitmq 引擎应能过滤出登记消费者")
 }
-
 
 // fakeConsumeServerShell IConsumeServer 空壳（skip 路径引擎壳）。
 type fakeConsumeServerShell struct{}
