@@ -28,7 +28,7 @@ retry/metrics/trace 等公开内核包——公共契约，变更需根仓发版
 模板默认只接线 redis；用其他引擎新增消费者/生产者时经 mooth 脚手架自动连带启用：
 
 ```bash
-mooth add-consumer order --topic order.created --engine kafka --group order-recorder
+mooth add-consumer order --topic order.created --engine kafka --kafka-group order-recorder
 mooth add-producer order --topic order.created --engine kafka
 ```
 

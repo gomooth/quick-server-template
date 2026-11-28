@@ -19,7 +19,7 @@ modules/example/consumer/
 └── test.go              # TopicTest 的引擎无关 handler（TestHandler）
 ```
 
-快速路径：`mooth add-consumer <模块> --topic <topic> [--engine kafka] [--group <g>]`
+快速路径：`mooth add-consumer <模块> --topic <topic> [--engine kafka] [--kafka-group <g>]`
 （生成 handler 文件 + core 词汇表常量 + Register 登记；`--engine` 非 redis 时连带
 启用引擎接线，见 `docs/mq.md`「装配与裁剪」）。
 
@@ -72,7 +72,7 @@ var TestHandler mq.IHandler = mq.FuncHandler(func(ctx context.Context, msg mq.Me
 registry.RegisterConsumer(registry.Consumer{
     Engine: "redis",                  // ∈ redis / kafka / httpsqs / rabbitmq
     Topic:  core.TopicTest,           // 常量定义在 internal/core（不在面 consumer 包）
-    Handle: bridgeHandler(consumer.TestHandler),
+    Handle: mqhelper.BridgeHandler(consumer.TestHandler),
 })
 ```
 
@@ -80,7 +80,8 @@ kafka 引擎的 consumer group 经 `Group` 字段传入（内部转 `mq.WithGrou
 
 - 消费失败的落库（failed_listener）与重试耗尽由平台 engines.go 统一注入
   FailedHandler（**四引擎统一，不变**），模块无需自理
-- `bridgeHandler` 将 `mq.IHandler` 适配为 registry 的归一化 Handle 签名（见 example 模块）
+- `mqhelper.BridgeHandler`（平台适配器 `internal/mqhelper`）将 `mq.IHandler` 适配为
+  registry 的归一化 Handle 签名——模块不再自带局部适配函数
 
 ## 消息生产者（internal/mqhelper）
 

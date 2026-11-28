@@ -15,7 +15,7 @@ mooth 是本模板配套的代码生成 CLI（独立仓 gomooth/mooth，与模�
 |------|------|
 | 新领域（新模块树） | `mooth new-module <n> --faces user,admin` |
 | 既有模块加面 | `mooth add-face <n> --face consumer` |
-| 模块加消费者（topic 级） | `mooth add-consumer <m> --topic <topic> [--engine kafka] [--group <g>]` |
+| 模块加消费者（topic 级） | `mooth add-consumer <m> --topic <topic> [--engine kafka] [--kafka-group <g>]` |
 | 模块加生产发送函数（topic 级） | `mooth add-producer <m> --topic <topic> [--engine kafka]` |
 | 模块加定时任务 | `mooth add-job <m> --name <m>.<action> --spec "<cron>"` |
 | 模块加一次性命令 | `mooth add-cmd <m> --name <m>:<action>` |

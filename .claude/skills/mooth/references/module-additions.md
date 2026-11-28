@@ -10,14 +10,14 @@
 
 ```bash
 mooth add-consumer <module> --topic demo.events
-mooth add-consumer order --topic order.created --engine kafka --group order-recorder
+mooth add-consumer order --topic order.created --engine kafka --kafka-group order-recorder
 ```
 
 | 参数 | 说明 |
 |------|------|
 | `--topic` | 消费 topic（如 `demo.events`，转 `<topic_snake>.go` 文件名） |
 | `--engine` | `redis`（缺省）/ `kafka` / `httpsqs` / `rabbitmq` |
-| `--group` | 消费者组（仅 kafka 合法） |
+| `--kafka-group` | kafka 消费者组（需 `--engine kafka`——名即规则，仅 kafka 有效） |
 
 生成物：
 
@@ -40,7 +40,7 @@ config 文件（`config.toml`/`config.example.toml`）追加引擎配置段。**
 mooth add-producer <module> --topic demo.events [--engine kafka]
 ```
 
-参数同 add-consumer（无 `--group`）。生成物：`internal/core/producer.go` 的
+参数同 add-consumer（无 `--kafka-group`）。生成物：`internal/core/producer.go` 的
 `Publish<Pascal>(ctx, data)` 薄发送函数（经 `mqhelper.GetProducer()`）+ 词汇表
 topic 常量（已存在复用）。生产端**无 Register 登记**——引擎选择归 `[producer]`
 配置（显式必填）。`--engine` 连带启用同 add-consumer。
