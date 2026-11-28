@@ -35,10 +35,12 @@ func Register() {
 - 必须实现 `job.ICommandJob` 接口
   - 方法签名：`Run(args ...string) error`
 - 定时任务/命令在**模块 Register()** 中经 `registry.RegisterJob/RegisterCommand` 登记，新代码加在 `// NOTE:` 之后。
-- 需要防并发的定时任务必须使用 `global.Locker()` 加锁：
-  - 锁键名格式：`jobTask:{业务域}:{动作}`
-  - 获取锁失败时 `return nil`（跳过），不是返回错误
-  - 用 `defer` 确保释放锁
+- **防并发默认由 crontab 运行器外层装饰器承担**（production-ready item 5）：crontab 注册的每个任务执行前自动获取分布式锁，任务体无需自理：
+  - 锁键：`jobTask:{任务名}`（registry 任务名原样，如 `jobTask:example.simple`）
+  - 拿不到锁=本轮跳过（另一实例在执行该任务）
+  - Redis/locker 未启用=无锁照跑 + crontab 启动时告警一条（多实例部署需启用 locker）
+  - 仅**特殊键语义**（跨任务互斥、与命令共键等——先例 `lang:reload` 用 `jobTask:lang:reload`）才在任务体内自理 `global.Locker()` 加锁：键 `jobTask:{业务域}:{动作}`、获取失败 `return nil`（跳过）而非返回错误、`defer` 释放
+- 锁 TTL 语义（gomooth/locker v0.2.0 redislock；`global.Locker()` 默认无选项装配）：**有 TTL，默认 30s**（`redislock` `defaultTimeout`），且看门狗默认开启、每 10s（timeout/3）自动续期——持有者存活期间锁不过期（超长任务安全，进程在续期就在）；持有者崩溃后锁最长 30s 自然释放（`Close()` 不主动清锁、依赖 TTL 过期），无需人工清理崩溃残留锁
 - 在定时任务内部用 `context.Background()` 创建上下文
 
 ## 命令约定
