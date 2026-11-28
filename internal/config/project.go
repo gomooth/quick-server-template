@@ -140,14 +140,26 @@ type httpServerConfig struct {
 
 	// RateLimit 登录限流（[server.<port>].rate_limit；enabled 缺省=开）
 	RateLimit rateLimitConfig `toml:"rate_limit"`
+
+	// Audit 管理端审计（[server.admin].audit；enabled 默认关、显式开启；
+	// 仅 admin 段使用——审计中间件只挂管理端端口）
+	Audit auditConfig `toml:"audit"`
+}
+
+// auditConfig 管理端审计配置。Enabled 默认 false（用户裁定 2026-11-28：
+// 默认关、显式开启、false 不迁移），TOML 缺省即零值=关；每请求读取
+// （热更生效，见 internal/audit）。表登记随启动态门控（见
+// internal/bootstrap/migrations.go）——热开而未建表时写入走丢批路径。
+type auditConfig struct {
+	Enabled bool `toml:"enabled"`
 }
 
 // rateLimitConfig 登录限流配置。Enabled 为 *bool：nil=默认开（安全默认），
 // 显式 false 才关闭；限额 <=0 取默认（IP 10/min、账号 5/min）。
 type rateLimitConfig struct {
-	Enabled          *bool  `toml:"enabled"`
-	IPPerMinute      int64  `toml:"ip_per_minute"`
-	AccountPerMinute int64  `toml:"account_per_minute"`
+	Enabled          *bool `toml:"enabled"`
+	IPPerMinute      int64 `toml:"ip_per_minute"`
+	AccountPerMinute int64 `toml:"account_per_minute"`
 }
 
 // CORS 配置（[server.<port>].cors）。Origins 形如 "https://admin.example.com"

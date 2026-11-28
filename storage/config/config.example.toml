@@ -49,6 +49,11 @@
         [server.admin.rate_limit]
         ip_per_minute = 10
         account_per_minute = 5
+        # 管理端操作审计（默认关，显式 enabled=true 才开；开启需重启（建表随启动态
+        # ——false/缺省启动不建 audit_logs 表，热开未建表=写失败丢批）；每请求读取
+        # 支持热关；异步批量落库不阻塞请求，查询面 GET /admin/audits）
+        [server.admin.audit]
+        enabled = false
 
     # OpenAPI 三方开放面（:8002，AppID + 签名）
     [server.openapi]

@@ -1,16 +1,20 @@
 package helper
 
 import (
+	"server-api/internal/audit"
 	"server-api/internal/global"
 	"server-api/modules/account/internal/attr"
 
 	"github.com/gin-gonic/gin"
 
+	"github.com/gomooth/pkg/http/jwt"
 	"github.com/gomooth/pkg/http/middleware"
 )
 
 // AdminGuard 管理端口受保护组中间件链（面壳 /admin 组与 auth 域受保护组共用同一组合；
 // 改端口安全策略只动这里——spec 见 .ai-docs/superpowers/specs/2026-11-28-followup-guards-service-nesting-design.md）。
+// 链尾 identity setter 为审计中间件写入操作者身份（audit.IdentityKey——模块→平台
+// 的解耦键，平台侧不 import 模块；production-ready item 8）。
 func AdminGuard() []gin.HandlerFunc {
 	return []gin.HandlerFunc{
 		middleware.RESTFul(global.ApiVersionLatest),
@@ -20,6 +24,7 @@ func AdminGuard() []gin.HandlerFunc {
 			AdminStatefulStore(), // 多地登录
 		),
 		middleware.WithRole(attr.RoleSuper),
+		auditIdentitySetter(),
 	}
 }
 
@@ -34,5 +39,29 @@ func UserGuard() []gin.HandlerFunc {
 			UserStatefulStore(), // 单端登录
 		),
 		middleware.WithRole(attr.RoleUser),
+		auditIdentitySetter(),
+	}
+}
+
+// auditIdentitySetter guard 链尾身份注入：复析 JWT（调用形态对照
+// internal/middleware/http_cache.go 的 ParseJWTUser）成功 → 写 audit.IdentityKey；
+// 失败不写（JWT 中间件已 abort 401，setter 不会执行；防御性兜底不 set）。
+// 审计中间件在后置采集阶段读取该键取操作者身份。
+func auditIdentitySetter() gin.HandlerFunc {
+	jwtOpt := JWTOption(false)
+	return func(c *gin.Context) {
+		user, err := jwt.ParseJWTUser(c, jwtOpt)
+		if err != nil || user == nil {
+			return
+		}
+		role := ""
+		if roles := user.RolesRef(); len(roles) > 0 {
+			role = roles[0].String()
+		}
+		c.Set(audit.IdentityKey, audit.Identity{
+			UserID:  user.ID,
+			Account: user.Account,
+			Role:    role,
+		})
 	}
 }

@@ -94,6 +94,10 @@ func (s server) register(j registry.Job) {
 	wrapper := job.NewCronJobWrapper(
 		job.WrapWithLogger(global.Log),
 		job.WrapWithFailedSaver(s.failedSaverFor(j.Name)),
+		// panic 轮错误归因（过渡件，A1 退役模板指标件时随删）：pkg panic
+		// 路径的 recover 不走 failedSaver/错误计数——经 panicHandler 回标
+		// outcome cell，外层装饰器才能计 outcome=error（归因终态归 pkg）。
+		job.WrapWithPanicHandler(func(any) { s.markJobError(j.Name) }),
 	)
 
 	eid, err := s.c.AddJob(j.Spec, s.decorate(j.Name, wrapper.FromCommandJob(s.ctx, funcJob{j.Run})))

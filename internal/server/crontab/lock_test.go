@@ -5,6 +5,10 @@ import (
 	"errors"
 	"testing"
 
+	"server-api/internal/global"
+
+	"github.com/gomooth/pkg/job"
+
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 )
@@ -126,4 +130,68 @@ func TestLockedJobCountsErrorOutcome(t *testing.T) {
 	s.decorate("unit.err-job", &fakeCronJob{}).Run()
 	require.Len(t, counts, 2)
 	assert.Equal(t, execRecord{name: "unit.err-job", outcome: outcomeSuccess}, counts[1])
+}
+
+// TestLockedJobPanicCountsError panic 轮计 outcome=error 且不外抛（pkg
+// recover 兜住）。pkg job 的 panic 路径（job.go recover 分支）既不调
+// failedSaver 也不计错误——panic 归因只能经 WrapWithPanicHandler 闭包回标
+// cell。按 register() 同款三选项形态构造（Logger + FailedSaver +
+// PanicHandler 挂 markJobError）。过渡件：A1 退役模板指标件时随删。
+func TestLockedJobPanicCountsError(t *testing.T) {
+	var counts []execRecord
+	var released int
+	fakeSeams(t, func(string) (func(), bool, error) {
+		return func() { released++ }, true, nil
+	}, &counts)
+
+	const name = "unit.panic-job"
+	s := New(context.Background()).(*server)
+
+	// register() 同款三选项：FailedSaver 在 panic 路径不会被触发（pkg
+	// recover 分支不调它），挂真链即与生产形态逐字对齐。
+	wrapper := job.NewCronJobWrapper(
+		job.WrapWithLogger(global.Log),
+		job.WrapWithFailedSaver(s.failedSaverFor(name)),
+		job.WrapWithPanicHandler(func(any) { s.markJobError(name) }),
+	)
+
+	inner := wrapper.FromCommandJob(context.Background(), funcJob{
+		run: func(context.Context) error { panic("unit: job panic") },
+	})
+
+	s.decorate(name, inner).Run()
+
+	assert.Equal(t, 1, released, "panic 轮 release 仍应调用（defer 语义）")
+	require.Len(t, counts, 1, "panic 轮应计数一次")
+	assert.Equal(t, execRecord{name: name, outcome: outcomeError}, counts[0], "panic 轮应计 outcome=error")
+}
+
+// TestLockedJobPanicNotCountedWhenHeld 锁被他持的跳过轮不误计 panic 归因
+// （plan Review Focus #1：handler 只在真实执行轮的 panic 触发）——跳过轮
+// inner 不进 pkg 链，panicHandler 亦不触发、无计数。同一 panic 任务在拿到
+// 锁后照常归因 error（对照 TestLockedJobPanicCountsError）。
+func TestLockedJobPanicNotCountedWhenHeld(t *testing.T) {
+	var counts []execRecord
+	var handlerFired int
+	fakeSeams(t, func(string) (func(), bool, error) {
+		return nil, false, nil // 锁被他持：本轮跳过
+	}, &counts)
+
+	const name = "unit.panic-held-job"
+	s := New(context.Background()).(*server)
+
+	wrapper := job.NewCronJobWrapper(
+		job.WrapWithLogger(global.Log),
+		job.WrapWithFailedSaver(s.failedSaverFor(name)),
+		job.WrapWithPanicHandler(func(any) { handlerFired++; s.markJobError(name) }),
+	)
+
+	inner := wrapper.FromCommandJob(context.Background(), funcJob{
+		run: func(context.Context) error { panic("unit: job panic") },
+	})
+
+	s.decorate(name, inner).Run()
+
+	assert.Zero(t, handlerFired, "跳过轮 panicHandler 不应触发（inner 未执行）")
+	assert.Empty(t, counts, "跳过轮不应计数")
 }
