@@ -18,10 +18,14 @@ import (
 	healthapi "server-api/shared/health/api"
 
 	"github.com/gin-gonic/gin"
+	fwmod "github.com/gomooth/framework/module"
 )
 
-// Register 装配入口：登记三面路由、启动钩子与释放钩子（由 modules/modules.go 清单调用）。
-func Register() {
+// module 模块生命周期协议实现（私有；装配清单经 Module 消费其两个相位）。
+type module struct{}
+
+// Register 装配入口：登记三面路由、启动钩子（由 modules/modules.go 清单调用）。
+func (m *module) Register() {
 	// 用户端端口：健康检查 + 用户端路由
 	registry.RegisterRoutes(registry.PortUser, healthapi.Register)
 	registry.RegisterRoutes(registry.PortUser, userapi.Register)
@@ -52,9 +56,6 @@ func Register() {
 		}
 		return SeedAdmin(global.Config().App.Admin.Account, global.Config().App.Admin.Password)
 	})
-
-	// 模块资源释放挂进 global 释放链（LIFO）
-	global.RegisterRelease(func(_ context.Context) error { return Release() })
 }
 
 // dbPrecheck 启动期校验模块数据库连接可用（DAO 工厂不返回 error 的补偿防线）。
@@ -66,6 +67,9 @@ func dbPrecheck() error {
 }
 
 // Release 释放模块资源（当前无模块级资源）。
-func Release() error {
+func (m *module) Release(ctx context.Context) error {
 	return nil
 }
+
+// Module 模块生命周期实例（清单唯一消费；本行即编译期闭环点：缺任一方法编译失败）。
+var Module fwmod.IModule = &module{}

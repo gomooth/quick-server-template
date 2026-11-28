@@ -4,7 +4,10 @@ package archtest
 
 import (
 	"fmt"
+	"io/fs"
+	"os"
 	"os/exec"
+	"path/filepath"
 	"regexp"
 	"strings"
 	"testing"
@@ -257,6 +260,356 @@ func TestCheckFacesDoNotImportFacesSynthetic(t *testing.T) {
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
 			if vs := checkFacesDoNotImportFaces(tc.deps); len(vs) != tc.want {
+				t.Fatalf("违规数 = %d, want = %d：%v", len(vs), tc.want, vs)
+			}
+		})
+	}
+}
+
+// —— R6/R7/R8 模块协议守护（源码文本扫描，spec 2026-11-28-facade-module-protocol §4.5）：——
+// 与 R1-R5 的 import 图机制不同，这三条管「import 路径合法但用途违规」的文本级红线：
+// 手建目录漏 var Module 协议、清单外消费他模块 .Module、测试外换 .Facade 替身。
+
+// 模块协议三条判定正则（R6 别名无关：\w+ 匹配任意 import 别名；R8 的 [^=] 排除 == 比较）。
+var (
+	moduleRootVarRe = regexp.MustCompile(`(?m)^var Module \w+\.IModule`)
+	moduleRefRe     = regexp.MustCompile(`\w+\.Module\b`)
+	facadeAssignRe  = regexp.MustCompile(`\.Facade\s*=[^=]`)
+)
+
+// projectRoot 定位真实仓根（R6-R8 的 check 以 root 为扫描起点；合成用例则传临时目录）。
+func projectRoot(t *testing.T) string {
+	t.Helper()
+	root, err := testhelper.FindProjectRoot()
+	if err != nil {
+		t.Fatalf("find project root failed: %v", err)
+	}
+	return root
+}
+
+// checkModuleProtocol 实现 R6（spec 2026-11-28-facade-module-protocol §4.5）：
+// modules/*/ 每个模块根包必须暴露 `var Module <别名>.IModule`（mooth 产出即携带；
+// 漏了它 = 手建目录绕过协议，清单无从装配）。逐模块目录聚合读根包非 _test.go 的
+// .go 文件，任一命中即合规（Go 不可见的 `.`/`_` 前缀目录不算模块）。返回违规描述列表。
+func checkModuleProtocol(root string) []string {
+	var violations []string
+	modDir := filepath.Join(root, "modules")
+	entries, err := os.ReadDir(modDir)
+	if err != nil {
+		return append(violations, fmt.Sprintf("读 %s 失败: %v", modDir, err))
+	}
+	for _, e := range entries {
+		if !e.IsDir() || strings.HasPrefix(e.Name(), ".") || strings.HasPrefix(e.Name(), "_") {
+			continue // modules.go 清单文件与 Go 不可见目录非模块
+		}
+		rootFiles, err := os.ReadDir(filepath.Join(modDir, e.Name()))
+		if err != nil {
+			violations = append(violations, fmt.Sprintf("读模块 %s 根包目录失败: %v", e.Name(), err))
+			continue
+		}
+		declared := false
+		for _, f := range rootFiles {
+			if f.IsDir() || !strings.HasSuffix(f.Name(), ".go") || strings.HasSuffix(f.Name(), "_test.go") {
+				continue
+			}
+			data, err := os.ReadFile(filepath.Join(modDir, e.Name(), f.Name()))
+			if err != nil {
+				violations = append(violations, fmt.Sprintf("读 %s 失败: %v", f.Name(), err))
+				continue
+			}
+			if moduleRootVarRe.Match(data) {
+				declared = true
+				break
+			}
+		}
+		if !declared {
+			violations = append(violations, fmt.Sprintf(
+				"模块 %s 根包未声明 var Module <别名>.IModule（spec 2026-11-28-facade-module-protocol §4.5）", e.Name()))
+		}
+	}
+	return violations
+}
+
+// R6（spec 2026-11-28-facade-module-protocol §4.5）：modules/*/ 每个模块根包必须暴露 var Module。
+func TestModuleRootProtocol(t *testing.T) {
+	if vs := checkModuleProtocol(projectRoot(t)); len(vs) > 0 {
+		for _, v := range vs {
+			t.Error(v)
+		}
+	}
+}
+
+// checkModuleUsageOutsideManifest 实现 R7（spec 2026-11-28-facade-module-protocol §4.5）：
+// modules/modules.go 清单是 Module 唯一合法消费点——清单之外的 modules/ 源码出现
+// `包名.Module` 限定引用即违规；_test.go 不参与。返回违规描述列表。
+func checkModuleUsageOutsideManifest(root string) []string {
+	var violations []string
+	manifest := filepath.Join(root, "modules", "modules.go")
+	err := filepath.WalkDir(filepath.Join(root, "modules"), func(path string, d fs.DirEntry, err error) error {
+		if err != nil {
+			return err
+		}
+		if d.IsDir() {
+			if strings.HasPrefix(d.Name(), ".") || strings.HasPrefix(d.Name(), "_") {
+				return fs.SkipDir
+			}
+			return nil
+		}
+		if path == manifest || !strings.HasSuffix(path, ".go") || strings.HasSuffix(path, "_test.go") {
+			return nil
+		}
+		data, err := os.ReadFile(path)
+		if err != nil {
+			return err
+		}
+		if moduleRefRe.Match(data) {
+			violations = append(violations, fmt.Sprintf(
+				"%s 引用了模块级 Module（清单 modules.go 之外禁用，spec 2026-11-28-facade-module-protocol §4.5）",
+				strings.TrimPrefix(path, root+string(filepath.Separator))))
+		}
+		return nil
+	})
+	if err != nil {
+		violations = append(violations, fmt.Sprintf("扫描 modules/ 失败: %v", err))
+	}
+	return violations
+}
+
+// R7（spec 2026-11-28-facade-module-protocol §4.5）：清单外源码禁止引用他模块 .Module。
+func TestModuleUsageOnlyInManifest(t *testing.T) {
+	if vs := checkModuleUsageOutsideManifest(projectRoot(t)); len(vs) > 0 {
+		for _, v := range vs {
+			t.Error(v)
+		}
+	}
+}
+
+// checkFacadeAssignOutsideTests 实现 R8（spec 2026-11-28-facade-module-protocol §4.5）：
+// 包级 Facade var 是测试替身唯一换点——非 _test.go 源码对 `.Facade` 赋值即违规
+// （== 比较与取值读取不命中）。扫全仓 .go 源码（跳过 .git 等隐藏目录与 vendor）。
+// 返回违规描述列表。
+func checkFacadeAssignOutsideTests(root string) []string {
+	var violations []string
+	err := filepath.WalkDir(root, func(path string, d fs.DirEntry, err error) error {
+		if err != nil {
+			return err
+		}
+		if d.IsDir() {
+			if path != root && (strings.HasPrefix(d.Name(), ".") || d.Name() == "vendor") {
+				return fs.SkipDir
+			}
+			return nil
+		}
+		if !strings.HasSuffix(path, ".go") || strings.HasSuffix(path, "_test.go") {
+			return nil
+		}
+		data, err := os.ReadFile(path)
+		if err != nil {
+			return err
+		}
+		if facadeAssignRe.Match(data) {
+			violations = append(violations, fmt.Sprintf(
+				"%s 对 .Facade 赋值（替身仅 _test.go 可换，spec 2026-11-28-facade-module-protocol §4.5）",
+				strings.TrimPrefix(path, root+string(filepath.Separator))))
+		}
+		return nil
+	})
+	if err != nil {
+		violations = append(violations, fmt.Sprintf("扫描仓库失败: %v", err))
+	}
+	return violations
+}
+
+// R8（spec 2026-11-28-facade-module-protocol §4.5）：非测试源码禁止对 .Facade 赋值。
+func TestFacadeAssignOnlyInTests(t *testing.T) {
+	if vs := checkFacadeAssignOutsideTests(projectRoot(t)); len(vs) > 0 {
+		for _, v := range vs {
+			t.Error(v)
+		}
+	}
+}
+
+// —— 合成树单测（R6/R7/R8，spec 2026-11-28-facade-module-protocol §4.5）：——
+// 这三条守护是源码文本扫描（与 R1-R5 的 import 图不同机制），合成用例把假模块
+// 源码落盘临时目录、以该目录为 root 走真实扫描路径，钉死判定语义（豁免边界与
+// 防误报），防守护空转回退。
+
+// writeSyntheticTree 把 rel→content 的文件集落盘到 root 下（rel 以 / 分隔，自动建目录）。
+func writeSyntheticTree(t *testing.T, root string, files map[string]string) {
+	t.Helper()
+	for rel, content := range files {
+		path := filepath.Join(root, filepath.FromSlash(rel))
+		if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
+			t.Fatalf("建目录 %s 失败: %v", rel, err)
+		}
+		if err := os.WriteFile(path, []byte(content), 0o644); err != nil {
+			t.Fatalf("写文件 %s 失败: %v", rel, err)
+		}
+	}
+}
+
+func TestCheckModuleProtocolSynthetic(t *testing.T) {
+	cases := []struct {
+		name  string
+		files map[string]string
+		want  int
+	}{
+		{
+			name: "根包含 var Module fwmod.IModule（V4 形态）即通过",
+			files: map[string]string{
+				"modules/demo/demo.go": "package demo\n\nvar Module fwmod.IModule = &module{}\n",
+			},
+			want: 0,
+		},
+		{
+			name: "只含 V3 形态 func Register() 而无 var Module 即违规",
+			files: map[string]string{
+				"modules/demo/demo.go": "package demo\n\nfunc Register() {}\n",
+			},
+			want: 1,
+		},
+		{
+			name: "import 别名不同仍命中（别名无关），且散落在根包另一文件（根包聚合判定）",
+			files: map[string]string{
+				"modules/demo/demo.go":      "package demo\n\nfunc Register() {}\n",
+				"modules/demo/lifecycle.go": "package demo\n\nvar Module mfw.IModule = &module{}\n",
+			},
+			want: 0,
+		},
+		{
+			name: "var Module 仅出现在 _test.go 仍违规（测试文件不参与协议判定）",
+			files: map[string]string{
+				"modules/demo/demo.go":      "package demo\n\nfunc Register() {}\n",
+				"modules/demo/demo_test.go": "package demo\n\nvar Module fwmod.IModule = &module{}\n",
+			},
+			want: 1,
+		},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			root := t.TempDir()
+			writeSyntheticTree(t, root, tc.files)
+			if vs := checkModuleProtocol(root); len(vs) != tc.want {
+				t.Fatalf("违规数 = %d, want = %d：%v", len(vs), tc.want, vs)
+			}
+		})
+	}
+}
+
+func TestCheckModuleUsageOutsideManifestSynthetic(t *testing.T) {
+	cases := []struct {
+		name  string
+		files map[string]string
+		want  int
+	}{
+		{
+			name: "模块源码含 account.Module 即违规",
+			files: map[string]string{
+				"modules/example/x.go": "package example\n\nvar _ = account.Module\n",
+			},
+			want: 1,
+		},
+		{
+			name: "清单 modules/modules.go 含同串豁免（Module 唯一合法消费点）",
+			files: map[string]string{
+				"modules/modules.go": "package modules\n\nvar all = []fwmod.IModule{account.Module}\n",
+			},
+			want: 0,
+		},
+		{
+			name: "internal 子包含同串同样违规（WalkDir 递归扫描）",
+			files: map[string]string{
+				"modules/example/internal/core/core.go": "package core\n\nvar _ = account.Module\n",
+			},
+			want: 1,
+		},
+		{
+			name: "裸 Module.Register()（同包自引）不违规",
+			files: map[string]string{
+				"modules/example/example.go": "package example\n\nfunc boot() { Module.Register() }\n",
+			},
+			want: 0,
+		},
+		{
+			name: "fwmod.IModule / registry.IModule 类型引用不违规（防误报）",
+			files: map[string]string{
+				"modules/example/example.go": "package example\n\nvar _ fwmod.IModule\nvar _ registry.IModule\n",
+			},
+			want: 0,
+		},
+		{
+			name: "_test.go 含同串豁免",
+			files: map[string]string{
+				"modules/example/example_test.go": "package example\n\nfunc TestBoot(t *testing.T) { example.Module.Register() }\n",
+			},
+			want: 0,
+		},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			root := t.TempDir()
+			writeSyntheticTree(t, root, tc.files)
+			if vs := checkModuleUsageOutsideManifest(root); len(vs) != tc.want {
+				t.Fatalf("违规数 = %d, want = %d：%v", len(vs), tc.want, vs)
+			}
+		})
+	}
+}
+
+func TestCheckFacadeAssignOutsideTestsSynthetic(t *testing.T) {
+	cases := []struct {
+		name  string
+		files map[string]string
+		want  int
+	}{
+		{
+			name: "非测试源码含 account.Facade = stub 即违规",
+			files: map[string]string{
+				"modules/example/x.go": "package example\n\nfunc swap() { account.Facade = stub }\n",
+			},
+			want: 1,
+		},
+		{
+			name: "_test.go 含同串豁免（替身仅测试可换）",
+			files: map[string]string{
+				"modules/example/facade_stub_test.go": "package example\n\nfunc swap() { account.Facade = stub }\n",
+			},
+			want: 0,
+		},
+		{
+			name: "x := account.Facade（取值非赋值）不违规",
+			files: map[string]string{
+				"modules/example/x.go": "package example\n\nfunc read() { x := account.Facade; _ = x }\n",
+			},
+			want: 0,
+		},
+		{
+			name: "account.Facade == old 相等比较不违规（[^=] 防误报）",
+			files: map[string]string{
+				"modules/example/x.go": "package example\n\nfunc eq() bool { return account.Facade == old }\n",
+			},
+			want: 0,
+		},
+		{
+			name: "模块自身 var Facade 声明不违规（无点前缀）",
+			files: map[string]string{
+				"modules/account/facade.go": "package account\n\nvar Facade IFacade = &facade{}\n",
+			},
+			want: 0,
+		},
+		{
+			name: "modules/ 之外的全仓源码同样违规（全仓扫描）",
+			files: map[string]string{
+				"cmd/server/wire.go": "package main\n\nfunc init() { account.Facade = stub }\n",
+			},
+			want: 1,
+		},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			root := t.TempDir()
+			writeSyntheticTree(t, root, tc.files)
+			if vs := checkFacadeAssignOutsideTests(root); len(vs) != tc.want {
 				t.Fatalf("违规数 = %d, want = %d：%v", len(vs), tc.want, vs)
 			}
 		})

@@ -15,7 +15,7 @@ import (
 // Register() 登记迁移（表所有权归模块，spec §9.9 分布式迁移），
 // 钩子对既有库幂等执行、表可查。
 func TestAccountMigrationRegisteredAndRunnable(t *testing.T) {
-	Register()
+	Module.Register()
 
 	migrations := registry.Migrations()
 	require.NotEmpty(t, migrations, "Register 应登记迁移钩子")

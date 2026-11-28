@@ -64,16 +64,21 @@ var TestHandler mq.IHandler = mq.FuncHandler(func(ctx context.Context, msg mq.Me
 
 ## 注册入口（模块 Register 登记进 registry）
 
-消费者经模块 `Register()` 以 `registry.Consumer` 登记（插消费者 NOTE 锚之前）：
+消费者经模块 `Register()` 方法以 `registry.Consumer` 登记（插消费者 NOTE 锚之前）：
 `Engine` 字段声明该登记项挂哪条总线，运行期由 `[consumer].engine` 筛选接线：
 
 ```go
 // modules/example/example.go
-registry.RegisterConsumer(registry.Consumer{
-    Engine: "redis",                  // ∈ redis / kafka / httpsqs / rabbitmq
-    Topic:  core.TopicTest,           // 常量定义在 internal/core（不在面 consumer 包）
-    Handle: mqhelper.BridgeHandler(consumer.TestHandler),
-})
+func (m *module) Register() {
+    // 消费者示例：redis 引擎声明（引擎由 [consumer].engine 决定，业务处理在面 consumer/）
+    registry.RegisterConsumer(registry.Consumer{
+        Engine: "redis",              // ∈ redis / kafka / httpsqs / rabbitmq
+        Topic:  core.TopicTest,       // 常量定义在 internal/core（不在面 consumer 包）
+        Handle: mqhelper.BridgeHandler(consumer.TestHandler),
+    })
+
+    // NOTE: 新消费者登记加在此处之前
+}
 ```
 
 kafka 引擎的 consumer group 经 `Group` 字段传入（内部转 `mq.WithGroup()`）。

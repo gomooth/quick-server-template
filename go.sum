@@ -74,8 +74,8 @@ github.com/golang/protobuf v1.5.4 h1:i7eJL8qZTpSEXOPTxNKhASYpMn+8e5Q6AdndVa1dWek
 github.com/golang/protobuf v1.5.4/go.mod h1:lnTiLA8Wa4RWRcIUkrtSVa5nRhsEGBg48fD6rSs7xps=
 github.com/gomodule/redigo v1.9.3 h1:dNPSXeXv6HCq2jdyWfjgmhBdqnR6PRO3m/G05nvpPC8=
 github.com/gomodule/redigo v1.9.3/go.mod h1:KsU3hiK/Ay8U42qpaJk+kuNa3C+spxapWpM+ywhcgtw=
-github.com/gomooth/framework v0.1.0 h1:CHLNxl+6Ttqvsf0reoZZZCDyN3g3/lgMmvNhznsbHik=
-github.com/gomooth/framework v0.1.0/go.mod h1:v2Rak5puhD4U8RET6kl1dcMbktdp203yL5fqlW1/Ogw=
+github.com/gomooth/framework v0.2.0 h1:+06dK1s/HFKa5EUVxyvn9Mg5MngcYmAnux07qO6G5MY=
+github.com/gomooth/framework v0.2.0/go.mod h1:v2Rak5puhD4U8RET6kl1dcMbktdp203yL5fqlW1/Ogw=
 github.com/gomooth/locker v0.2.0 h1:dGRd68ybdBfX6wFQ2gDrmwqrHEl9TbsdOJmNkm1/s6Q=
 github.com/gomooth/locker v0.2.0/go.mod h1:uJhFtEKKCwbcGyH2mXpwo8tQHI/ihu54z0Ojf2MTTaI=
 github.com/gomooth/mq v0.2.0 h1:6ltb4t7zDwuerffHSqBZG+2hUk5XF2jGHtWU3hbVOa0=

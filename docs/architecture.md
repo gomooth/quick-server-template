@@ -21,12 +21,12 @@
 │   │   │   │                #   request/response + 业务逻辑；互不依赖）
 │   │   │   ├── model/ dao/ cache/ attr/ filter/ ecode/
 │   │   │   └── helper/ middleware/（openapi/：面专属件——签名/限流/请求缓存）
-│   │   ├── facade.go        # 跨模块唯一契约：UserBriefs/HasAnyRole + 角色常量
+│   │   ├── facade.go        # IFacade 接口 + var Facade 单例 + 私有实现（跨模块唯一契约）
 │   │   ├── seed.go          # 管理员种子（经 registry.BootHook 挂载）
 │   │   ├── migrate.go       # 模块迁移闭包（RegisterMigration 登记，模型即 DDL 权威）
-│   │   └── account.go       # Register()：三面路由 + 迁移/启动/释放钩子自登记
+│   │   └── account.go       # (m *module) Register()：三面路由 + 迁移/启动钩子；Release() 配对释放；var Module 出口
 │   ├── example/             # 示例模块（脚手架范本：job/command/三引擎消费者/facade 示范）
-│   └── modules.go           # 装配清单（mooth 独占维护，无人手工编辑）
+│   └── modules.go           # fwmod.IModule（framework/module 包）切片循环装配，Register + Release 双向闭环（mooth 独占维护，无人手工编辑）
 ├── internal/                # 平台层（零模块 import，archtest 守护强制）
 │   ├── bootstrap/           # 装配：initialize → 迁移 → BootHooks → Manager Run → global.Release
 │   ├── config/              # TOML 解析 + atomic 热重载（Swap/Current）
@@ -63,7 +63,7 @@
 | `internal/service/*` 能力包 | 互不依赖；各依赖本模块 model/dao + 平台 + shared |
 | 其他模块 | **只准 import 对方 facade 根包**（`server-api/modules/<name>`） |
 | 业务包（`modules/*/internal/**`） | 不依赖任何面 |
-| 装配层（cmd、modules 清单） | 各模块 Register 入口（唯一豁免点） |
+| 装配层（cmd、modules 清单） | 各模块 `Module` 实例（`fwmod.IModule`，唯一豁免点） |
 
 以上由 `internal/archtest` 守护测试强制（基于直接 import 图）。
 
@@ -132,7 +132,7 @@ system 域 router（域内聚布局见 spec 2026-11-28 面域内聚设计）。
 ## 启动流程
 
 ```
-cmd/server/main.go → modules.RegisterAll()   # 各模块登记面/任务/命令/消费者/钩子/迁移
+cmd/server/main.go → modules.RegisterAll()   # fwmod.IModule 切片循环：Register 登记面/任务/命令/消费者/钩子/迁移 + Release 挂链
   → bootstrap.Boot(cnf)
     → initialize：ParseConfig → InitLogger → InitDataBase（DB→Locker→Redis→Cache）
     → registerPlatformMigrations（平台 store 表）→ MigrateData（registry.Migrations 统一执行）

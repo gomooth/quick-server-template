@@ -23,7 +23,7 @@ mooth add-consumer order --topic order.created --engine kafka --kafka-group orde
 
 - 面 `consumer/<topic_snake>.go`：引擎无关 handler（`mq.IHandler`）
 - `internal/core` 词汇表 topic 常量（已存在则复用）
-- 模块根 `Register()` 的 `RegisterConsumer` 登记（`Engine/Topic/Group/Handle`，
+- 模块根 `Register()` 方法的 `RegisterConsumer` 登记（`Engine/Topic/Group/Handle`，
   插消费者 NOTE 锚之前）
 
 **`--engine` 非 redis 时连带启用**（模板仓未接线该引擎时）：`go get` 驱动仓 +
@@ -59,7 +59,7 @@ mooth add-job <module> --name demo.cleanup --spec "*/10 * * * *"
 | `--spec` | cron 表达式（非空即可，语法运行期 crontab 报错兜底） |
 
 生成物：`internal/core/<name_snake>.go` 任务函数（`Run<Pascal>(ctx) error` 骨架，
-TODO 待补业务）+ `Register()` 的 `RegisterJob` 登记（`Name/Spec/Run`，插任务
+TODO 待补业务）+ `Register()` 方法的 `RegisterJob` 登记（`Name/Spec/Run`，插任务
 NOTE 锚之前）。
 
 幂等：任务函数文件已存在即报错拒绝；模块已有 `Name: "<name>"` 登记则跳过插入
@@ -77,7 +77,7 @@ mooth add-cmd <module> --name demo:export
 | `--name` | 命令名 `模块:动作` 或 `模块-动作`（小写字母数字与 `: - _`） |
 
 生成物：`internal/core/<name_snake>.go` 命令体函数（`Run<Pascal>(ctx, args)`
-骨架，`-cmd.args` 以 `map[string]string` 透传）+ `Register()` 的 `RegisterCommand`
+骨架，`-cmd.args` 以 `map[string]string` 透传）+ `Register()` 方法的 `RegisterCommand`
 登记（Run 闭包委托 core，插命令 NOTE 锚之前）。
 
 幂等：命令体文件已存在即报错拒绝；模块已有同名 `Name: "<name>"` 登记则跳过插入

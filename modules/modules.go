@@ -3,15 +3,26 @@
 package modules
 
 import (
+	"server-api/internal/global"
 	"server-api/modules/account"
 	"server-api/modules/example"
 	sharedlang "server-api/shared/lang"
+
+	fwmod "github.com/gomooth/framework/module"
 )
 
-// RegisterAll 登记全部模块（面/任务/命令/消费者/启动钩子）。
+var all = []fwmod.IModule{
+	account.Module,
+	example.Module,
+}
+
+// RegisterAll 装配全部模块（Register 接线 + Release 挂链，LIFO 语义与
+// 改造前逐模块自挂完全一致）。
 func RegisterAll() {
-	account.Register()
-	example.Register()
+	for _, m := range all {
+		m.Register()
+		global.RegisterRelease(m.Release)
+	}
 
 	// 平台级命令（shared 横切设施自带）
 	sharedlang.RegisterCommands()

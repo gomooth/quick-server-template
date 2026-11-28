@@ -35,7 +35,7 @@ func TestCommandsRegisteredViaManifest(t *testing.T) {
 // 演示收敛为 redis 单演示；自调 Register 幂等，不依赖同包其他测试的注册顺序——
 // 本测试二进制内只有 example 登记消费者，可全量断言无非 redis 登记项）。
 func TestRedisConsumerOnly(t *testing.T) {
-	example.Register()
+	example.Module.Register()
 
 	redisTest := false
 	var nonRedis []registry.Consumer

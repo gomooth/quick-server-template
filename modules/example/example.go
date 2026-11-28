@@ -9,16 +9,20 @@ import (
 	"fmt"
 	"log/slog"
 
-	"server-api/internal/global"
 	"server-api/internal/mqhelper"
 	"server-api/internal/registry"
 	"server-api/modules/account"
 	"server-api/modules/example/consumer"
 	"server-api/modules/example/internal/core"
+
+	fwmod "github.com/gomooth/framework/module"
 )
 
+// module 模块生命周期协议实现（私有；装配清单经 Module 消费其两个相位）。
+type module struct{}
+
 // Register 装配入口：登记本模块的任务/命令/消费者（由 modules/modules.go 清单调用）。
-func Register() {
+func (m *module) Register() {
 	// 定时任务示例：每 10 分钟执行
 	registry.RegisterJob(registry.Job{
 		Name: "example.simple",
@@ -57,9 +61,6 @@ func Register() {
 	// NOTE: 新任务登记加在此处之前
 	// NOTE: 新命令登记加在此处之前
 	// NOTE: 新消费者登记加在此处之前
-
-	// 模块资源释放挂进 global 释放链（LIFO）
-	global.RegisterRelease(func(_ context.Context) error { return Release() })
 }
 
 // RunExample 定时任务入口（cron 包装由 crontab 运行器统一处理）。
@@ -69,8 +70,8 @@ func RunExample(ctx context.Context) error {
 
 // runCommon 公共逻辑：facade 只读消费示范（跨模块契约，spec §8 红线）。
 func runCommon(ctx context.Context) error {
-	if briefs, err := account.UserBriefs(ctx, 1); err == nil && len(briefs) > 0 {
-		slog.DebugContext(ctx, "example facade demo: account.UserBriefs", "id", briefs[0].ID, "nickname", briefs[0].Nickname)
+	if briefs, err := account.Facade.UserBriefs(ctx, 1); err == nil && len(briefs) > 0 {
+		slog.DebugContext(ctx, "example facade demo: account.Facade.UserBriefs", "id", briefs[0].ID, "nickname", briefs[0].Nickname)
 	} else if err != nil {
 		slog.DebugContext(ctx, "example facade demo: account unavailable", "err", err)
 	}
@@ -80,6 +81,9 @@ func runCommon(ctx context.Context) error {
 }
 
 // Release 释放模块资源（当前无模块级资源）。
-func Release() error {
+func (m *module) Release(ctx context.Context) error {
 	return nil
 }
+
+// Module 模块生命周期实例（清单唯一消费；本行即编译期闭环点：缺任一方法编译失败）。
+var Module fwmod.IModule = &module{}

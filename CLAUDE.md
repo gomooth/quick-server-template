@@ -50,9 +50,9 @@ modules/           → 领域模块（职责分工一级轴）
     userapi/ adminapi/ openapi/   → 面（public，薄：面壳 main.go + 域子包 router+controller）
     internal/{service,core?,model,dao,cache,attr,filter,ecode} → 模块私有
     internal/middleware/          → 模块中间件（openapi/ 面专属：签名/限流/请求缓存）
-    facade.go      → 跨模块唯一契约（只读服务 + 角色常量）
+    facade.go      → IFacade 接口 + var Facade 单例 + 私有实现（跨模块唯一契约）
   example/         → 示例模块（脚手架范本）
-  modules.go       → 装配清单（mooth 独占维护，无人手工编辑）
+  modules.go       → fwmod.IModule（framework/module 包）切片循环装配，Register + Release 双向闭环（mooth 独占维护，无人手工编辑）
 internal/          → 平台层（零模块 import，守护测试强制；otel SDK 只进 internal/telemetry）
   bootstrap/ config/ database/ httpserver/ logger/ registry/ mqhelper/ archtest/
   store/           → 平台持久化 store 子树（failedstore/langstore，gorm 不出平台）

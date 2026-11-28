@@ -7,8 +7,8 @@ paths:
 
 ## Handler 组织
 
-在模块内实现任务函数，经模块 `Register()`（`modules/<模块>/example.go` 形态）
-登记进 registry——**不存在全局注册文件**。
+在模块内实现任务函数，经模块 `Register()` 方法（`modules/<模块>/<模块>.go`，
+由 `modules/modules.go` 清单循环调用）登记进 registry——**不存在全局注册文件**。
 
 快速路径：`mooth add-job <模块> --name <模块.动作> --spec "<cron>"` /
 `mooth add-cmd <模块> --name <模块:动作>`——生成 `internal/core/<name_snake>.go`
@@ -17,16 +17,22 @@ paths:
 
 ```go
 // modules/example/example.go
-func Register() {
+func (m *module) Register() {
+    // 定时任务示例：每 10 分钟执行
     registry.RegisterJob(registry.Job{
         Name: "example.simple",
         Spec: "*/10 * * * *",
         Run:  RunExample,
     })
+
+    // 一次性命令示例：-mode=cmd -cmd.name=example-simple -cmd.args=ver:v1
     registry.RegisterCommand(registry.Command{
         Name: "example-simple",
         Run: func(ctx context.Context, args map[string]string) error { ... },
     })
+
+    // NOTE: 新任务登记加在此处之前
+    // NOTE: 新命令登记加在此处之前
 }
 ```
 
@@ -34,7 +40,7 @@ func Register() {
 
 - 必须实现 `job.ICommandJob` 接口
   - 方法签名：`Run(args ...string) error`
-- 定时任务/命令在**模块 Register()** 中经 `registry.RegisterJob/RegisterCommand` 登记，新代码加在 `// NOTE:` 之后。
+- 定时任务/命令在**模块 `Register()` 方法** 中经 `registry.RegisterJob/RegisterCommand` 登记，新代码加在 `// NOTE:` 之后。
 - **防并发默认由 crontab 运行器外层装饰器承担**（production-ready item 5）：crontab 注册的每个任务执行前自动获取分布式锁，任务体无需自理：
   - 锁键：`jobTask:{任务名}`（registry 任务名原样，如 `jobTask:example.simple`）
   - 拿不到锁=本轮跳过（另一实例在执行该任务）

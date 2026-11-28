@@ -1,6 +1,6 @@
 # new-module — 生成新领域模块
 
-在 `modules/` 下生成整棵模块子树，并独占重生成模块清单 `modules/modules.go`（清单由 mooth 独占维护，无人手工编辑）。
+在 `modules/` 下生成整棵模块子树，并独占重生成模块清单 `modules/modules.go`（`fwmod.IModule` 切片循环装配，Register + Release 双向闭环；由 mooth 独占维护，无人手工编辑）。
 
 ## 命令形态
 
@@ -18,7 +18,7 @@ mooth new-module <name> --faces user,admin
 
 ## 行为要点
 
-- 生成物解剖：模块根（`<name>.go` 的 `Register()` 装配路由+迁移+释放链、`facade.go` 跨模块只读契约、`migrate.go` 迁移登记）；HTTP 面（`userapi/` 等面壳 `main.go` + `internal/service/<face>/` 能力包；域子包 router+controller 经 gen-api 生成）；job 面与 consumer 面的登记；`internal/{core,model,dao,cache,attr,filter,ecode}`；`langs/{zh-CN,en-US}.json`；`README.md`
+- 生成物解剖：模块根（`<name>.go` 的私有 `module` 类型——`Register()` 装配路由+迁移+启动钩子、`Release()` 配对释放、`var Module` 出口（`fwmod.IModule`）；`facade.go` 的 `IFacade` 接口 + `var Facade` 单例 + 私有实现（跨模块只读契约）、`migrate.go` 迁移登记）；HTTP 面（`userapi/` 等面壳 `main.go` + `internal/service/<face>/` 能力包；域子包 router+controller 经 gen-api 生成）；job 面与 consumer 面的登记；`internal/{core,model,dao,cache,attr,filter,ecode}`；`langs/{zh-CN,en-US}.json`；`README.md`
 - ecode 号段自动分配：扫描 `modules/*/README.md` 的 `ecode: Nxxx` 声明取下一空段（5-9）。不猜：存在无声明模块、同段重复或号段占满时报错。段号以扫描结果为准（当前占用如 account=5xxx、example=6xxx，勿硬记）
 - `README.md` 首部写入 `ecode: Nxxx` 号段声明——后续号段扫描依赖它，勿删
 - 产物已自动 gofmt，无需手工补
