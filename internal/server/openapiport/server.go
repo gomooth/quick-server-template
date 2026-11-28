@@ -21,7 +21,8 @@ type server struct {
 	runner *httpserver.Runner
 }
 
-// New 构造开放面运行器（中间件链与用户/管理端口不同：无 CORS/XSS，机器面）。
+// New 构造开放面运行器（中间件链与用户/管理端口不同：机器面——无
+// CORS/XSS，有 TraceContext/Metrics，见 setupEngine）。
 func New(_ context.Context) app.IApp {
 	cnf := config.Current().Server.OpenAPI
 	return &server{
@@ -30,24 +31,31 @@ func New(_ context.Context) app.IApp {
 			registry.PortOpenAPI,
 			cnf.Addr,
 			cnf.Host,
-			func(r *gin.Engine) {
-				r.Use(gin.Recovery())
-				r.Use(middleware.HttpContext())
-
-				// 开启 http 日志
-				if config.Current().App.Log.HttpLog && global.Log != nil {
-					r.Use(middleware.HttpLogger(middleware.HttpLoggerOption{
-						Logger:    global.Log,
-						OnlyError: config.Current().App.Log.HttpLogOnlyError,
-					}))
-				}
-
-				// 非调试模式下，启用发布模式（判定与 httpserver.Setup 统一）
-				if global.Env().IsProd() && config.Current().App.Log.Level != "debug" {
-					gin.SetMode(gin.ReleaseMode)
-				}
-			},
+			setupEngine,
 		),
+	}
+}
+
+// setupEngine 开放面基础中间件链（机器面：无 CORS/XSS，有 TraceContext/Metrics；
+// 顺序不要随意调整，形状锁见 setup_test.go）：
+// Recovery → TraceContext → Metrics → HttpContext → [HttpLogger]。
+func setupEngine(r *gin.Engine) {
+	r.Use(gin.Recovery())
+	r.Use(httpserver.TraceContext())
+	r.Use(httpserver.Metrics("openapi"))
+	r.Use(middleware.HttpContext())
+
+	// 开启 http 日志
+	if config.Current().App.Log.HttpLog && global.Log != nil {
+		r.Use(middleware.HttpLogger(middleware.HttpLoggerOption{
+			Logger:    global.Log,
+			OnlyError: config.Current().App.Log.HttpLogOnlyError,
+		}))
+	}
+
+	// 非调试模式下，启用发布模式（判定与 httpserver.Setup 统一）
+	if global.Env().IsProd() && config.Current().App.Log.Level != "debug" {
+		gin.SetMode(gin.ReleaseMode)
 	}
 }
 

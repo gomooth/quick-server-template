@@ -10,6 +10,7 @@ import (
 	"fmt"
 	"log/slog"
 	"strings"
+	"sync"
 
 	"server-api/internal/config"
 	"server-api/internal/global"
@@ -21,6 +22,28 @@ import (
 
 	"github.com/gomooth/framework/app"
 	"github.com/gomooth/mq"
+
+	"go.opentelemetry.io/otel"
+	"go.opentelemetry.io/otel/attribute"
+	"go.opentelemetry.io/otel/metric"
+)
+
+const (
+	// mqMeterName 消费指标仪表归属（otel 全局 MeterProvider 的消费方标识，
+	// 与 httpserver 的 "server-api.http"、crontab 的 "server-api.cron" 同族）。
+	mqMeterName = "server-api.mq"
+	// consumeMessagesMetric 消费处理计数器名（Prometheus 渲染为
+	// consumer_messages_total 系列）。
+	consumeMessagesMetric = "consumer.messages"
+
+	// outcomeSuccess / outcomeError 消费结果标签值。
+	outcomeSuccess = "success"
+	outcomeError   = "error"
+)
+
+var (
+	consumeMetricsOnce sync.Once
+	consumeMessages    metric.Int64Counter
 )
 
 type server struct {
@@ -75,7 +98,7 @@ func (s *server) Start(ctx context.Context) error {
 
 	// registry 的归一化 Handle 桥接回引擎的 IHandler 形态
 	for _, c := range entries {
-		handle := c.Handle
+		handle := wrapConsume(c, c.Handle, consumeMetricsAdd)
 		opts := []mq.RegisterOption{}
 		if s.engine == "kafka" && c.Group != "" {
 			opts = append(opts, mq.WithGroup(c.Group))
@@ -103,6 +126,57 @@ func (s *server) Start(ctx context.Context) error {
 	}
 	s.svr = svr
 	return nil
+}
+
+// wrapConsume 消费打点注入缝（production-ready item 7，brief 钉死形态）：
+// 返回包装后的归一化 Handle——err := handle(...) 后按结果计一次
+// consumer.messages，再原样返回 err（不吞不改，失败落库链路 failedHandler
+// 不经此处、零改动）。attrs 取自 Consumer 登记字段（engine=c.Engine、
+// topic=c.Topic、group=c.Group；非 kafka 引擎 group 为空串照传，标签空值
+// 可接受）。add 参数为计数缝：测试注入 fake 闭包锚定打点语义，
+// 生产路径传 consumeMetricsAdd（真实 otel 计数）。
+func wrapConsume(
+	c registry.Consumer,
+	handle func(ctx context.Context, topic string, payload []byte) error,
+	add func(engine, topic, group, outcome string),
+) func(ctx context.Context, topic string, payload []byte) error {
+	return func(ctx context.Context, topic string, payload []byte) error {
+		err := handle(ctx, topic, payload)
+		outcome := outcomeSuccess
+		if err != nil {
+			outcome = outcomeError
+		}
+		add(c.Engine, c.Topic, c.Group, outcome)
+		return err
+	}
+}
+
+// consumeMetricsAdd 真实计数闭包：只消费 otel API（全局 MeterProvider 由
+// internal/telemetry 装配，metrics 关=noop 零开销，同 httpserver/crontab
+// 形态）。Add 用 context.Background()：注入缝签名不含 ctx（brief 钉死
+// 四维字符串），与 cronExecAdd 同款取舍。
+func consumeMetricsAdd(engine, topic, group, outcome string) {
+	consumeMessagesInstruments().Add(context.Background(), 1, metric.WithAttributes(
+		attribute.String("engine", engine),
+		attribute.String("topic", topic),
+		attribute.String("group", group),
+		attribute.String("outcome", outcome),
+	))
+}
+
+// consumeMessagesInstruments 惰性装配指标仪表（sync.Once 全进程一次）。
+// 创建失败仅记日志并沿用返回句柄（otel 契约：出错时返回可用 noop
+// instrument 而非 nil）。
+func consumeMessagesInstruments() metric.Int64Counter {
+	consumeMetricsOnce.Do(func() {
+		var err error
+		consumeMessages, err = otel.Meter(mqMeterName).Int64Counter(consumeMessagesMetric,
+			metric.WithDescription("消费者消息处理数（engine/topic/group/outcome 维度）"))
+		if err != nil {
+			slog.Error("create consumer messages counter failed", "name", consumeMessagesMetric, "err", err)
+		}
+	})
+	return consumeMessages
 }
 
 func (s *server) Shutdown(ctx context.Context) error {

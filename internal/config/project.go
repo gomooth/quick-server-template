@@ -96,6 +96,9 @@ type ProjectConfig struct {
 		// 链路追踪配置
 		Trace Trace `toml:"trace"`
 
+		// 指标配置
+		Metrics Metrics `toml:"metrics"`
+
 		// 管理后台配置
 		Admin struct {
 			Account  string // 管理员帐号
@@ -111,6 +114,14 @@ type Trace struct {
 	SampleRatio  float64 `toml:"sample_ratio"`  // 采样率（0-1，越界收敛；0 = 全丢弃、1 = 全采样）
 	DbSpan       bool    `toml:"db_span"`       // 是否生成数据库 span（GORM 插件）
 	RedisSpan    bool    `toml:"redis_span"`    // 是否生成 Redis span（go-redis hook）
+}
+
+// Metrics 指标配置（[app.metrics]，装配见 internal/telemetry）。
+// 本段不支持热重载（与 Trace 同）：provider 进程级单例，改动需重启。
+type Metrics struct {
+	Enabled      bool   `toml:"enabled"`       // 总开关（关闭 = 维持 noop，零开销）
+	OtlpEndpoint string `toml:"otlp_endpoint"` // OTLP collector 地址（空 = 不上报；http:// 前缀自动剥离，语义同 trace）
+	PromAddr     string `toml:"prom_addr"`     // Prometheus 出口地址（enabled 且非空才监听；默认 127.0.0.1:6061 仅本机）
 }
 
 type httpServerConfig struct {

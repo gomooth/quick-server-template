@@ -113,6 +113,15 @@ secret = "go-quick-server-template"
     # 是否生成 Redis 命令 span（高频调用 span 量大，默认关）
     redis_span = false
 
+    # 指标（[app.metrics] 不支持热重载，改动需重启）
+    [app.metrics]
+    # 总开关：关闭 = 维持 noop，零开销
+    enabled = false
+    # OTLP collector 地址（空 = 不上报；http:// 前缀自动剥离）
+    otlp_endpoint = ""
+    # Prometheus 出口地址（enabled=true 且非空才监听；默认 127.0.0.1:6061 仅本机）
+    prom_addr = "127.0.0.1:6061"
+
 
 [data]
     # 持久存储

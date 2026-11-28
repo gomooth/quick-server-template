@@ -102,6 +102,15 @@ func Boot(cnf Param) error {
 		apps.Register(newPProfApp(global.Config().App.PProfAddr))
 	}
 
+	// Prometheus 指标出口（[app.metrics].enabled + prom_addr 门控；
+	// 默认 127.0.0.1:6061 仅本机）——handler 由 telemetry.Init 装配，
+	// 未构建（nil）时跳过监听
+	if global.Config().App.Metrics.Enabled && global.Config().App.Metrics.PromAddr != "" {
+		if h := telemetry.PromHandler(); h != nil {
+			apps.Register(newMetricsApp(global.Config().App.Metrics.PromAddr, h))
+		}
+	}
+
 	// 注册应用服务
 	for _, server := range cnf.RegisterServers {
 		switch server {
