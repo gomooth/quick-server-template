@@ -2,8 +2,6 @@ package userauth
 
 import (
 	"context"
-	"log"
-	"os"
 	"testing"
 
 	"server-api/internal/global"
@@ -21,15 +19,7 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
-func TestMain(m *testing.M) {
-	if err := testhelper.SetupTestWithDB(); err != nil {
-		log.Printf("skip userauth tests: db unavailable: %v", err)
-		os.Exit(0)
-	}
-	code := m.Run()
-	testhelper.Cleanup()
-	os.Exit(code)
-}
+func TestMain(m *testing.M) { testhelper.RunMain(m, testhelper.SetupTestWithDB) }
 
 // TestLoginSuccessAndWrongPassword 登录服务行为测试（终审 Important #2：
 // service 层此前零测试）。建用户 → 正确密码登录成功 → 错误密码返回认证错误。

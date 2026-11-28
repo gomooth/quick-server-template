@@ -1,8 +1,6 @@
 package account
 
 import (
-	"log"
-	"os"
 	"testing"
 
 	"server-api/internal/config"
@@ -11,15 +9,7 @@ import (
 	"github.com/stretchr/testify/assert"
 )
 
-func TestMain(m *testing.M) {
-	if err := testhelper.SetupTestWithDB(); err != nil {
-		log.Printf("skip account tests: db unavailable: %v", err)
-		os.Exit(0)
-	}
-	code := m.Run()
-	testhelper.Cleanup()
-	os.Exit(code)
-}
+func TestMain(m *testing.M) { testhelper.RunMain(m, testhelper.SetupTestWithDB) }
 
 // TestDBPrecheck 验证模块数据库连接的启动期预检（spec §9.5：连接配置错误应在
 // 启动期报明确错误，而非潜伏到首个请求 nil panic——终审 Important #1）。

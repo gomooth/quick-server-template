@@ -2,8 +2,6 @@ package mqhelper
 
 import (
 	"context"
-	"log"
-	"os"
 	"sync/atomic"
 	"testing"
 
@@ -19,15 +17,7 @@ import (
 )
 
 // TestMain 统一初始化测试环境（配置+日志，无需 DB）。
-func TestMain(m *testing.M) {
-	if err := testhelper.SetupTest(); err != nil {
-		log.Printf("skip helper tests: setup failed: %v", err)
-		os.Exit(0)
-	}
-	code := m.Run()
-	testhelper.Cleanup()
-	os.Exit(code)
-}
+func TestMain(m *testing.M) { testhelper.RunMain(m, testhelper.SetupTest) }
 
 // TestGetProducerWithoutAddrs 验证未配置 Kafka 地址时返回哨兵错误
 // ErrProducerNotConfigured（冒烟测试经 errors.Is 判定走环境门控 skip）。

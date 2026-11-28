@@ -19,31 +19,18 @@ For unit tests that don't need database access:
 ```go
 import "server-api/testhelper"
 
-func TestMain(m *testing.M) {
-    if err := testhelper.SetupTest(); err != nil {
-        panic(err)
-    }
-    
-    code := m.Run()
-    testhelper.Cleanup()
-    os.Exit(code)
-}
+func TestMain(m *testing.M) { testhelper.RunMain(m, testhelper.SetupTest) }
 ```
+
+`RunMain` 统一了 TestMain 样板：setup 失败时按 skip 语义退出整包（`os.Exit(0)`，
+日志带调用方包名）；成功时 `m.Run()` 后 `Cleanup()` 再退出。
 
 ### Setup with Database (Integration Tests)
 
 For integration tests that need database access:
 
 ```go
-func TestMain(m *testing.M) {
-    if err := testhelper.SetupTestWithDB(); err != nil {
-        panic(err)
-    }
-    
-    code := m.Run()
-    testhelper.Cleanup()
-    os.Exit(code)
-}
+func TestMain(m *testing.M) { testhelper.RunMain(m, testhelper.SetupTestWithDB) }
 ```
 
 ### Custom Setup Options
@@ -132,31 +119,26 @@ func init() {
 
 **After:**
 ```go
-func TestMain(m *testing.M) {
-    if err := testhelper.SetupTestWithDB(); err != nil {
-        panic(err)
-    }
-    code := m.Run()
-    testhelper.Cleanup()
-    os.Exit(code)
-}
+func TestMain(m *testing.M) { testhelper.RunMain(m, testhelper.SetupTestWithDB) }
 ```
 
 ## File Structure
 
 ```
 testhelper/
-├── setup.go          # 主要测试初始化逻辑
+├── setup.go          # 主要测试初始化逻辑（含 RunMain 统一入口）
 ├── finder.go         # 配置文件查找器接口和实现
-├── example_test.go   # 使用示例
+├── runmain_test.go   # RunMain 的 skip/正常路径与包名栈推导单测
+├── example_test.go   # 使用示例（其 TestMain 为 panic 语义例外，见下）
 └── README.md         # 本文档
 ```
 
 ### 模块职责分离
 
-- **setup.go**: 包含测试初始化、选项配置、路径修复等核心逻辑
+- **setup.go**: 包含测试初始化、选项配置、路径修复、RunMain 统一入口等核心逻辑
 - **finder.go**: 专门处理配置文件查找，包含多种查找策略的实现
-- **example_test.go**: 提供使用示例和最佳实践
+- **runmain_test.go**: RunMain 的注入式单测（skip 路径 / 正常路径 / 栈深度契约）
+- **example_test.go**: 提供使用示例和最佳实践——**例外**：本包自测的 TestMain 是 panic 语义（setup 坏要显式炸、不静默 skip），保留手写形态不走 RunMain
 
 这种分离使得代码更加模块化，便于维护和测试。
 

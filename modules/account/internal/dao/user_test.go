@@ -2,8 +2,6 @@ package dao
 
 import (
 	"context"
-	"log"
-	"os"
 	"testing"
 
 	"server-api/internal/global"
@@ -16,15 +14,7 @@ import (
 )
 
 // TestMain 统一初始化集成测试环境。无数据库时跳过整个包，而非视为失败。
-func TestMain(m *testing.M) {
-	if err := testhelper.SetupTestWithDB(); err != nil {
-		log.Printf("skip pdao tests: db unavailable: %v", err)
-		os.Exit(0)
-	}
-	code := m.Run()
-	testhelper.Cleanup()
-	os.Exit(code)
-}
+func TestMain(m *testing.M) { testhelper.RunMain(m, testhelper.SetupTestWithDB) }
 
 // TestCreateAndBindThirdUser_ReviveSoftDeletedUser 验证核心修复：
 // 当 account 已存在但被软删除时，CreateAndBindThirdUser 应复活原记录（更新字段并清空 deleted_at），

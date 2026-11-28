@@ -5,8 +5,6 @@ import (
 	"errors"
 	gormsqlite "gorm.io/driver/sqlite"
 	"gorm.io/gorm"
-	"log"
-	"os"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -33,15 +31,7 @@ import (
 )
 
 // TestMain 统一初始化测试环境（失败落库需 platform DB）。
-func TestMain(m *testing.M) {
-	if err := testhelper.SetupTestWithDB(); err != nil {
-		log.Printf("skip crontab tests: setup failed: %v", err)
-		os.Exit(0)
-	}
-	code := m.Run()
-	testhelper.Cleanup()
-	os.Exit(code)
-}
+func TestMain(m *testing.M) { testhelper.RunMain(m, testhelper.SetupTestWithDB) }
 
 // TestFailedSaverForBindsJobName jobName 前置修复（production-ready item 4）：
 // failedSaverFor(name) 闭包覆盖 pkg %T 常量缺陷——failed_jobs 落库 JobName

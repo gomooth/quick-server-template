@@ -3,8 +3,6 @@ package failedstore_test
 import (
 	"context"
 	"fmt"
-	"log"
-	"os"
 	"testing"
 
 	"server-api/internal/global"
@@ -15,15 +13,7 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
-func TestMain(m *testing.M) {
-	if err := testhelper.SetupTestWithDB(); err != nil {
-		log.Printf("skip failedstore tests: db unavailable: %v", err)
-		os.Exit(0)
-	}
-	code := m.Run()
-	testhelper.Cleanup()
-	os.Exit(code)
-}
+func TestMain(m *testing.M) { testhelper.RunMain(m, testhelper.SetupTestWithDB) }
 
 // TestSaveJobFailureRoundtrip 验证失败任务记录写入（表行为级验证，模型不导出）。
 func TestSaveJobFailureRoundtrip(t *testing.T) {

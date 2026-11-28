@@ -5,14 +5,11 @@ import (
 	"testing"
 
 	"server-api/internal/global"
-	"server-api/testhelper"
 
 	"github.com/stretchr/testify/assert"
 )
 
 func TestGetBuildInfo(t *testing.T) {
-	err := testhelper.SetupTest()
-	assert.Nil(t, err)
 	orig := global.BuildParam
 	defer func() { global.BuildParam = orig }()
 
@@ -30,8 +27,6 @@ func TestGetBuildInfo(t *testing.T) {
 }
 
 func TestGetBuildInfo_EmptyFields(t *testing.T) {
-	err := testhelper.SetupTest()
-	assert.Nil(t, err)
 	orig := global.BuildParam
 	defer func() { global.BuildParam = orig }()
 
@@ -45,8 +40,6 @@ func TestGetBuildInfo_EmptyFields(t *testing.T) {
 }
 
 func TestCheckSystem_ReportsRuntimeMetrics(t *testing.T) {
-	err := testhelper.SetupTest()
-	assert.Nil(t, err)
 
 	svc := Service{}
 	result := svc.checkSystem()
@@ -57,8 +50,6 @@ func TestCheckSystem_ReportsRuntimeMetrics(t *testing.T) {
 }
 
 func TestCheckAllDBs_Disabled(t *testing.T) {
-	err := testhelper.SetupTest()
-	assert.Nil(t, err)
 	orig := global.Config().Data.Persistent.Enabled
 	defer func() { global.Config().Data.Persistent.Enabled = orig }()
 
@@ -71,8 +62,6 @@ func TestCheckAllDBs_Disabled(t *testing.T) {
 }
 
 func TestCheckAllDBs_NoConnections(t *testing.T) {
-	err := testhelper.SetupTest()
-	assert.Nil(t, err)
 	orig := global.Config().Data.Persistent.Enabled
 	defer func() { global.Config().Data.Persistent.Enabled = orig }()
 
@@ -85,8 +74,6 @@ func TestCheckAllDBs_NoConnections(t *testing.T) {
 }
 
 func TestCheckSingleDB_GetError(t *testing.T) {
-	err := testhelper.SetupTest()
-	assert.Nil(t, err)
 
 	svc := Service{}
 	result := svc.checkSingleDB(context.Background(), "nonexistent_db")
@@ -95,8 +82,6 @@ func TestCheckSingleDB_GetError(t *testing.T) {
 }
 
 func TestCheckRedis_Disabled(t *testing.T) {
-	err := testhelper.SetupTest()
-	assert.Nil(t, err)
 	orig := global.Config().Data.Redis.Enabled
 	defer func() { global.Config().Data.Redis.Enabled = orig }()
 
@@ -109,8 +94,6 @@ func TestCheckRedis_Disabled(t *testing.T) {
 }
 
 func TestLiveness(t *testing.T) {
-	err := testhelper.SetupTest()
-	assert.Nil(t, err)
 	orig := global.BuildParam
 	defer func() { global.BuildParam = orig }()
 
@@ -127,8 +110,6 @@ func TestLiveness(t *testing.T) {
 }
 
 func TestReadiness_DBDisabled(t *testing.T) {
-	err := testhelper.SetupTest()
-	assert.Nil(t, err)
 	origDB := global.Config().Data.Persistent.Enabled
 	origRedis := global.Config().Data.Redis.Enabled
 	defer func() {

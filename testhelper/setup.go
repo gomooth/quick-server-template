@@ -7,6 +7,9 @@ import (
 	"log"
 	"os"
 	"path/filepath"
+	"runtime"
+	"runtime/debug"
+	"strings"
 	"time"
 
 	"server-api/internal/global"
@@ -14,7 +17,8 @@ import (
 
 // SetupOptions 定义测试初始化的选项
 type SetupOptions struct {
-	// ConfigPath 指定配置文件路径，如果为空则自动发现
+	// ConfigPath 指定配置文件路径，如果为空则自动发现。
+	// 相对路径的解析锚是项目根（chdir 发生在本字段使用之前）
 	ConfigPath string
 
 	// WithDB 是否初始化数据库连接
@@ -67,6 +71,17 @@ func SetupTestWithDB() error {
 
 // SetupTestWithOptions 使用自定义选项初始化测试环境
 func SetupTestWithOptions(opts SetupOptions) error {
+	// 0. CWD 锚定：切到项目根，所有相对路径（共享包 storageRoot、框架
+	// logger 默认路径、重解析后的相对 log.dir）统一解析到根——游离
+	// storage 目录的根源即 CWD 相对路径落在测试包目录（spec 2026-11-28
+	// §方案 1）。必须在 findConfigFile 之前：goModConfigFinder 依赖
+	// os.Getwd 向上找 go.mod。幂等：重复 setup chdir 同一路径无副作用。
+	if root, err := FindProjectRoot(); err != nil {
+		return err
+	} else if err := os.Chdir(root); err != nil {
+		return err
+	}
+
 	// 1. 查找配置文件
 	configPath := opts.ConfigPath
 	if configPath == "" {
@@ -202,6 +217,70 @@ func Cleanup() {
 		_ = err
 	}
 	log.Println("test cleanup completed")
+}
+
+// SetupFunc 是 TestMain 统一入口 RunMain 接受的初始化函数形态
+// （SetupTest / SetupTestWithDB / SetupTestWithOptions 同签名）。
+type SetupFunc func() error
+
+// testingM 是 testing.M 的最小接口，沿用 testingT 先例避免直接依赖 testing。
+type testingM interface {
+	Run() int
+}
+
+// RunMain 收敛测试包 TestMain 八行样板为一行：
+//
+//	func TestMain(m *testing.M) { testhelper.RunMain(m, testhelper.SetupTestWithDB) }
+//
+// 语义与既有样板逐条对齐：setup 失败按 skip 语义退出（os.Exit(0)，日志带
+// 调用方包名，保留「哪个包 skip 了」的可诊断性）；成功则 m.Run() 后
+// Cleanup() 再以测试退出码退出。含额外初始化/自定义清理顺序的包
+// （先例：internal/bootstrap 的 command_test.go）不适用，保留手写 TestMain。
+func RunMain(m testingM, setup SetupFunc) {
+	os.Exit(runMain(m.Run, setup, Cleanup, callerPackage()))
+}
+
+// runMain 是 RunMain 的可测内核（不碰 os.Exit，返回进程退出码）：
+// runTests/cleanup/pkg 由 RunMain 注入真实实现，单测注入桩实现。
+func runMain(runTests func() int, setup SetupFunc, cleanup func(), pkg string) int {
+	if err := setup(); err != nil {
+		log.Printf("skip %s tests: setup failed: %v", pkg, err)
+		return 0
+	}
+	code := runTests()
+	cleanup()
+	return code
+}
+
+// callerPackage 推导直接调用 RunMain 的测试包导入路径（去掉模块前缀），
+// 供 skip 消息定位「哪个包 skip 了」。栈深契约：仅供 RunMain 调用
+// （帧0=callerPackage、帧1=RunMain、帧2=调用方 TestMain）。
+func callerPackage() string {
+	pc, _, _, ok := runtime.Caller(2)
+	if !ok {
+		return "?"
+	}
+	fn := runtime.FuncForPC(pc)
+	if fn == nil {
+		return "?"
+	}
+	full := fn.Name() // 形如 "server-api/modules/account.TestMain"
+	if i := strings.LastIndexByte(full, '.'); i > 0 {
+		full = full[:i]
+	}
+	if prefix := modulePath(); prefix != "" {
+		full = strings.TrimPrefix(strings.TrimPrefix(full, prefix), "/")
+	}
+	return full
+}
+
+// modulePath 返回当前测试二进制的模块路径（BuildInfo 随 go test 一同嵌入），
+// 用于从函数全名剥掉模块前缀；读取失败返回空串（保留全名，仍可诊断）。
+func modulePath() string {
+	if bi, ok := debug.ReadBuildInfo(); ok {
+		return bi.Main.Path
+	}
+	return ""
 }
 
 // GetTestConfigPath 返回测试中使用的配置文件路径

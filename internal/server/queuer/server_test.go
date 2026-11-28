@@ -2,8 +2,6 @@ package queuer
 
 import (
 	"context"
-	"log"
-	"os"
 	"testing"
 
 	"github.com/gomooth/mq"
@@ -18,15 +16,7 @@ import (
 )
 
 // TestMain 统一初始化测试环境（失败闭环命令测试需 DB：SetupTestWithDB 超集形态）。
-func TestMain(m *testing.M) {
-	if err := testhelper.SetupTestWithDB(); err != nil {
-		log.Printf("skip queuer tests: setup failed: %v", err)
-		os.Exit(0)
-	}
-	code := m.Run()
-	testhelper.Cleanup()
-	os.Exit(code)
-}
+func TestMain(m *testing.M) { testhelper.RunMain(m, testhelper.SetupTestWithDB) }
 
 // TestRedisEngineWired redis 引擎默认接线（A2 收敛锚：默认形态唯一引擎）。
 // 构造不拨号，addr 仅 NewEngine 入参——空配置下给哨兵地址再查表构造。

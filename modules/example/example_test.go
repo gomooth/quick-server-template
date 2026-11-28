@@ -1,29 +1,19 @@
+// 纯单测范本：零 setup、不读配置、不碰 storage（spec 2026-11-28 分层约定）——
+// registry 断言零依赖；example-simple 执行链容错（facade 调用与 PublishTest
+// 失败均仅告警），无 producer/DB 配置不致失败。克隆者照抄本形态。
 package example_test
 
 import (
 	"context"
-	"log"
-	"os"
 	"testing"
 
 	"server-api/internal/registry"
 	"server-api/modules"
 	"server-api/modules/example"
-	"server-api/testhelper"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 )
-
-func TestMain(m *testing.M) {
-	if err := testhelper.SetupTest(); err != nil {
-		log.Printf("skip example tests: setup failed: %v", err)
-		os.Exit(0)
-	}
-	code := m.Run()
-	testhelper.Cleanup()
-	os.Exit(code)
-}
 
 // TestCommandsRegisteredViaManifest 验证清单装配的命令链路（终审 Important #2：
 // 计划 Task 15 Step 3 的测试）。example-simple 经 registry 执行、

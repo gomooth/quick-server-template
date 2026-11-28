@@ -2,8 +2,6 @@ package helper
 
 import (
 	"context"
-	"log"
-	"os"
 	"testing"
 	"time"
 
@@ -15,15 +13,7 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
-func TestMain(m *testing.M) {
-	if err := testhelper.SetupTestWithDB(); err != nil {
-		log.Printf("skip helper tests: db unavailable: %v", err)
-		os.Exit(0)
-	}
-	code := m.Run()
-	testhelper.Cleanup()
-	os.Exit(code)
-}
+func TestMain(m *testing.M) { testhelper.RunMain(m, testhelper.SetupTestWithDB) }
 
 // TestSessionStorePortIsolation 验证管理端与用户端会话键空间隔离（spec §17-2）：
 // 同一 userID 在两端口登录互不顶号、Clean 不连坐（per-port Redis DB 隔离）。

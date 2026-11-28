@@ -2,8 +2,6 @@ package langstore_test
 
 import (
 	"context"
-	"log"
-	"os"
 	"testing"
 
 	"server-api/internal/global"
@@ -14,15 +12,7 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
-func TestMain(m *testing.M) {
-	if err := testhelper.SetupTestWithDB(); err != nil {
-		log.Printf("skip langstore tests: db unavailable: %v", err)
-		os.Exit(0)
-	}
-	code := m.Run()
-	testhelper.Cleanup()
-	os.Exit(code)
-}
+func TestMain(m *testing.M) { testhelper.RunMain(m, testhelper.SetupTestWithDB) }
 
 // TestLoadAllRoundtrip 验证语言包条目写入与分页读取（模型不导出，行为级验证）。
 func TestLoadAllRoundtrip(t *testing.T) {

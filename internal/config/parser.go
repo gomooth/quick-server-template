@@ -49,6 +49,14 @@ func (cnf *ProjectConfig) validate() error {
 const exampleConfigFilename = "config.example.toml" // APP 配置样例文件
 
 func GetConfigFilename(filename string) (string, error) {
+	// 快速路径：显式本地路径直接返回，零副作用（不建目录、不落盘）。
+	// 历史缺陷：无条件先执行 storage.Disk("config").Path() 触发 MkdirAll，
+	// 纯查询也会在 CWD 下建出 storage/config（spec 2026-11-28 §方案 2）。
+	if len(filename) > 0 &&
+		!strings.HasPrefix(filename, "https://") && !strings.HasPrefix(filename, "http://") {
+		return filename, nil
+	}
+
 	cnfPath := storage.Disk("config")
 	basePath, err := cnfPath.Path()
 	if err != nil {
@@ -74,14 +82,10 @@ func GetConfigFilename(filename string) (string, error) {
 	}
 
 	// 如果是远程连接，则从远程下载
-	if strings.HasPrefix(filename, "https://") || strings.HasPrefix(filename, "http://") {
-		if err := fsutil.Download(localFilename, filename); nil != err {
-			return "", xerror.Wrapf(err, "get config from remote failed, url=%s", filename)
-		}
-		return localFilename, nil
+	if err := fsutil.Download(localFilename, filename); nil != err {
+		return "", xerror.Wrapf(err, "get config from remote failed, url=%s", filename)
 	}
-
-	return filename, nil
+	return localFilename, nil
 }
 
 func ClearConfigExampleFile() {

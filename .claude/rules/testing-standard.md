@@ -5,14 +5,38 @@ paths:
 
 # 测试约定
 
-## 基本约定
+## 测试分档（spec 2026-11-28：以纯单测为主）
 
-- 所有测试统一使用 `testhelper/`，避免硬编码路径
-  - 单元测试使用 `SetupTest()` 初始化：配置、日志（不连接 DB/Redis）
-  - 集成测试使用 `SetupTestWithDB()` 初始化：配置、日志、数据库、Redis、缓存、锁
-  - 自定义场景 `SetupTestWithOptions()` 按选项初始化
-  - 初始化时，必须断言 error 为 nil
+**纯单测（默认）**：无 TestMain、不读配置、不碰 storage。需要目录用
+`t.TempDir()`；碰包级变量（如 `global.BuildParam`）直接改 +
+`t.Cleanup`/defer 复位；`global.Config()` 读零值内存态安全（init 预置
+零值，无需判空）。import testhelper 仅限工具函数（`FindProjectRoot`/
+`IsCI` 等，零 setup 副作用）。范本：`modules/example/example_test.go`。
+
+**轻档 `SetupTest`**：配置 + 日志（不连 DB/Redis）。判据：用例读
+`global.Config()` 需要真实配置文件存在、或需要已初始化的日志。用例级
+调用或 RunMain 均可。
+
+**重档 `SetupTestWithDB`**：配置 + 日志 + DB/Redis/Cache/Locker。判据：
+用例触碰 `global.Database()/Redis()/Cache()/Locker()` 或依赖真实基础设施。
+
+- 集成档（轻/重）统一走 `testhelper/`，避免硬编码路径；自定义场景
+  `SetupTestWithOptions()` 按选项初始化
+- 初始化时，必须断言 error 为 nil
 - 使用标准库 `testing` + `github.com/stretchr/testify` 断言 assert(常规) / require(致命)
+- `TestMain` 统一用一行入口，不手写八行样板（setup 失败走 skip 语义、成功跑测后 `Cleanup()`，消息自动带包名）：
+  ```go
+  func TestMain(m *testing.M) { testhelper.RunMain(m, testhelper.SetupTestWithDB) }
+  ```
+  含额外初始化/自定义清理顺序的包（先例：`internal/bootstrap/command_test.go`）保留手写形态；testhelper 自测包的 TestMain 为 panic 语义例外（setup 坏要显式炸、不静默 skip，见 `testhelper/example_test.go`）——勿「规范化」成 RunMain
+
+## CWD 锚定
+
+轻/重档 setup 会把进程 CWD 切到项目根（chdir）——所有相对路径（共享包
+storageRoot、框架 logger 默认路径）统一解析到根，测试期间不会在包目录
+下生成任何 storage 目录。**集成档测试勿依赖「包目录为 CWD」的相对路径
+假设**；纯单测不受影响（不切 CWD）。chdir 会影响同进程所有用例：涉及
+CWD 的用例**勿开 `t.Parallel`**（或改用 `t.Chdir`，其自带并行禁用语义）。
 
 ## 真实 HTTP 可达性验证（响应头/首刷行为）
 
