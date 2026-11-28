@@ -47,8 +47,9 @@ mooth add-cmd <name> --name <module:action>
 cmd/server/        → 唯一入口（-mode 选运行形态）；装配经 modules 清单
 modules/           → 领域模块（职责分工一级轴）
   account/         → 用户·角色·权限（模板自带）
-    userapi/ adminapi/ openapi/   → 面（public，薄：controller+路由挂载）
+    userapi/ adminapi/ openapi/   → 面（public，薄：面壳 main.go + 域子包 router+controller）
     internal/{service,core?,model,dao,cache,attr,filter,ecode} → 模块私有
+    internal/middleware/          → 模块中间件（openapi/ 面专属：签名/限流/请求缓存）
     facade.go      → 跨模块唯一契约（只读服务 + 角色常量）
   example/         → 示例模块（脚手架范本）
   modules.go       → 装配清单（mooth 独占维护，无人手工编辑）

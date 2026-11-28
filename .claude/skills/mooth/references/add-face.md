@@ -1,6 +1,6 @@
 # add-face — 给既有模块补面
 
-给 `modules/<m>` 补一个面：渲染该面文件（面包 + 能力包）、在模块根 `Register()` 的 NOTE 锚前追加登记（既有手改内容不重排）、同步重生成模块清单。
+给 `modules/<m>` 补一个面：渲染该面文件（面壳 `main.go` + 能力包）、在模块根 `Register()` 的 NOTE 锚前追加登记（既有手改内容不重排）、同步重生成模块清单。
 
 ## 命令形态
 
@@ -17,7 +17,7 @@ mooth add-face demo --face consumer
 
 ## 行为要点
 
-- 渲染该面：HTTP 面（面包目录 `userapi/adminapi/openapi` + `internal/service/<face>/` 能力包）；job/consumer 按对应形态登记
+- 渲染该面：HTTP 面（面壳目录 `userapi/adminapi/openapi`：`main.go` 组合域 Register + `internal/service/<face>/` 能力包；域子包经 gen-api 生成）；job/consumer 按对应形态登记
 - 登记点：模块根 `Register()` 内 NOTE 锚前追加——不重排既有手改内容
 - 清单 `modules/modules.go` 同步重生成（mooth 独占维护）
 - 产物已自动 gofmt

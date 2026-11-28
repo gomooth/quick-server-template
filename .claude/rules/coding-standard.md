@@ -23,7 +23,7 @@ paths:
 
 | 范围 | 定义位置 | 用途 |
 |------|---------|------|
-| `1xxx` | `modules/account/openapi/helper/ecode/vars.go` | OpenAPI 错误（签名/参数/权限） |
+| `1xxx` | `modules/account/internal/ecode` | OpenAPI 错误（签名/参数/权限） |
 | `3xxx` | `shared/ecode/error_code.go（通用码）与 modules/<模块>/internal/ecode（模块码）` | 请求/数据错误 |
 | `4xxx` | `shared/ecode/error_code.go（通用码）与 modules/<模块>/internal/ecode（模块码）` | 认证/授权错误 |
 | `100xxx` | `shared/lang/msg.go` | 语言包消息码 |

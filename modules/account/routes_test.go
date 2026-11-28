@@ -1,0 +1,64 @@
+package account
+
+import (
+	"sort"
+	"testing"
+
+	"server-api/modules/account/adminapi"
+	"server-api/modules/account/openapi"
+	"server-api/modules/account/userapi"
+
+	"github.com/gin-gonic/gin"
+	"github.com/stretchr/testify/assert"
+)
+
+// routeTable 构建面路由表（path → 升序 method 列表），钉住布局迁移的路由不变线。
+func routeTable(t *testing.T, register func(*gin.Engine)) map[string][]string {
+	t.Helper()
+	gin.SetMode(gin.TestMode)
+	router := gin.New()
+	register(router)
+	out := map[string][]string{}
+	for _, r := range router.Routes() {
+		out[r.Path] = append(out[r.Path], r.Method)
+	}
+	for _, ms := range out {
+		sort.Strings(ms)
+	}
+	return out
+}
+
+// TestUserAPIRouteTable 用户面路由表（迁移前后不变，spec §2 反目标）。
+func TestUserAPIRouteTable(t *testing.T) {
+	assert.Equal(t, map[string][]string{
+		"/user/auth/tokens":    {"DELETE", "POST"},
+		"/user/auth/passwords": {"PUT"},
+	}, routeTable(t, userapi.Register))
+}
+
+// TestAdminAPIRouteTable 管理面路由表（迁移前后不变，spec §2 反目标）。
+func TestAdminAPIRouteTable(t *testing.T) {
+	assert.Equal(t, map[string][]string{
+		"/admin/auth/tokens":                      {"DELETE", "POST"},
+		"/admin/auth/passwords":                   {"PUT"},
+		"/admin/users":                            {"GET", "POST"},
+		"/admin/users/:id":                        {"PUT"},
+		"/admin/files/by-base64/:genre/:business": {"POST"},
+		"/admin/files/by-chunk/:genre/:business":  {"POST"},
+		"/admin/files/by-simple/:genre/:business": {"POST"},
+	}, routeTable(t, adminapi.Register))
+}
+
+// TestOpenAPIRouteTable 开放面路由表（迁移前后不变，spec §2 反目标）。
+// /endpoint 经 router.Any 挂载，方法集随 gin 版本，只抽查 GET/POST。
+func TestOpenAPIRouteTable(t *testing.T) {
+	routes := routeTable(t, openapi.Register)
+	assert.Contains(t, routes["/endpoint"], "GET")
+	assert.Contains(t, routes["/endpoint"], "POST")
+	delete(routes, "/endpoint")
+	assert.Equal(t, map[string][]string{
+		"/ping":                  {"GET"},
+		"/systems/current-times": {"GET"},
+		"/systems/signatures":    {"POST"},
+	}, routes)
+}

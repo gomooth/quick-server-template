@@ -9,8 +9,9 @@ paths:
 ## API 分层规则
 
 ```
-modules/<模块>/<面>/（面）+ internal/service/<面>/（能力）
-  controller.go   # 路由定义
+modules/<模块>/<面>/<域>/（域目录，内聚）+ internal/service/<面>/（能力）
+  router.go       # 路由分组（导出 Register(gin.IRouter)）
+  controller.go   # 控制器
   request.go      # 请求参数模型
   response.go     # 响应模型
   service.go      # 业务逻辑
@@ -27,9 +28,9 @@ modules/<模块>/<面>/（面）+ internal/service/<面>/（能力）
 
 | 判断维度 | 用户端（`userapi`，:8000） | 管理端（`adminapi`，:8001） | 开放面（`openapi`，:8002） |
 |---------|---------------------------|----------------------------|---------------------------|
-| **服务对象** | 自有产品的前端/内部系统 | 外部第三方应用（OpenAPP） |
-| **认证方式** | JWT + 角色权限 | AppID + SHA1 签名 |
-| **典型场景** | 管理后台、C 端用户操作 | 三方数据推送、开放能力对接 |
+| **服务对象** | 自有产品的前端/内部系统（C 端用户） | 自有产品的运营后台（ToB 运营） | 外部第三方应用（OpenAPP） |
+| **认证方式** | JWT + 角色权限（RoleUser） | JWT + 角色权限（RoleSuper） | AppID + SHA1 签名 |
+| **典型场景** | C 端用户操作 | 管理后台运营 | 三方数据推送、开放能力对接 |
 
 **选择原则：**
 - 面向**登录用户**（人）的接口 → `modules/<模块>/userapi/`
@@ -40,7 +41,6 @@ modules/<模块>/<面>/（面）+ internal/service/<面>/（能力）
 ### 端口命名规则：
   - `admin` - ToB，管理后台
   - `user`  - ToC，用户端口
-  - `health` - 健康检查
 
 ## 分层校验规则
 
@@ -128,9 +128,8 @@ return nil, xerror.WrapWithXCode(err, ecode.ErrorSavedData)
 
 ## 路由注册规则
 
-- 业务接口路由在 `internal/route/` 中注册
-- 每个端口子包暴露一个公开路由注册方法 `Register(router *gin.Engine)` 并在 `main.go` 中组合
-- 内部各模块用私有函数 `registerXxx` 注册，不对外暴露
+- 域路由在 `<面>/<域>/router.go` 定义，导出 `Register(r gin.IRouter)`；面壳 `main.go` 的 NOTE 锚处 import + 组合调用（面壳 `Register(router *gin.Engine)` 签名不变，由端口运行器经 registry 调用）
+- 业务域收面壳建好的现成受保护组（不自建安全组合）；认证域（auth）例外：公开+受保护两组域内自建（登录天然公开）
 - API 端点命名严格遵循 RESTful 资源命名风格：
     - 资源名用复数名词（如：tokens, passwords, users, files）
     - 操作通过 HTTP Method + 资源名表达，不用动词

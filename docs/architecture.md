@@ -13,14 +13,14 @@
 ├── cmd/server/main.go       # 唯一二进制入口；-mode 选运行形态；装配经 modules 清单
 ├── modules/                 # ★ 领域模块 = 职责分工一级轴
 │   ├── account/             # 用户·角色·权限（模板自带）
-│   │   ├── userapi/         # 面（public，薄）：controller + 路由挂载
-│   │   ├── adminapi/        # 面向管理端
-│   │   ├── openapi/         # 三方开放面（含面中间件：签名/限流/请求缓存）
+│   │   ├── userapi/         # 面（public，薄）：面壳 main.go + 域子包（router+controller）
+│   │   ├── adminapi/        # 面向管理端（面壳组合 /admin 受保护组喂业务域）
+│   │   ├── openapi/         # 三方开放面（面壳 + system/ 域；面级中间件挂载在面壳）
 │   │   ├── internal/        # 模块私有（编译器强制对外不可见）
 │   │   │   ├── service/     # 能力包：userauth/adminauth/adminuser/adminfile/openapisystem
 │   │   │   │                #   （request/response + 业务逻辑；互不依赖）
 │   │   │   ├── model/ dao/ cache/ attr/ filter/ ecode/
-│   │   │   └── helper/ middleware/
+│   │   │   └── helper/ middleware/（openapi/：面专属件——签名/限流/请求缓存）
 │   │   ├── facade.go        # 跨模块唯一契约：UserBriefs/HasAnyRole + 角色常量
 │   │   ├── seed.go          # 管理员种子（经 registry.BootHook 挂载）
 │   │   ├── migrate.go       # 模块迁移闭包（RegisterMigration 登记，模型即 DDL 权威）
@@ -59,7 +59,7 @@
 | 调用方 | 只准 import |
 |---|---|
 | 平台 `internal/*` | **禁止 import 任何模块**（零例外） |
-| 面包 `modules/*/userapi` 等 | 本模块 `internal/service/*` + 平台 + shared |
+| 面壳 `modules/*/userapi` 等 | 本模块 `internal/service/*` + 平台 + shared |
 | `internal/service/*` 能力包 | 互不依赖；各依赖本模块 model/dao + 平台 + shared |
 | 其他模块 | **只准 import 对方 facade 根包**（`server-api/modules/<name>`） |
 | 业务包（`modules/*/internal/**`） | 不依赖任何面 |
@@ -120,12 +120,14 @@ import 白名单管「谁能引用谁」；本节管「新包放哪、哪些包�
 | 新中间件性质 | 落点 |
 |---|---|
 | 所有端口都要 / 协议相关（trace id、header 解析） | `internal/httpserver/`，入 Setup 链并更新链注释与形状测试 |
-| 单领域使用（鉴权、签名、业务缓存） | `modules/<m>/internal/middleware/` + 挂载点 `Use`（配置门控） |
+| 单领域使用（鉴权、签名、业务缓存，含面专属件） | `modules/<m>/internal/middleware/`（可子目录分面）+ 挂载点 `Use`（配置门控） |
 | 「机制归平台、实现按模块变」 | 挂载点自挂模式（实现归模块、配置门控、面挂载点生效）——不设平台注入位 |
 | 跨模块业务横切 | 先问能否做成 facade 只读服务；属协议性才下沉 httpserver，否则是「模块间只准 facade」的违例信号 |
 
 端口 HTTP 缓存即「挂载点自挂」样板：实现 `account/internal/middleware`、
-门控 `[server.<port>].cache.enabled`、生效 `userapi` 挂载点。
+门控 `[server.<port>].cache.enabled`、生效 `userapi` 挂载点。开放面签名/限流/
+请求缓存同形态：实现 `internal/middleware/openapi/`、生效 openapi 面壳与
+system 域 router（域内聚布局见 spec 2026-11-28 面域内聚设计）。
 
 ## 启动流程
 

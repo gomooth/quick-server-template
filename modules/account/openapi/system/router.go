@@ -1,14 +1,15 @@
-package openapi
+package system
 
 import (
-	mw "server-api/modules/account/openapi/middleware"
-	"server-api/modules/account/openapi/system"
+	mw "server-api/modules/account/internal/middleware/openapi"
 
 	"github.com/gin-gonic/gin"
 )
 
-func registerSystem(router *gin.Engine) {
-	api := new(system.Controller)
+// Register 开放面系统域路由分组（面壳 main.go NOTE 锚组合；
+// spec 见 .ai-docs/superpowers/specs/2026-11-28-face-router-cohesion-design.md）。
+func Register(router gin.IRouter) {
+	api := new(Controller)
 
 	// 需要完整认证的路由
 	ra := router.Group("/systems",

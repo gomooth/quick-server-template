@@ -1,13 +1,13 @@
-package adminapi
+package file
 
 import (
-	"server-api/modules/account/adminapi/file"
-
 	"github.com/gin-gonic/gin"
 )
 
-func registerFile(router gin.IRouter) {
-	api := file.Controller{}
+// Register 管理端文件域路由分组（收面壳传入的受保护组；
+// spec 见 .ai-docs/superpowers/specs/2026-11-28-face-router-cohesion-design.md）。
+func Register(router gin.IRouter) {
+	api := Controller{}
 
 	ra := router.Group("/files")
 	{

@@ -1,18 +1,19 @@
-package userapi
+package auth
 
 import (
 	"server-api/internal/global"
 	"server-api/modules/account/internal/attr"
 	"server-api/modules/account/internal/helper"
-	"server-api/modules/account/userapi/auth"
 
 	"github.com/gin-gonic/gin"
 
 	"github.com/gomooth/pkg/http/middleware"
 )
 
-func registerAuth(router *gin.Engine) {
-	api := auth.Controller{}
+// Register 用户端认证域路由分组（面壳 main.go NOTE 锚组合；
+// spec 见 .ai-docs/superpowers/specs/2026-11-28-face-router-cohesion-design.md）。
+func Register(router gin.IRouter) {
+	api := Controller{}
 
 	// 公开：登录
 	ra := router.Group(

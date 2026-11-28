@@ -19,11 +19,11 @@ mooth gen-api -c user -m order -d product -e all
 
 ## 行为要点
 
-生成物（以 `client=user -m order -d product` 为例。命名规则：**面包目录 = client 名加 `api` 后缀**（userapi/adminapi；openapi 例外，面包目录就叫 `openapi`）；**能力包目录 = client 名**（`internal/service/user/`））：
+生成物（以 `client=user -m order -d product` 为例。命名规则：**面壳目录 = client 名加 `api` 后缀**（userapi/adminapi；openapi 例外，面壳目录就叫 `openapi`）；**能力包目录 = client 名**（`internal/service/user/`））：
 
 ```
-modules/order/userapi/product/controller.go   # 薄 controller：参数解析与响应封装
-modules/order/userapi/product.go              # registerProduct 路由分组（package userapi）
+modules/order/userapi/product/router.go        # 域路由分组（package product，导出 Register）
+modules/order/userapi/product/controller.go    # 薄 controller：参数解析与响应封装
 modules/order/internal/service/user/product/{service,request,response}.go
 ```
 
@@ -32,21 +32,23 @@ modules/order/internal/service/user/product/{service,request,response}.go
 
 ## 生成后收尾（两件必做）
 
-1. **gofmt**——gen-api 产物是 4 空格缩进、未经 gofmt（new-module/gen-repo 会自动格式化，gen-api 不会）。以 client=user、模块 order、域 product 为例（按上节命名规则代入实际值；admin → `adminapi`，openapi 面包与能力包同名 `openapi`）：
+1. **gofmt**——gen-api 产物是 4 空格缩进、未经 gofmt（new-module/gen-repo 会自动格式化，gen-api 不会）。以 client=user、模块 order、域 product 为例（按上节命名规则代入实际值；admin → `adminapi`，openapi 面壳与能力包同名 `openapi`）：
 
    ```bash
-   gofmt -w modules/order/userapi/product.go modules/order/userapi/product/ modules/order/internal/service/user/product/
+   gofmt -w modules/order/userapi/product/ modules/order/internal/service/user/product/
    ```
 
-2. **路由挂载**——路由分组函数不自动注入，在面包 `main.go` 的 NOTE 锚处手工调用：
+2. **路由挂载**——域 `Register` 不自动注入，在面壳 `main.go` 的 NOTE 锚处 import + 调用：
 
    ```go
    // modules/order/userapi/main.go
+   import "server-api/modules/order/userapi/product"
+
    g := router.Group("/order", middleware.RESTFul(global.ApiVersionLatest))
-   registerProduct(g)   // 最终路径 /order/products、/order/products/:id
+   product.Register(g)   // 最终路径 /order/products、/order/products/:id
    ```
 
-   import 补 `server-api/internal/global` 与 `github.com/gomooth/pkg/http/middleware`；直接 `registerProduct(router)` 则路径无模块前缀。
+   import 补 `server-api/internal/global` 与 `github.com/gomooth/pkg/http/middleware`；直接 `product.Register(router)` 则路径无模块前缀。openapi 面新域须自行挂鉴权（`mw.Auth()`；该中间件包 mooth 不生成、R2 又禁跨模块 import account——新模块须参照 account 的实现自建）。
 
 验证：`go build ./... && go test ./internal/archtest/`
 

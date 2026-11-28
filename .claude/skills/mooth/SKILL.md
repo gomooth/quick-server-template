@@ -6,7 +6,7 @@ description: 何时使用：要用 mooth 脚手架在本仓生成代码——新
 # mooth 脚手架使用
 
 mooth 是本模板配套的代码生成 CLI（独立仓 gomooth/mooth，与模板
-`TEMPLATE_LAYOUT_V2` 配套）。本技能回答：选哪条命令、怎么调、生成后必做什么、
+`TEMPLATE_LAYOUT_V3` 配套）。本技能回答：选哪条命令、怎么调、生成后必做什么、
 怎么验证。参数与行为细节按命令读 `references/`。
 
 ## 决策流
@@ -30,7 +30,7 @@ mooth 是本模板配套的代码生成 CLI（独立仓 gomooth/mooth，与模�
 mooth 是标准 CLI，经 go 安装命令装好后直接调用（本技能对安装渠道中立，不绑定 `go run` 等代码渠道）：
 
 ```bash
-go install github.com/gomooth/mooth@latest   # mooth --version 应输出 TEMPLATE_LAYOUT_V2（与模板配套；漂移处置见排障）
+go install github.com/gomooth/mooth@latest   # mooth --version 应输出 TEMPLATE_LAYOUT_V3（与模板配套；漂移处置见排障）
 mooth gen-api -c user -m order -d product -e all
 ```
 
@@ -40,7 +40,7 @@ add-job（`--name` + `--spec` 必填）、add-cmd（`--name` 必填）。
 
 ## 生成后收尾（漏了 = 静默不生效）
 
-1. **gen-api 后两件必做**：`gofmt -w` 生成物（gen-api 产物未经 gofmt）；面包 `main.go` 的 NOTE 锚处调用 `register<Domain>(g)`
+1. **gen-api 后两件必做**：`gofmt -w` 生成物（gen-api 产物未经 gofmt）；面壳 `main.go` 的 NOTE 锚处 import + 调用 `<domain>.Register(router)`
 2. **gen-repo 后一件必做**：`modules/<m>/migrate.go` 的 `tables` 登记新模型（解开 model import 注释）
 3. new-module / add-face / 四追加命令：无必做手工步骤（登记/常量/锚点全自动；
    add-job / add-cmd 模块已有同名登记的孤儿路径除外——按输出提示核验既有登记）
@@ -70,7 +70,7 @@ go build -C ../mooth -o mooth . && ../mooth/mooth gen-api -c user -m order -d pr
 ## 排障
 
 - mooth 下载/运行报 sumdb 404（goproxy.cn 镜像对新伪版本传播延迟）→ `GONOSUMDB=github.com/gomooth` 前缀重试，属瞬态
-- 子命令不存在 / 生成物 archtest 红 → mooth 与模板版本漂移：`mooth --version` 核对 TEMPLATE_LAYOUT_V2 配套
+- 子命令不存在 / 生成物 archtest 红 → mooth 与模板版本漂移：`mooth --version` 核对 TEMPLATE_LAYOUT_V3 配套
 - 生成代码「不生效」→ 先查收尾清单（路由挂载、迁移登记、引擎接线后配置切换）
 
 ## references（按需读）

@@ -18,7 +18,7 @@ mooth new-module <name> --faces user,admin
 
 ## 行为要点
 
-- 生成物解剖：模块根（`<name>.go` 的 `Register()` 装配路由+迁移+释放链、`facade.go` 跨模块只读契约、`migrate.go` 迁移登记）；HTTP 面（`userapi/` 等面包 + `internal/service/<face>/` 能力包）；job 面与 consumer 面的登记；`internal/{core,model,dao,cache,attr,filter,ecode}`；`langs/{zh-CN,en-US}.json`；`README.md`
+- 生成物解剖：模块根（`<name>.go` 的 `Register()` 装配路由+迁移+释放链、`facade.go` 跨模块只读契约、`migrate.go` 迁移登记）；HTTP 面（`userapi/` 等面壳 `main.go` + `internal/service/<face>/` 能力包；域子包 router+controller 经 gen-api 生成）；job 面与 consumer 面的登记；`internal/{core,model,dao,cache,attr,filter,ecode}`；`langs/{zh-CN,en-US}.json`；`README.md`
 - ecode 号段自动分配：扫描 `modules/*/README.md` 的 `ecode: Nxxx` 声明取下一空段（5-9）。不猜：存在无声明模块、同段重复或号段占满时报错。段号以扫描结果为准（当前占用如 account=5xxx、example=6xxx，勿硬记）
 - `README.md` 首部写入 `ecode: Nxxx` 号段声明——后续号段扫描依赖它，勿删
 - 产物已自动 gofmt，无需手工补
