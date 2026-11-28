@@ -17,9 +17,11 @@ func Register(router *gin.Engine) {
 	router.Use(mw.IPRateLimit())
 	router.Use(mw.Cache())
 
-	// 面壳探针路由（原 health.go 内联）
+	// 面壳探针路由（原 health.go 内联；/healthz /readyz 供 K8s/负载均衡就绪探测）
 	ctrl := new(health.Controller)
 	router.GET("/ping", ctrl.Ping)
+	router.GET("/healthz", ctrl.Liveness)
+	router.GET("/readyz", ctrl.Readiness)
 	router.Any("/endpoint", middleware.HttpPrinter(global.Log), ctrl.Endpoint)
 
 	system.Register(router)

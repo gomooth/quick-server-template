@@ -49,7 +49,8 @@ func TestAdminAPIRouteTable(t *testing.T) {
 	}, routeTable(t, adminapi.Register))
 }
 
-// TestOpenAPIRouteTable 开放面路由表（迁移前后不变，spec §2 反目标）。
+// TestOpenAPIRouteTable 开放面路由表（迁移前后不变，spec §2 反目标；
+// /healthz /readyz 为生产就绪底座新增探针，spec item 7）。
 // /endpoint 经 router.Any 挂载，方法集随 gin 版本，只抽查 GET/POST。
 func TestOpenAPIRouteTable(t *testing.T) {
 	routes := routeTable(t, openapi.Register)
@@ -57,7 +58,9 @@ func TestOpenAPIRouteTable(t *testing.T) {
 	assert.Contains(t, routes["/endpoint"], "POST")
 	delete(routes, "/endpoint")
 	assert.Equal(t, map[string][]string{
+		"/healthz":               {"GET"},
 		"/ping":                  {"GET"},
+		"/readyz":                {"GET"},
 		"/systems/current-times": {"GET"},
 		"/systems/signatures":    {"POST"},
 	}, routes)
