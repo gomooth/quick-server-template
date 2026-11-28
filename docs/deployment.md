@@ -2,7 +2,7 @@
 
 ## 部署
 
-构建与运行命令见 `CLAUDE.md`「常用命令」与「快速开始」。本文只记录部署形态相关的配置：进程托管、容器化、健康检查、生产清单与版本管理。
+构建与运行命令见 `CLAUDE.md`「常用命令」与「快速开始」。本文只记录部署形态相关的配置：进程托管、容器化、健康检查、生产清单、CI 接入与版本管理。
 
 环境要求：Go 1.27+，MySQL 5.7+ 或 SQLite3 或 PostgreSQL，Redis 6.0+（可选）。
 
@@ -79,6 +79,17 @@ curl http://localhost:8002/ping       # 三方开放面
 - [ ] 通过反向代理配置 HTTPS
 - [ ] 只开放必要端口（8000/8001/8002；管理端仅内网）
 - [ ] 使用非 root 用户运行应用
+
+## CI 接入
+
+CI 只依赖 Makefile 这一可移植命令层（任一平台 runner 直调），平台差异只落在薄壳配置上。命令与 CGO 口径：
+
+| 用途 | 命令 | CGO 口径 |
+|------|------|----------|
+| 测试 | `make test`（或 `go vet ./...` + `go test ./... -count=1`） | `CGO_ENABLED=1`（gorm sqlite(mattn) 行为测试需 CGO） |
+| 构建 | `make build`（镜像产物走 `make build:linux`） | `CGO_ENABLED=0`（镜像 make build:linux 的 CGO=0 路径） |
+
+模板自带 `.gitlab-ci.yml`（GitLab 克隆即用）；GitHub 与其他平台（CODING/Gitee/Gitea/Jenkins 等）不逐个落文件，照上表自建即可。
 
 ## 版本管理
 

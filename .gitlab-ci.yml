@@ -1,0 +1,13 @@
+stages: [test, build]
+test:
+  stage: test
+  image: golang:1.27
+  script:
+    - go vet ./...
+    - go test ./... -count=1
+  variables: { CGO_ENABLED: "1" }   # gorm sqlite(mattn) 行为测试需 CGO
+build:
+  stage: build
+  image: golang:1.27
+  script: [go build ./cmd/server]
+  variables: { CGO_ENABLED: "0" }   # 镜像 make build:linux 的 CGO=0 路径

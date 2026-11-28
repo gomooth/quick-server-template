@@ -24,6 +24,10 @@ endif
 build:
 	$(GO_BUILD) -ldflags="-X 'main.version=${VERSION}' -X 'main.buildTime=${BUILD_TIME}' -X 'main.gitCommit=${GIT_COMMIT}'" -o $(BINARY_NAME) ./cmd/server
 
+# 本地与 CI 共用测试口径（含 archtest 守护测试）
+test:
+	$(GO_CMD) test ./... -count=1
+
 # 构建当前平台
 build\:linux:
 	#CGO_ENABLED=1 CC=x86_64-linux-musl-gcc CGO_LDFLAGS="-static" GOOS=linux GOARCH=amd64 $(GO_BUILD_COMPRESSION) -o $(BINARY_NAME) && upx $(BINARY_NAME)
