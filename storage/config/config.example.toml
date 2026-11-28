@@ -21,6 +21,9 @@
         # 会话 Redis DB（与其他端口隔离：同一用户两端登录互不顶号、注销不连坐）
         [server.user.session]
         db = 10
+        # CORS 跨域白名单（prod 未配置=拒绝跨域并告警；local 全放行）
+        [server.user.cors]
+        origins = []
 
     # 管理端端口（:8001，面向管理后台，JWT 鉴权独立）
     [server.admin]
@@ -34,6 +37,9 @@
         # 会话 Redis DB（与用户端隔离，默认 11）
         [server.admin.session]
         db = 11
+        # CORS 跨域白名单（prod 未配置=拒绝跨域并告警；local 全放行）
+        [server.admin.cors]
+        origins = []
 
     # OpenAPI 三方开放面（:8002，AppID + 签名）
     [server.openapi]

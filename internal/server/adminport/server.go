@@ -9,6 +9,7 @@ import (
 	"server-api/internal/httpserver"
 	"server-api/internal/registry"
 
+	"github.com/gin-gonic/gin"
 	"github.com/gomooth/framework/app"
 	"github.com/gomooth/xerror"
 )
@@ -26,7 +27,7 @@ func New(_ context.Context) app.IApp {
 			registry.PortAdmin,
 			cnf.Addr,
 			cnf.Host,
-			httpserver.Setup,
+			func(r *gin.Engine) { httpserver.Setup(r, "admin") },
 		),
 	}
 }

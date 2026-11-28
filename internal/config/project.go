@@ -120,9 +120,18 @@ type httpServerConfig struct {
 	// Cache 缓存配置
 	Cache redisConfig `toml:"cache"`
 
+	// CORS 跨域白名单（[server.<port>].cors；prod 未配置 = 拒绝跨域 + 启动 warn）
+	CORS corsConfig `toml:"cors"`
+
 	// Session 会话配置：DB 为该端口会话 Redis DB（0 取端口默认：user=10、admin=11），
 	// 不同 DB 即键空间隔离——同一用户两端登录互不顶号、注销不连坐（spec §17-2）
 	Session sessionConfig `toml:"session"`
+}
+
+// CORS 配置（[server.<port>].cors）。Origins 形如 "https://admin.example.com"
+// 或 "https://*.example.com"（单层子域通配，见 config.OriginMatcher）。
+type corsConfig struct {
+	Origins []string `toml:"origins"`
 }
 
 // ModuleConfig 模块私有配置。

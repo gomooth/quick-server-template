@@ -15,12 +15,13 @@ import (
 )
 
 // Setup 组装端口基础中间件链（顺序不要随意调整）：
-// Recovery → CORS → XSSFilter → TraceContext → HttpContext → [HttpLogger]。
+// Recovery → CORS(port) → XSSFilter → TraceContext → HttpContext → [HttpLogger]。
+// port ∈ "user"/"admin"（"openapi" 机器面不走 Setup：无 CORS/XSS，自备链）。
 // 端口 HTTP 缓存不在此挂：实现归模块（account/internal/middleware），
 // 由面挂载点按 [server.<port>].cache.enabled 门控自挂（路由组级选择）。
-func Setup(r *gin.Engine) {
+func Setup(r *gin.Engine, port string) {
 	r.Use(gin.Recovery())
-	r.Use(CORS())
+	r.Use(CORS(port))
 
 	r.Use(XSSFilter())
 	r.Use(TraceContext())

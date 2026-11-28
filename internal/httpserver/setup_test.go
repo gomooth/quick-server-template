@@ -24,7 +24,7 @@ func TestSetupMiddlewareChainShape(t *testing.T) {
 
 	gin.SetMode(gin.TestMode)
 	r := gin.New()
-	Setup(r)
+	Setup(r, "user")
 
 	// 测试配置 http_log=true：Recovery + CORS + XSSFilter + TraceContext +
 	// HttpContext + HttpLogger（gin.New 引擎无默认 logger/recovery；

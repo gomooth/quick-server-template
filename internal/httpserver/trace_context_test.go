@@ -38,7 +38,7 @@ func setupTraceEngine(t *testing.T) (*gin.Engine, *string) {
 
 	gin.SetMode(gin.TestMode)
 	r := gin.New()
-	Setup(r)
+	Setup(r, "user")
 
 	handlerTraceID := new(string)
 	r.GET("/probe", func(c *gin.Context) {

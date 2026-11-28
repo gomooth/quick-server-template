@@ -116,7 +116,7 @@ func readHitLine(t *testing.T, files []string) map[string]any {
 func newTraceProbeEngine() *gin.Engine {
 	gin.SetMode(gin.TestMode)
 	r := gin.New()
-	Setup(r)
+	Setup(r, "user")
 	r.GET("/probe", func(c *gin.Context) {
 		slog.InfoContext(c.Request.Context(), "hit")
 		c.String(http.StatusOK, "ok")
