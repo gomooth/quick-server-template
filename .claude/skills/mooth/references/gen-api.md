@@ -27,7 +27,7 @@ modules/order/userapi/product/controller.go    # 薄 controller：参数解析�
 modules/order/internal/service/user/product/{service,request,response}.go
 ```
 
-- 生成端点是骨架，**实现前端点返回的是空数据的成功响应而非报错**——request 的 Create/Modify `Validate()` 返回 not implement 且 controller 尚未接线调用；service 方法返回零值。真正的业务量在：request 字段与 `Validate()`、response entity、service 接 dao（参照 `modules/account/internal/service/adminuser/` 的 `dbquery.NewQuery` + `xcopy.Copy` 模式）
+- 生成端点是骨架，**实现前端点返回的是空数据的成功响应而非报错**——request 的 Create/Modify `Validate()` 返回 not implement 且 controller 尚未接线调用；service 方法返回零值。真正的业务量在：request 字段与 `Validate()`、response entity、service 接 dao（参照 `modules/account/internal/service/admin/user/` 的 `dbquery.NewQuery` + `xcopy.Copy` 模式）
 - **JWT/角色守卫目前无法跨模块复用**：`helper.UserStatefulStore()` / `attr.NewRole` 在 account 的 internal，archtest R2 禁止跨模块 import 对方 internal（facade 只导出角色常量与只读查询）。新模块先挂 RESTFul 版本中间件即可编译可用；要登录态需先扩展 account facade（独立设计决策，勿绕）
 
 ## 生成后收尾（两件必做）
@@ -48,7 +48,7 @@ modules/order/internal/service/user/product/{service,request,response}.go
    product.Register(g)   // 最终路径 /order/products、/order/products/:id
    ```
 
-   import 补 `server-api/internal/global` 与 `github.com/gomooth/pkg/http/middleware`；直接 `product.Register(router)` 则路径无模块前缀。openapi 面新域须自行挂鉴权（`mw.Auth()`；该中间件包 mooth 不生成、R2 又禁跨模块 import account——新模块须参照 account 的实现自建）。
+   import 补 `server-api/internal/global` 与 `github.com/gomooth/pkg/http/middleware`；直接 `product.Register(router)` 则路径无模块前缀。openapi 面新域须自行挂鉴权（`mw.Auth()`，`mw = modules/<m>/internal/middleware/openapi`——account 的先例；该包 mooth 不生成、R2 又禁跨模块 import account，新模块须参照 account 的实现自建）。
 
 验证：`go build ./... && go test ./internal/archtest/`
 

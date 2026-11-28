@@ -6,7 +6,7 @@ import (
 	"github.com/gomooth/utils/valutil"
 	"github.com/gomooth/xerror"
 	"github.com/gomooth/xerror/xcode"
-	svc "server-api/modules/account/internal/service/adminuser"
+	svc "server-api/modules/account/internal/service/admin/user"
 )
 
 type Controller struct{}

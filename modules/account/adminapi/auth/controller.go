@@ -2,7 +2,7 @@ package auth
 
 import (
 	"server-api/modules/account/internal/helper"
-	svc "server-api/modules/account/internal/service/adminauth"
+	svc "server-api/modules/account/internal/service/admin/auth"
 
 	"github.com/gin-gonic/gin"
 

@@ -2,7 +2,7 @@ package system
 
 import (
 	"server-api/modules/account/internal/helper"
-	svc "server-api/modules/account/internal/service/openapisystem"
+	svc "server-api/modules/account/internal/service/openapi/system"
 
 	"github.com/gin-gonic/gin"
 	"github.com/gomooth/pkg/http/restful"

@@ -2,7 +2,7 @@ package file
 
 import (
 	"server-api/modules/account/internal/helper"
-	svc "server-api/modules/account/internal/service/adminfile"
+	svc "server-api/modules/account/internal/service/admin/file"
 	"server-api/shared/ecode"
 
 	"github.com/gin-gonic/gin"

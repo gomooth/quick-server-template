@@ -1,4 +1,4 @@
-package adminfile
+package file
 
 import (
 	"mime/multipart"

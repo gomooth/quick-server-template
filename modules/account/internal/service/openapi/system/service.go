@@ -1,4 +1,4 @@
-package openapisystem
+package system
 
 import (
 	"context"

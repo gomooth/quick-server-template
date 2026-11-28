@@ -203,7 +203,7 @@ func TestCheckBusinessNoFaceImportSynthetic(t *testing.T) {
 			want: 1,
 		},
 		{
-			name: "依赖非面包不违规",
+			name: "依赖非面壳不违规",
 			deps: map[string][]string{
 				"server-api/modules/examplemod/internal/core": {"server-api/modules/examplemod/internal/dao"},
 			},

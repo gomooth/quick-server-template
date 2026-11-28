@@ -2,7 +2,6 @@ package auth
 
 import (
 	"server-api/internal/global"
-	"server-api/modules/account/internal/attr"
 	"server-api/modules/account/internal/helper"
 
 	"github.com/gin-gonic/gin"
@@ -24,17 +23,8 @@ func Register(router gin.IRouter) {
 		ra.POST("/tokens", api.Token)
 	}
 
-	// 认证：登出 + 改密
-	ra2 := router.Group(
-		"/user/auth",
-		middleware.RESTFul(global.ApiVersionLatest),
-		middleware.JWTStatefulWith(
-			[]byte(global.Config().App.Secret),
-			attr.NewRole,
-			helper.UserStatefulStore(), // 单端登录
-		),
-		middleware.WithRole(attr.RoleUser),
-	)
+	// 认证：登出 + 改密（组合单点 helper.UserGuard）
+	ra2 := router.Group("/user/auth", helper.UserGuard()...)
 	{
 		ra2.DELETE("/tokens", api.Logout)
 		ra2.PUT("/passwords", api.ChangePwd)

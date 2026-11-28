@@ -1,4 +1,4 @@
-package userauth
+package auth
 
 type TokenEntity struct {
 	AccessToken string `json:"accessToken"`

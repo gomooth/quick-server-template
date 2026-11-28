@@ -17,8 +17,8 @@
 │   │   ├── adminapi/        # 面向管理端（面壳组合 /admin 受保护组喂业务域）
 │   │   ├── openapi/         # 三方开放面（面壳 + system/ 域；面级中间件挂载在面壳）
 │   │   ├── internal/        # 模块私有（编译器强制对外不可见）
-│   │   │   ├── service/     # 能力包：userauth/adminauth/adminuser/adminfile/openapisystem
-│   │   │   │                #   （request/response + 业务逻辑；互不依赖）
+│   │   │   ├── service/     # 能力包（嵌套 user/admin/openapi × 域，与 mooth 一致；
+│   │   │   │                #   request/response + 业务逻辑；互不依赖）
 │   │   │   ├── model/ dao/ cache/ attr/ filter/ ecode/
 │   │   │   └── helper/ middleware/（openapi/：面专属件——签名/限流/请求缓存）
 │   │   ├── facade.go        # 跨模块唯一契约：UserBriefs/HasAnyRole + 角色常量

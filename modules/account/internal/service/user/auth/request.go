@@ -1,4 +1,4 @@
-package adminauth
+package auth
 
 import (
 	"github.com/gomooth/xerror"

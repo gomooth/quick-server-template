@@ -1,4 +1,4 @@
-package adminuser
+package user
 
 import (
 	httmodel "github.com/gomooth/pkg/http/httpmodel"

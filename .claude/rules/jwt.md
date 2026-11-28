@@ -53,16 +53,16 @@ tokenStr, err := tk.ToString(ctx)
 
 ## 中间件（路由组挂载，见各面路由文件）
 
+组合单点在 `modules/account/internal/helper/guard.go`——改端口安全策略只动 guard，勿在路由处内联重复：
+
 ```go
-ra := router.Group("/admin",
-    middleware.RESTFul(global.ApiVersionLatest),
-    middleware.JWTStatefulWith(
-        []byte(global.Config().App.Secret),
-        attr.NewRole,
-        helper.AdminStatefulStore(), // 管理端；用户端用 helper.UserStatefulStore()
-    ),
-    middleware.WithRole(attr.RoleSuper),
-)
+// 管理端（RESTFul+JWT+RoleSuper，多地登录）
+ra := router.Group("/admin", helper.AdminGuard()...)
+```
+
+```go
+// 用户端（RESTFul+JWT+RoleUser，单端登录）
+ru := router.Group("/user", helper.UserGuard()...)
 ```
 
 公开接口（如登录 `/admin/auth/tokens`、`/user/auth/tokens`）不加这两个中间件。

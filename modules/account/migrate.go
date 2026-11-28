@@ -38,6 +38,17 @@ func migrate(ctx context.Context) error {
 		}
 	}
 
+	// 遗留索引清理（幂等，spec 2026-11-28 user-roles 组合索引设计）：user_roles
+	// 曾用两个单列 uniqueIndex（每角色全系统仅一用户、INSERT IGNORE 静默丢行），
+	// 组合索引 uk_genre_user 建好后删除遗留单列索引；新库无此索引，跳过。
+	for _, legacy := range []string{"idx_user_roles_genre", "idx_user_roles_user_id"} {
+		if db.Migrator().HasIndex(&model.UserRole{}, legacy) {
+			if err := db.Migrator().DropIndex(&model.UserRole{}, legacy); err != nil {
+				return fmt.Errorf("account migrate drop legacy index %s failed: %w", legacy, err)
+			}
+		}
+	}
+
 	// 视图（重建保证幂等）
 	if err := db.WithContext(ctx).Exec("DROP VIEW IF EXISTS vw_users").Error; err != nil {
 		return fmt.Errorf("account migrate drop view failed: %w", err)

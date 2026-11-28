@@ -1,4 +1,4 @@
-package adminauth
+package auth
 
 import (
 	"context"
@@ -56,7 +56,8 @@ func (s *Service) Login(ctx context.Context, in *CreateTokenRequest, opts ...Log
 		return nil, xerror.NewXCode(ecode.ErrorAuthParams)
 	}
 
-	if user.CurrentRole() != attr.RoleSuper {
+	// 必须是 User 角色
+	if user.CurrentRole() != attr.RoleUser {
 		return nil, xerror.NewXCode(ecode.ErrorAuthParams)
 	}
 
@@ -74,7 +75,8 @@ func (s *Service) makeToken(ctx context.Context, user *model.VWUser, opt *LoginO
 	}
 
 	duration := 1 * 24 * time.Hour
-	store := helper.AdminStatefulStore()
+	// 单一登陆
+	store := helper.UserStatefulStore()
 	tk, err := jwt.NewTokenBuilder(
 		[]byte(global.Config().App.Secret),
 		httpcontext.User{
@@ -137,7 +139,7 @@ func (s *Service) Logout(ctx context.Context) error {
 		return nil
 	}
 
-	if err := helper.AdminStatefulStore().Clean(ctx, owner.GetID()); nil != err {
+	if err := helper.UserStatefulStore().Clean(ctx, owner.GetID()); nil != err {
 		return xerror.WrapWithXCode(err, ecode.ErrorHandleFailed)
 	}
 

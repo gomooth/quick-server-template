@@ -1,4 +1,4 @@
-package openapisystem
+package system
 
 type CurrentTimeEntity struct {
 	Zone      string `json:"zone"`

@@ -1,4 +1,4 @@
-package adminfile
+package file
 
 type UploadEntity struct {
 	URL string `json:"url"`
