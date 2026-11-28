@@ -137,6 +137,17 @@ type httpServerConfig struct {
 	// Session 会话配置：DB 为该端口会话 Redis DB（0 取端口默认：user=10、admin=11），
 	// 不同 DB 即键空间隔离——同一用户两端登录互不顶号、注销不连坐（spec §17-2）
 	Session sessionConfig `toml:"session"`
+
+	// RateLimit 登录限流（[server.<port>].rate_limit；enabled 缺省=开）
+	RateLimit rateLimitConfig `toml:"rate_limit"`
+}
+
+// rateLimitConfig 登录限流配置。Enabled 为 *bool：nil=默认开（安全默认），
+// 显式 false 才关闭；限额 <=0 取默认（IP 10/min、账号 5/min）。
+type rateLimitConfig struct {
+	Enabled          *bool  `toml:"enabled"`
+	IPPerMinute      int64  `toml:"ip_per_minute"`
+	AccountPerMinute int64  `toml:"account_per_minute"`
 }
 
 // CORS 配置（[server.<port>].cors）。Origins 形如 "https://admin.example.com"

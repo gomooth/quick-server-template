@@ -24,6 +24,11 @@
         # CORS 跨域白名单（prod 未配置=拒绝跨域并告警；local 全放行）
         [server.user.cors]
         origins = []
+        # 登录限流（防爆破；enabled 缺省=开，显式 false 才关；内存令牌桶零 Redis 依赖，
+        # 多实例各自计数；精确全局限流需 Redis 后续扩展）
+        [server.user.rate_limit]
+        ip_per_minute = 10
+        account_per_minute = 5
 
     # 管理端端口（:8001，面向管理后台，JWT 鉴权独立）
     [server.admin]
@@ -40,6 +45,10 @@
         # CORS 跨域白名单（prod 未配置=拒绝跨域并告警；local 全放行）
         [server.admin.cors]
         origins = []
+        # 登录限流（语义同 [server.user.rate_limit]）
+        [server.admin.rate_limit]
+        ip_per_minute = 10
+        account_per_minute = 5
 
     # OpenAPI 三方开放面（:8002，AppID + 签名）
     [server.openapi]

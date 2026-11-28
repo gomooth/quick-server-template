@@ -3,6 +3,7 @@ package auth
 import (
 	"server-api/internal/global"
 	"server-api/modules/account/internal/helper"
+	accountmw "server-api/modules/account/internal/middleware"
 
 	"github.com/gin-gonic/gin"
 
@@ -14,11 +15,12 @@ import (
 func Register(router gin.IRouter) {
 	api := Controller{}
 
-	// 公开：登录
+	// 公开：登录（两级限流防爆破：IP 级 + IP+账号级；enabled 缺省=开）
 	ra := router.Group(
 		"/user/auth",
 		middleware.RESTFul(global.ApiVersionLatest),
 	)
+	ra.Use(accountmw.LoginRateLimit("user")...)
 	{
 		ra.POST("/tokens", api.Token)
 	}
