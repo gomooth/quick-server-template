@@ -28,7 +28,7 @@ func routeTable(t *testing.T, register func(*gin.Engine)) map[string][]string {
 	return out
 }
 
-// TestUserAPIRouteTable 用户面路由表（迁移前后不变，spec §2 反目标）。
+// TestUserAPIRouteTable 用户面路由表（迁移前后不变， 反目标）。
 func TestUserAPIRouteTable(t *testing.T) {
 	assert.Equal(t, map[string][]string{
 		"/user/auth/tokens":    {"DELETE", "POST"},
@@ -36,7 +36,7 @@ func TestUserAPIRouteTable(t *testing.T) {
 	}, routeTable(t, userapi.Register))
 }
 
-// TestAdminAPIRouteTable 管理面路由表（迁移前后不变，spec §2 反目标）。
+// TestAdminAPIRouteTable 管理面路由表（迁移前后不变， 反目标）。
 func TestAdminAPIRouteTable(t *testing.T) {
 	assert.Equal(t, map[string][]string{
 		"/admin/auth/tokens":                      {"DELETE", "POST"},
@@ -49,7 +49,7 @@ func TestAdminAPIRouteTable(t *testing.T) {
 	}, routeTable(t, adminapi.Register))
 }
 
-// TestOpenAPIRouteTable 开放面路由表（迁移前后不变，spec §2 反目标；
+// TestOpenAPIRouteTable 开放面路由表（迁移前后不变， 反目标；
 // /healthz /readyz 为生产就绪底座新增探针，spec item 7）。
 // /endpoint 经 router.Any 挂载，方法集随 gin 版本，只抽查 GET/POST。
 func TestOpenAPIRouteTable(t *testing.T) {

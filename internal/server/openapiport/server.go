@@ -1,5 +1,6 @@
 // Package openapiport 三方开放面运行器（:8002，AppID + 签名鉴权）。
-// 生命周期壳由 httpserver.Runner 承载；面专属中间件（限流/请求缓存）随面挂载。
+// 生命周期壳由 httpserver.Runner 承载；面级中间件（限流/请求缓存）随
+// 端口装配（middleware.go 归位）。
 package openapiport
 
 import (
@@ -38,7 +39,9 @@ func New(_ context.Context) app.IApp {
 
 // setupEngine 开放面基础中间件链（机器面：无 CORS/XSS，有 TraceContext/Metrics；
 // 顺序不要随意调整，形状锁见 setup_test.go）：
-// Recovery → TraceContext → Metrics → HttpContext → [HttpLogger]。
+// Recovery → TraceContext → Metrics → HttpContext → [HttpLogger] →
+// ipRateLimit → httpCache（面级件——先于一切面路由注册挂载，gin Use
+// 只覆盖后续路由，归位端口装配根除顺序脆弱性）。
 func setupEngine(r *gin.Engine) {
 	r.Use(gin.Recovery())
 	r.Use(httpserver.TraceContext())
@@ -52,6 +55,11 @@ func setupEngine(r *gin.Engine) {
 			OnlyError: config.Current().App.Log.HttpLogOnlyError,
 		}))
 	}
+
+	// 面级件（限流/请求缓存）——Redis 未启用时降级直通（clone 开箱
+	// 零外部依赖），见 middleware.go
+	r.Use(ipRateLimit())
+	r.Use(httpCache())
 
 	// 非调试模式下，启用发布模式（判定与 httpserver.Setup 统一）
 	if global.Env().IsProd() && config.Current().App.Log.Level != "debug" {

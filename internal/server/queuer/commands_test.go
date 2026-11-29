@@ -154,7 +154,7 @@ func itoa(v uint64) string {
 }
 
 // TestReplayListenerRealProducer C-1 回归：真实 redis 生产者经 replay 全链路
-// （EngineProducer→Start→Produce 落队列——Start 缺失即败，终审探针实证的缺陷）。
+// （EngineProducer→Start→Produce 落队列——Start 缺失即败）。
 func TestReplayListenerRealProducer(t *testing.T) {
 	mr := miniredis.RunT(t)
 

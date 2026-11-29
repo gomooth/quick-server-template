@@ -1,4 +1,4 @@
-// Package audit 管理端操作审计的机制层（spec §14：平台层职责，production-ready
+// Package audit 管理端操作审计的机制层（平台层职责，production-ready
 // item 8）：请求级采集中间件 + 异步缓冲批量落库（不阻塞请求、不反压业务）。
 //
 // 装配关系（各层解耦键）：

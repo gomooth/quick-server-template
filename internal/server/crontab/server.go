@@ -47,7 +47,7 @@ func (s server) Start(_ context.Context) error {
 		slog.Warn("cronjob locker unavailable, jobs run without distributed lock (多实例部署需启用 locker)", "err", err)
 	}
 
-	// 经 registry 装配清单注册定时任务（spec §9.9）
+	// 经 registry 装配清单注册定时任务
 	for _, j := range registry.Jobs() {
 		s.register(j)
 	}

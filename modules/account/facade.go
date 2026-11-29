@@ -6,13 +6,26 @@ import (
 	"server-api/internal/config"
 	"server-api/modules/account/internal/attr"
 	"server-api/modules/account/internal/dao"
+	"server-api/modules/account/internal/helper"
+	mwopenapi "server-api/modules/account/internal/middleware/openapi"
+
+	"github.com/gin-gonic/gin"
 
 	fwmod "github.com/gomooth/framework/module"
 )
 
-// IFacade 跨模块只读契约（模块唯一对外出口，spec §8 红线：model 不跨模块）。
+// IFacade 跨模块契约（模块唯一对外出口， 红线：model 不跨模块）。
+// 契约语义 = 只读查询 + 组合件工厂（spec D5 条目：组合件无业务状态、
+// 错误就地 abort、禁止内联业务逻辑、返回类型不含 gorm model）。
 type IFacade interface {
-	fwmod.IFacade // 家族封印基座（spec §3.4）
+	fwmod.IFacade // 家族封印基座
+
+	// —— 鉴权组合件工厂（跨模块受保护路由开箱即用，spec D1）——
+	UserGuard() []gin.HandlerFunc                           // 用户端链：RESTFul+JWT(单端,DB10)+RoleUser+审计身份
+	AdminGuard() []gin.HandlerFunc                          // 管理端链：RESTFul+JWT(多地,DB11)+RoleSuper+审计身份
+	OpenapiAuth() []gin.HandlerFunc                         // 开放面完整链：SignDebug+AppID+时间窗+状态+签名
+	OpenapiAuthWithoutSign() []gin.HandlerFunc              // 开放面轻链：SignDebug+AppID+状态（凭证类端点）
+	ParseOpenAPP(ctx context.Context) (OpenAPPBrief, error) // 上下文解析三方应用（剥密钥）
 
 	// NOTE: 新增跨模块只读出口加在此处之前
 	UserBriefs(ctx context.Context, ids ...int64) ([]UserBrief, error)
@@ -26,7 +39,7 @@ var Facade IFacade = &facade{}
 // facade 私有实现（嵌入家族基座；返回类型不得携带 gorm model）。
 type facade struct{ fwmod.Facade }
 
-// dbName 模块使用的数据库连接名（[modules.account].db_connect，默认 platform，spec §9.7）。
+// dbName 模块使用的数据库连接名（[modules.account].db_connect，默认 platform）。
 func dbName() string {
 	if m, ok := config.Current().Modules["account"]; ok && m.DBConnect != "" {
 		return m.DBConnect
@@ -40,7 +53,7 @@ const (
 	RoleSuper = attr.RoleSuper // 超级管理员
 )
 
-// UserBrief 用户简要信息（跨模块只读消费的唯一形态，spec §8 红线：model 不跨模块）。
+// UserBrief 用户简要信息（跨模块只读消费的唯一形态， 红线：model 不跨模块）。
 type UserBrief struct {
 	ID       int64
 	Nickname string
@@ -102,4 +115,32 @@ func (f *facade) RoleName(genre uint8) string {
 		return "super"
 	}
 	return "user"
+}
+
+// OpenAPPBrief 三方应用简要信息（AppSecret 永不出模块——红线同源）。
+type OpenAPPBrief struct {
+	AppID string
+	State int8 // attr.OpenAPPState 值域（含负值态 Forbidden/Stopped——终审 Minor #1）
+}
+
+// UserGuard 用户端受保护组中间件链（组合单点在 helper——单实现双出口）。
+func (f *facade) UserGuard() []gin.HandlerFunc { return helper.UserGuard() }
+
+// AdminGuard 管理端受保护组中间件链（组合单点在 helper）。
+func (f *facade) AdminGuard() []gin.HandlerFunc { return helper.AdminGuard() }
+
+// OpenapiAuth 开放面完整鉴权链（组合单点在 middleware/openapi.Guard）。
+func (f *facade) OpenapiAuth() []gin.HandlerFunc { return mwopenapi.Guard() }
+
+// OpenapiAuthWithoutSign 开放面轻鉴权链（仅 AppID+状态）。
+func (f *facade) OpenapiAuthWithoutSign() []gin.HandlerFunc { return mwopenapi.GuardWithoutSign() }
+
+// ParseOpenAPP 从上下文解析三方应用简要信息（经 OpenapiAuth 链写入；
+// 无值返回零值+nil，对齐 helper.ParseOpenAPP 既有语义）。
+func (f *facade) ParseOpenAPP(ctx context.Context) (OpenAPPBrief, error) {
+	app, err := helper.ParseOpenAPP(ctx)
+	if err != nil || app == nil {
+		return OpenAPPBrief{}, err
+	}
+	return OpenAPPBrief{AppID: app.AppID, State: int8(app.State)}, nil
 }

@@ -1,4 +1,4 @@
-// Package modules 模块装配清单（spec §9.9）：本文件由 mooth 独占维护，
+// Package modules 模块装配清单：本文件由 mooth 独占维护，
 // 无人手工编辑；新增/删除模块 = mooth 重生成此清单。
 package modules
 

@@ -12,7 +12,7 @@ import (
 )
 
 // TestAccountMigrationRegisteredAndRunnable 验证模块迁移钩子：
-// Register() 登记迁移（表所有权归模块，spec §9.9 分布式迁移），
+// Register() 登记迁移（表所有权归模块， 分布式迁移），
 // 钩子对既有库幂等执行、表可查。
 func TestAccountMigrationRegisteredAndRunnable(t *testing.T) {
 	Module.Register()

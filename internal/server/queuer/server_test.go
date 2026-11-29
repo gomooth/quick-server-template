@@ -42,7 +42,7 @@ func TestNonRedisEnginesNotWiredByDefault(t *testing.T) {
 	}
 }
 
-// TestBuildEngineUnknown 非法引擎名启动报错语义保留（spec §13-7）。
+// TestBuildEngineUnknown 非法引擎名启动报错语义保留。
 func TestBuildEngineUnknown(t *testing.T) {
 	_, err := mqhelper.BuildEngine("nope")
 	require.Error(t, err)
@@ -91,7 +91,7 @@ func TestNormalizeEngine(t *testing.T) {
 }
 
 // TestStartRejectsUnknownEngine Start 集成路径上非法引擎值报错而非静默跳过
-// （自 c460b2c 恢复；终审 Important #4：filter 先行曾令报错分支不可达）。
+// （自 c460b2c 恢复；filter 先行曾令报错分支不可达）。
 func TestStartRejectsUnknownEngine(t *testing.T) {
 	saved := config.Current().Consumer.Engine
 	config.Current().Consumer.Engine = "reids"

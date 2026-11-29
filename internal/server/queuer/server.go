@@ -1,7 +1,7 @@
 // Package queuer 消费者运行器：消费引擎由 [consumer].engine 配置决定，
 // 经 engines.go 注册表查表构造（未注册/不支持启动报错，不静默空转，
-// spec §13-7；驱动 import 收敛于 engines.go 唯一 wiring 点），
-// 消费者经 registry 装配清单登记（spec §9.9），按引擎过滤后挂载。
+// ；驱动 import 收敛于 engines.go 唯一 wiring 点），
+// 消费者经 registry 装配清单登记，按引擎过滤后挂载。
 package queuer
 
 import (
@@ -57,7 +57,7 @@ func filterConsumers(engine string) []registry.Consumer {
 func (s *server) Start(ctx context.Context) error {
 	s.engine = normalizeEngine(config.Current().Consumer.Engine)
 
-	// 引擎合法性先行校验：非法值启动报错，不静默空转（spec §13-7）
+	// 引擎合法性先行校验：非法值启动报错，不静默空转
 	if _, err := mqhelper.BuildEngine(s.engine); err != nil {
 		return err
 	}

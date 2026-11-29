@@ -2,7 +2,7 @@
 
 ecode: 5xxx
 
-模板自带模块（登录/用户/权限，开箱必备）。ecode 号段 5xxx（spec §9.4）；
+模板自带模块（登录/用户/权限，开箱必备）。ecode 号段 5xxx；
 历史遗留的 OpenAPI 1xxx 码（`internal/ecode/vars.go`）随 openapi 面迁移保留，不参与段分配。
 
 - 面壳：`userapi/` `adminapi/` `openapi/`（面壳 main.go + 域子包 router+controller）

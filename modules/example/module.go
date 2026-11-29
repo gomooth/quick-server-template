@@ -1,4 +1,4 @@
-// Package example 示例模块：脚手架生成物的范本（spec §17-1）。
+// Package example 示例模块：脚手架生成物的范本。
 // 演示一个模块如何登记定时任务、一次性命令、消费者（redis 单引擎演示），
 // 如何经 facade 只读消费其他模块（account），以及 internal/core 的
 // 消息词汇表与生产范本（消费与生产共享同一 topic 常量）。
@@ -68,7 +68,7 @@ func RunExample(ctx context.Context) error {
 	return runCommon(ctx)
 }
 
-// runCommon 公共逻辑：facade 只读消费示范（跨模块契约，spec §8 红线）。
+// runCommon 公共逻辑：facade 只读消费示范（跨模块契约， 红线）。
 func runCommon(ctx context.Context) error {
 	if briefs, err := account.Facade.UserBriefs(ctx, 1); err == nil && len(briefs) > 0 {
 		slog.DebugContext(ctx, "example facade demo: account.Facade.UserBriefs", "id", briefs[0].ID, "nickname", briefs[0].Nickname)

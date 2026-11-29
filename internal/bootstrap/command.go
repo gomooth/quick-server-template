@@ -13,7 +13,7 @@ import (
 	pkgtelemetry "github.com/gomooth/framework/telemetry"
 )
 
-// Command 执行一次性命令（-mode=cmd）：命令经 registry 装配清单登记（spec §9.11）。
+// Command 执行一次性命令（-mode=cmd）：命令经 registry 装配清单登记。
 func Command(cnf Param) error {
 	if err := initialize(cnf); nil != err {
 		return fmt.Errorf("initialize failed: %w", err)
@@ -23,7 +23,7 @@ func Command(cnf Param) error {
 	ctx := context.Background()
 
 	if cmd, ok := registry.CommandByName(conf.Name); ok {
-		// cmd.timeout 接线（spec §13-10：>0 秒时包裹执行超时）
+		// cmd.timeout 接线（>0 秒时包裹执行超时）
 		if conf.Timeout > 0 {
 			var cancel context.CancelFunc
 			ctx, cancel = context.WithTimeout(ctx, time.Duration(conf.Timeout)*time.Second)

@@ -11,7 +11,7 @@ import (
 // SeedAdmin 初始化超级管理员账号。
 // 仅在账号非空且密码不少于 6 位时执行；通过 FirstOrCreate 保证幂等，
 // 重复启动不重复创建、不覆盖已有密码。
-// 由装配清单经 registry.BootHook 挂载（spec §9.9：模块自治的启动职责）。
+// 由装配清单经 registry.BootHook 挂载（模块自治的启动职责）。
 func SeedAdmin(account, password string) error {
 	if len(account) == 0 || len(password) < 6 {
 		return nil

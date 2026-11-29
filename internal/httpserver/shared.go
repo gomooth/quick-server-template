@@ -1,5 +1,5 @@
 // Package httpserver 提供端口运行器共用能力：基础中间件链、运行期错误上报。
-// 端口（user/admin/openapi）运行器据此组装各自的 gin 引擎（spec §8）。
+// 端口（user/admin/openapi）运行器据此组装各自的 gin 引擎。
 package httpserver
 
 import (
@@ -44,7 +44,7 @@ func Setup(r *gin.Engine, port string) {
 
 // ReportStartError 上报端口运行期致命错误：经自发 SIGTERM 触发 app.Manager 的
 // 优雅关闭链路（逆序 Shutdown + global.Release），替代直接 log.Fatalf 杀进程
-// （spec §13-6）。
+// 。
 func ReportStartError(name string, err error) {
 	slog.Error("port server runtime error, trigger graceful shutdown", "name", name, "err", err)
 	_ = syscall.Kill(os.Getpid(), syscall.SIGTERM)

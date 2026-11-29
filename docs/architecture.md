@@ -21,11 +21,11 @@
 │   │   │   │                #   request/response + 业务逻辑；互不依赖；
 │   │   │   │                #   与 <面>/<域>/ 镜像——域完整栈 = 面包 + 镜像能力包）
 │   │   │   ├── model/ dao/ cache/ attr/ filter/ ecode/
-│   │   │   └── helper/ middleware/（openapi/：面专属件——签名/限流/请求缓存）
+│   │   │   └── helper/ middleware/（openapi/：面专属件——签名/鉴权；面级件限流/缓存归端口 openapiport 装配）
 │   │   ├── facade.go        # IFacade 接口 + var Facade 单例 + 私有实现（跨模块唯一契约）
 │   │   ├── seed.go          # 管理员种子（经 registry.BootHook 挂载）
 │   │   ├── migrate.go       # 模块迁移闭包（RegisterMigration 登记，模型即 DDL 权威）
-│   │   └── account.go       # (m *module) Register()：三面路由 + 迁移/启动钩子；Release() 配对释放；var Module 出口
+│   │   └── module.go       # (m *module) Register()：三面路由 + 迁移/启动钩子；Release() 配对释放；var Module 出口
 │   ├── example/             # 示例模块（脚手架范本：job/command/三引擎消费者/facade 示范）
 │   └── modules.go           # fwmod.IModule（framework/module 包）切片循环装配，Register + Release 双向闭环（mooth 独占维护，无人手工编辑）
 ├── internal/                # 平台层（零模块 import，archtest 守护强制）
@@ -121,14 +121,18 @@ import 白名单管「谁能引用谁」；本节管「新包放哪、哪些包�
 | 新中间件性质 | 落点 |
 |---|---|
 | 所有端口都要 / 协议相关（trace id、header 解析） | `internal/httpserver/`，入 Setup 链并更新链注释与形状测试 |
-| 单领域使用（鉴权、签名、业务缓存，含面专属件） | `modules/<m>/internal/middleware/`（可子目录分面）+ 挂载点 `Use`（配置门控） |
+| 单领域使用（鉴权、签名，含面专属件） | `modules/<m>/internal/middleware/`（可子目录分面）+ 挂载点 `Use`（配置门控） |
+| 端口面级件（整面生效的限流/缓存） | 随端口 setup closure 装配（先于一切面路由注册——gin `Use` 只覆盖后续路由）：零模块依赖的落端口运行器包（`internal/server/openapiport/middleware.go`）；带模块依赖的经 `registry.RegisterPortMiddleware` 注册、端口取挂（HTTPCache 先例）。模块面壳禁挂面级件（archtest R9） |
 | 「机制归平台、实现按模块变」 | 挂载点自挂模式（实现归模块、配置门控、面挂载点生效）——不设平台注入位 |
-| 跨模块业务横切 | 先问能否做成 facade 只读服务；属协议性才下沉 httpserver，否则是「模块间只准 facade」的违例信号 |
+| 跨模块业务横切 | 先问能否做成 facade 只读服务或组合件工厂（鉴权 guard 即此形态，`account.Facade.UserGuard()` 等）；属协议性才下沉 httpserver，否则是「模块间只准 facade」的违例信号 |
 
-端口 HTTP 缓存即「挂载点自挂」样板：实现 `account/internal/middleware`、
-门控 `[server.<port>].cache.enabled`、生效 `userapi` 挂载点。开放面签名/限流/
-请求缓存同形态：实现 `internal/middleware/openapi/`、生效 openapi 面壳与
-system 域 router（域内聚布局见 spec 2026-11-28 面域内聚设计）。
+端口 HTTP 缓存即「registry 注册面级件」样板：实现 `account/internal/middleware`
+（JWTOption 带模块依赖，R1 挡平台直挂）、门控 `[server.<port>].cache.enabled`、
+经 `registry.RegisterPortMiddleware` 注册、端口 setup closure 取挂（先于 Runner
+的 Routes 挂载循环——根除字母序丢缓存）。开放面限流/请求缓存为零模块依赖形态：
+实现在 `internal/server/openapiport/middleware.go`、随端口 setupEngine 装配
+（Redis 未启用降级直通）；签名/鉴权件仍属 account（域 router 挂载，跨模块经
+facade 出口——域内聚布局见 modules/account 模块 README）。
 
 ## 启动流程
 

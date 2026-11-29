@@ -34,7 +34,7 @@ var (
 	// SessionStoreClient 用户端会话客户端（Redis DB 10）
 	SessionStoreClient *redis.Client
 	// AdminSessionStoreClient 管理端会话客户端（Redis DB 11）——
-	// 端口间键空间隔离：同一用户两端登录互不顶号、Clean 不连坐（spec §17-2）
+	// 端口间键空间隔离：同一用户两端登录互不顶号、Clean 不连坐
 	AdminSessionStoreClient *redis.Client
 )
 

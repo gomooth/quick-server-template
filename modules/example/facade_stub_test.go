@@ -1,4 +1,4 @@
-// facade 替身缝范本（spec §3.1/§3.4）：包级 account.Facade var 即测试替身换点，
+// facade 替身缝范本：包级 account.Facade var 即测试替身换点，
 // 换入 stub 后 runCommon 不触 DB。内部测试包（package example）：runCommon 为
 // 包内私有符号，外部测试包（example_test）不可见，故单独立文件而非并入
 // example_test.go。
@@ -10,13 +10,15 @@ import (
 
 	"server-api/modules/account"
 
+	"github.com/gin-gonic/gin"
+
 	fwmod "github.com/gomooth/framework/module"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 )
 
-// TestRunCommonWithFacadeStub facade 替身缝验证（spec §3.1/§3.4：包级 var 即
+// TestRunCommonWithFacadeStub facade 替身缝验证（包级 var 即
 // 测试替身点）：换入 stub 后 runCommon 不触 DB，调用被记录。
 func TestRunCommonWithFacadeStub(t *testing.T) {
 	stub := &facadeStub{}
@@ -29,7 +31,7 @@ func TestRunCommonWithFacadeStub(t *testing.T) {
 }
 
 type facadeStub struct {
-	fwmod.Facade // 封印基座：替身身份与真实实现同源（spec §3.4）
+	fwmod.Facade // 封印基座：替身身份与真实实现同源
 
 	ids []int64
 }
@@ -42,3 +44,12 @@ func (s *facadeStub) HasAnyRole(_ context.Context, _ int64, _ ...string) (bool, 
 	return false, nil
 }
 func (s *facadeStub) RoleName(_ uint8) string { return "user" }
+
+// 鉴权组合件工厂（B 波接口扩员——替身返回空链：runCommon 类用例不挂路由）。
+func (s *facadeStub) UserGuard() []gin.HandlerFunc              { return nil }
+func (s *facadeStub) AdminGuard() []gin.HandlerFunc             { return nil }
+func (s *facadeStub) OpenapiAuth() []gin.HandlerFunc            { return nil }
+func (s *facadeStub) OpenapiAuthWithoutSign() []gin.HandlerFunc { return nil }
+func (s *facadeStub) ParseOpenAPP(_ context.Context) (account.OpenAPPBrief, error) {
+	return account.OpenAPPBrief{}, nil
+}

@@ -44,8 +44,8 @@ func TestMain(m *testing.M) {
 
 // TestCommandRegistryAndRelease 单次 Command 调用验证两个契约
 // （global.Release 为进程终态，单进程内 Command 只能调用一次，故合并）：
-// 1. 命令经 registry 发现并执行，args 以 map 形态透传（spec §9.11）；
-// 2. 执行完成后调用 global.Release 释放资源（spec §13-4：原实现从不释放）。
+// 1. 命令经 registry 发现并执行，args 以 map 形态透传；
+// 2. 执行完成后调用 global.Release 释放资源（原实现从不释放）。
 func TestCommandRegistryAndRelease(t *testing.T) {
 	called := make(chan struct{}, 1)
 	registry.RegisterCommand(registry.Command{

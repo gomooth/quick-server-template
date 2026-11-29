@@ -11,7 +11,7 @@ import (
 )
 
 // 连接注册表。Get/List 与 Register/Unregister/CloseAll 并发访问由 RWMutex 保护
-// （spec §13-3：/readyz 的 List/Get 与 Release 的 CloseAll 并发不再触发
+// （/readyz 的 List/Get 与 Release 的 CloseAll 并发不再触发
 // "concurrent map read and map write"）。
 var (
 	mu  sync.RWMutex

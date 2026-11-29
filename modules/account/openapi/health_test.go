@@ -23,8 +23,9 @@ func TestMain(m *testing.M) { testhelper.RunMain(m, testhelper.SetupTestWithDB) 
 
 // TestOpenAPIHealthProbes 开放面健康探针（K8s/负载均衡就绪探测，spec item 7）：
 // 面壳内联 health 子集挂 /healthz /readyz（复用 shared/health Controller，
-// 不带 /storage 静态）。真实 HTTP 走面级中间件（限流/请求缓存）断言：
-// 存活恒 200；就绪聚合通过非 503。
+// 不带 /storage 静态）。真实 HTTP 断言：存活恒 200；就绪聚合通过非 503。
+// （面级限流/缓存件已归 openapiport 端口装配——B 波 spec D4，本测试
+// 不再覆盖该链；探针行为不变。）
 func TestOpenAPIHealthProbes(t *testing.T) {
 	gin.SetMode(gin.TestMode)
 	router := gin.New()

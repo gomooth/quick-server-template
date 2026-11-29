@@ -5,7 +5,7 @@ paths:
 
 # 测试约定
 
-## 测试分档（spec 2026-11-28：以纯单测为主）
+## 测试分档（以纯单测为主）
 
 **纯单测（默认）**：无 TestMain、不读配置、不碰 storage。需要目录用
 `t.TempDir()`；碰包级变量（如 `global.BuildParam`）直接改 +

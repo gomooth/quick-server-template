@@ -68,7 +68,7 @@ type ProjectConfig struct {
 		}
 	}
 
-	// Modules 模块私有配置段（[modules.<name>]，spec §9.7）
+	// Modules 模块私有配置段（[modules.<name>]）
 	Modules map[string]ModuleConfig `toml:"modules"`
 
 	// Consumer 消费者配置
@@ -135,7 +135,7 @@ type httpServerConfig struct {
 	CORS corsConfig `toml:"cors"`
 
 	// Session 会话配置：DB 为该端口会话 Redis DB（0 取端口默认：user=10、admin=11），
-	// 不同 DB 即键空间隔离——同一用户两端登录互不顶号、注销不连坐（spec §17-2）
+	// 不同 DB 即键空间隔离——同一用户两端登录互不顶号、注销不连坐
 	Session sessionConfig `toml:"session"`
 
 	// RateLimit 登录限流（[server.<port>].rate_limit；enabled 缺省=开）

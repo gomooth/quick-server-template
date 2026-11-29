@@ -14,7 +14,7 @@ import (
 )
 
 // Runner 通用 HTTP 端口运行器：三个端口（user/admin/openapi）的公共生命周期壳。
-// 端口差异经 setup（中间件链构造）注入；路由一律经 registry 装配清单挂载（spec §9.9）。
+// 端口差异经 setup（中间件链构造）注入；路由一律经 registry 装配清单挂载。
 type Runner struct {
 	name   string
 	port   registry.Port
@@ -36,7 +36,7 @@ func NewRunner(name string, port registry.Port, addr, host string, setup func(*g
 }
 
 // Start 启动端口：校验配置 → 组装引擎 → 挂载路由 → 异步监听。
-// 运行期监听错误经 ReportStartError 上报（触发全进程优雅关闭，spec §13-6）。
+// 运行期监听错误经 ReportStartError 上报（触发全进程优雅关闭）。
 func (r *Runner) Start() error {
 	addr := strings.TrimSpace(r.addr)
 	if len(addr) == 0 {

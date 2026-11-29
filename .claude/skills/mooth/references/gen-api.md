@@ -27,33 +27,29 @@ modules/order/userapi/product/controller.go    # 薄 controller：参数解析�
 modules/order/internal/service/user/product/{service,request,response}.go
 ```
 
-- 生成端点是骨架，**实现前端点返回的是空数据的成功响应而非报错**——request 的 Create/Modify `Validate()` 返回 not implement 且 controller 尚未接线调用；service 方法返回零值。真正的业务量在：request 字段与 `Validate()`、response entity、service 接 dao（参照 `modules/account/internal/service/admin/user/` 的 `dbquery.NewQuery` + `xcopy.Copy` 模式）
-- **JWT/角色守卫目前无法跨模块复用**：`helper.UserStatefulStore()` / `attr.NewRole` 在 account 的 internal，archtest R2 禁止跨模块 import 对方 internal（facade 只导出角色常量与只读查询）。新模块先挂 RESTFul 版本中间件即可编译可用；要登录态需先扩展 account facade（独立设计决策，勿绕）
+- 生成端点是**可跑骨架**，全链路（bind → Validate → service → 响应）直接通——controller 的 create/modify 已接线 `in.Validate()`，`Validate()` 空实现 `return nil`（加字段后在函数体首行 TODO 填校验）；service 方法返回零值，`First` 注释含 `WithXCode` + 模块 ecode 的业务错误示范。域生成自动联动 ecode/langs：`internal/ecode/ecode.go` NOTE 锚后追加 `<Title>NotFound` 码（max+1、幂等）、`langs/*.json` 插词条（字典序、glob 驱动有几个语言文件写几个）。真正的业务量在：request 字段与 `Validate()`、response entity、service 接 dao（参照 `modules/account/internal/service/admin/user/` 的 `dbquery.NewQuery` + `xcopy.Copy` 模式）
+- **鉴权开箱即用**：新模块面壳自带受保护组（`protected := router.Group("/<模块>", account.Facade.UserGuard()...)`——admin 面 `AdminGuard()`、openapi 面 `OpenapiAuth()`），gen-api 默认把域挂进 protected（fail-secure）；跨模块鉴权一律经 `account.Facade`（R2 正门），openapi 域取三方应用用 `account.Facade.ParseOpenAPP(ctx)`
 
-## 生成后收尾（两件必做）
+## 生成后行为（命令内闭环）
 
-1. **goimports**——gen-api 产物是 4 空格缩进、未经 gofmt（new-module/gen-repo 会自动格式化，gen-api 不会）。以 client=user、模块 order、域 product 为例（按上节命名规则代入实际值；admin → `adminapi`，openapi 面壳与能力包同名 `openapi`；含 import 排序；未安装先 `go install golang.org/x/tools/cmd/goimports@latest`）：
+- **产物格式化**：落盘前自动 gofmt（语法破坏报错带文件名、不落盘）——无需手工 goimports
+- **面壳自动挂载**：域产物落盘后，mooth 自动改写面壳 `main.go`——追加 import 与
+  `<domain>.Register(protected)` 调用（插入在 NOTE 锚注释块之后），改写后经 goimports
+  规范化。幂等：重跑（覆盖场景）检测到已挂载即跳过，手改内容零丢失。
+  默认挂受保护组（fail-secure——域路由整体过 JWT/角色链）；显式公开端点用
+  `--public` 旗标挂裸 `router`（路径 `/products`）；挂载后手工调整分组（已挂载
+  检测使后续重跑不触碰手改形态）
+- **报错不猜**：模块无该面（面壳 main.go 缺失）→ 报错指 `mooth add-face` 且零目录
+  残留；面壳 NOTE 锚缺失 → 报错给两行手工挂载示例；同包名冲突 → 报错指路手工别名；
+  **V4 形态面壳（无 protected 组）→ 硬报错给两行升级示例**（`--public` 同样触发——
+  门禁是面壳形态检测；绝不静默降级挂裸 router）
 
-   ```bash
-   goimports -w modules/order/userapi/product/ modules/order/internal/service/user/product/
-   ```
+openapi 面新域：完整签名鉴权已随 protected 组默认生效；凭证类端点（仅 AppID）域内经 `account.Facade.OpenapiAuthWithoutSign()` 显式组合（「认证域例外」的 openapi 对应物）。
 
-2. **路由挂载**——域 `Register` 不自动注入，在面壳 `main.go` 的 NOTE 锚处 import + 调用：
-
-   ```go
-   // modules/order/userapi/main.go
-   import "server-api/modules/order/userapi/product"
-
-   g := router.Group("/order", middleware.RESTFul(global.ApiVersionLatest))
-   product.Register(g)   // 最终路径 /order/products、/order/products/:id
-   ```
-
-   import 补 `server-api/internal/global` 与 `github.com/gomooth/pkg/http/middleware`；直接 `product.Register(router)` 则路径无模块前缀。openapi 面新域须自行挂鉴权（`mw.Auth()`，`mw = modules/<m>/internal/middleware/openapi`——account 的先例；该包 mooth 不生成、R2 又禁跨模块 import account，新模块须参照 account 的实现自建）。
-
-验证：`go build ./... && go test ./internal/archtest/`
+验证：`go test ./... -short`（收尾 go build 已由 mooth 命令内建；archtest 含在测试套内）
 
 ## 错误与注意
 
 - 面端口不在白名单 → 报错并列合法值；非法标识符（大写/连字符/数字开头）→ 拒绝
 - `modules/<m>` 不存在 → 拒绝，提示先 `mooth new-module`
-- 缺参数会进 survey 交互式询问——AI 场景必须传全参数
+- 缺参数会进 huh 交互式询问——非交互环境直接报错并给完整命令示例；脚本与 AI 调用一律加 --no-interactive

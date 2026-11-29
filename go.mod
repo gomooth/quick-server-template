@@ -2,6 +2,8 @@ module server-api
 
 go 1.27.0
 
+toolchain go1.27.4
+
 require (
 	github.com/BurntSushi/toml v1.5.0
 	github.com/alicebob/miniredis/v2 v2.41.0
@@ -12,9 +14,9 @@ require (
 	github.com/gin-gonic/gin v1.12.0
 	github.com/gomooth/framework v0.2.0
 	github.com/gomooth/locker v0.2.0
-	github.com/gomooth/mq v0.3.1
-	github.com/gomooth/mq-redis v0.3.0
-	github.com/gomooth/pkg v0.7.0
+	github.com/gomooth/mq v0.4.0
+	github.com/gomooth/mq-redis v0.4.0
+	github.com/gomooth/pkg v0.7.1
 	github.com/gomooth/utils v0.2.0
 	github.com/gomooth/xerror v0.1.0
 	github.com/prometheus/client_golang v1.24.1

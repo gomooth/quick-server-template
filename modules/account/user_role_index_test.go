@@ -17,7 +17,7 @@ import (
 
 // TestUserRoleCompositeUnique user_roles 唯一性按 (genre, user_id) 组合判定——
 // 同一角色允许多用户持有（修复前红：单列 genre 唯一 + INSERT IGNORE 静默丢弃
-// 第二行，spec 2026-11-28 user-roles 组合索引设计）。
+// 第二行）。
 func TestUserRoleCompositeUnique(t *testing.T) {
 	ctx := context.Background()
 	require.NoError(t, migrate(ctx)) // 应用组合索引与遗留单列索引清理

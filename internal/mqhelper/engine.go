@@ -1,5 +1,5 @@
 // Package mqhelper 之引擎注册表：消费引擎经 RegisterEngine 登记、
-// queuer 运行器按 [consumer].engine 查表构造（spec §5.5）。
+// queuer 运行器按 [consumer].engine 查表构造。
 // 与 job/command/consumer 的 registry 模式同构；engines.go 为全仓
 // 唯一驱动 wiring 点（删引擎 = 删两行 + go mod tidy）。
 package mqhelper

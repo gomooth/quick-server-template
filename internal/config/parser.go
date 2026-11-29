@@ -51,7 +51,7 @@ const exampleConfigFilename = "config.example.toml" // APP 配置样例文件
 func GetConfigFilename(filename string) (string, error) {
 	// 快速路径：显式本地路径直接返回，零副作用（不建目录、不落盘）。
 	// 历史缺陷：无条件先执行 storage.Disk("config").Path() 触发 MkdirAll，
-	// 纯查询也会在 CWD 下建出 storage/config（spec 2026-11-28 §方案 2）。
+	// 纯查询也会在 CWD 下建出 storage/config。
 	if len(filename) > 0 &&
 		!strings.HasPrefix(filename, "https://") && !strings.HasPrefix(filename, "http://") {
 		return filename, nil

@@ -33,6 +33,8 @@ func New(_ context.Context) app.IApp {
 			func(r *gin.Engine) {
 				httpserver.Setup(r, "admin")
 				audit.Mount(r)
+				// 面级件（HTTP 缓存）经 registry 注册、端口装配取挂
+				httpserver.MountPortMiddlewares(r, registry.PortAdmin)
 			},
 		),
 	}

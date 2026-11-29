@@ -3,7 +3,7 @@ package config
 import "sync/atomic"
 
 // current 保存当前生效配置。热重载通过 Swap 原子整体替换，
-// 读端经 Current() 取指针并发安全（spec §9.7/§13-2）。
+// 读端经 Current() 取指针并发安全。
 var current atomic.Pointer[ProjectConfig]
 
 func init() {

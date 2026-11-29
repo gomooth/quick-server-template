@@ -29,11 +29,11 @@ mooth new-module <name> --faces user,admin
 无必做手工步骤。验证：
 
 ```bash
-go build ./... && go test ./internal/archtest/
+go test ./... -short   # 收尾 build 已内建，AI 只补 test
 ```
 
 ## 错误与注意
 
 - 号段报错（缺声明/重复/占满）→ 补对应模块 README 的 ecode 声明，或显式 `--ecode-start` 空段
 - 模块名非法（大写、连字符、数字开头）→ 拒绝
-- 生成物过不了守护测试（archtest）→ mooth 与模板仓版本漂移，先升级 mooth
+- 生成物过不了守护测试（archtest）→ mooth 与模板仓版本漂移：`mooth doctor` 定位（漂移本会在命令第一秒被前置对拍硬报错，走到这里多为手工改动冲突）

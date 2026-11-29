@@ -26,31 +26,26 @@ SQL 需先落文件（`--sql-content` 直接输入内容的场景亦可，但 AI
 ## 行为要点
 
 - 产物已自动 gofmt；生成的文件名取单数（`products` → `product.go`）
-- 五件套：`internal/model/<table>.go`（显式 `ID/CreatedAt/UpdatedAt/DeletedAt` 四字段，不嵌 gorm.Model）、`internal/dao/<table>.go`（`I<Table>` 接口 + `New<Table>()`，含 buildFilter 与 sortMapping）、`internal/filter/<table>.go`（零值不筛选）、`internal/attr/<table>.go`（枚举时生成）、`internal/cache/<table>.go`（`--cache` 且有过滤字段时生成）
+- 五件套：`internal/model/<table>.go`（显式 `ID/CreatedAt/UpdatedAt/DeletedAt` 四字段，不嵌 gorm.Model）、`internal/dao/<table>.go`（`I<Table>` 接口 + `New<Table>()`，含 buildFilter 与 getSortMapping）、`internal/filter/<table>.go`（零值不筛选）、`internal/attr/<table>.go`（枚举时生成）、`internal/cache/<table>.go`（`--cache` 且有过滤字段时生成）
 - SQL 无 `updated_at`/`deleted_at` 时模型仍显式四字段——AutoMigrate 会补列（含 DeletedAt 软删索引）；`bigint id` 按仓规映射 `uint` 主键
 - `DECIMAL` → `decimal.Decimal`、`JSON` → `datatypes.JSON`（模板仓已声明依赖）
 - 过滤字段判定：仅 `xx_id` 结尾字段与有索引的字段进 filter；无过滤字段的表不生成 filter/attr，产物保持可编译
 - DAO 连接经模块 `dao.DBName()` 解析（`[modules.<m>].db_connect`，默认 `platform`——与 `-d` 一致时无需改配置）；db 不可用时构造即 panic-fast（连接名显性报错，不潜伏到首个请求）
 - 枚举生成条件：`tinyint(2)` 字段 + 注释按 `状态: 0-正常, 1-禁用` 格式 → `attr/<table>.go`（自定义类型 + iota 常量 + `String()`）
 
-## 生成后收尾
+## 生成后行为（命令内闭环）
 
-**登记迁移（必做，否则 DDL 不生效）**：在 `modules/<m>/migrate.go` 解开 model import 注释并在 `tables` 登记：
-
-```go
-"server-api/modules/<m>/internal/model"
-...
-tables := map[any]string{
-    // NOTE: 新表在此登记
-    &model.Product{}: "商品表",
-}
-```
+**迁移自动登记**：五件套落盘后，mooth 自动改写 `modules/<m>/migrate.go`——解开
+model import 注释（首个表）并在 `tables` 的 NOTE 锚前追加
+`&model.<Table>{}: "<表注释>"`（注释取 SQL DDL 的 COMMENT）。幂等：`--overwrite`
+重跑同表跳过已登记条目；锚缺失 → 报错给出应插入的行文本（复制即用）；
+migrate.go 缺失（非 new-module 产物）→ 报错指路。
 
 建表由 `[data].persistent.auto_migrate` 门控（示例配置默认 true）。
 
 可选精修（repository-standard 要求）：枚举字段用 attr 业务类型——把 model 的 `Status int8` 改为 `Status attr.ProductStatus`。
 
-验证：`go build ./... && go test ./internal/archtest/`
+验证：`go test ./... -short`（收尾 go build 已由 mooth 命令内建；archtest 含在测试套内）
 
 ## 错误与注意
 

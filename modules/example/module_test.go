@@ -1,4 +1,4 @@
-// 纯单测范本：零 setup、不读配置、不碰 storage（spec 2026-11-28 分层约定）——
+// 纯单测范本：零 setup、不读配置、不碰 storage（——
 // registry 断言零依赖；example-simple 执行链容错（facade 调用与 PublishTest
 // 失败均仅告警），无 producer/DB 配置不致失败。克隆者照抄本形态。
 package example_test

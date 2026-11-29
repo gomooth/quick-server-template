@@ -87,7 +87,7 @@ Run 字段。
 ## 生成后收尾与验证
 
 ```bash
-go build ./... && go test ./...
+go test ./... -short   # 收尾 go build 已由 mooth 命令内建，AI 只补 test
 ```
 
 - 四命令产物无手工收尾步骤（登记/常量/锚点全自动）；add-job / add-cmd 孤儿

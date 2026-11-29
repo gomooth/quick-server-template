@@ -67,7 +67,7 @@ func TestJobsAndConsumersRoundtrip(t *testing.T) {
 	assert.Equal(t, "test-topic", consumers[0].Topic)
 }
 
-// TestMigrationRegistration 验证迁移钩子注册与执行顺序（spec §9.9：迁移所有权分布式）。
+// TestMigrationRegistration 验证迁移钩子注册与执行顺序（迁移所有权分布式）。
 func TestMigrationRegistration(t *testing.T) {
 	RegisterMigration(func(ctx context.Context) error { return nil })
 	RegisterMigration(func(ctx context.Context) error { return nil })
@@ -85,4 +85,32 @@ func TestMigrationRegistration(t *testing.T) {
 	if len(order) != 2 || order[0] != "a" || order[1] != "b" {
 		t.Fatalf("迁移钩子应按注册顺序执行: %v", order)
 	}
+}
+
+func TestPortMiddlewaresOrderPerPort(t *testing.T) {
+	var calls []string
+	RegisterPortMiddleware("test-fw-user", func() []gin.HandlerFunc {
+		calls = append(calls, "a")
+		return []gin.HandlerFunc{func(c *gin.Context) {}}
+	})
+	RegisterPortMiddleware("test-fw-user", func() []gin.HandlerFunc {
+		calls = append(calls, "b")
+		return nil // enabled=false 语义：返回 nil 不挂载
+	})
+
+	factories := PortMiddlewares("test-fw-user")
+	require.Len(t, factories, 2)
+
+	gin.SetMode(gin.TestMode)
+	r := gin.New()
+	mounted := 0
+	for _, f := range factories {
+		if chain := f(); chain != nil {
+			r.Use(chain...)
+			mounted++
+		}
+	}
+	assert.Equal(t, []string{"a", "b"}, calls, "取用顺序 = 注册顺序")
+	assert.Equal(t, 1, mounted, "nil 返回的 factory 不挂载")
+	assert.Empty(t, PortMiddlewares("test-fw-none"), "未注册端口返回空")
 }

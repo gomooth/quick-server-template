@@ -32,7 +32,7 @@
 - 避免 N+1 查询，使用 GORM Preload
 - 热点数据用模块 `internal/cache` 层缓存，设置合理过期时间（默认 15 分钟，防止缓存永存）
 - Job 防并发默认由 crontab 运行器自动加分布式锁（键 `jobTask:{任务名}`，需启用 locker）；仅特殊键语义（跨任务互斥、与命令共键）才在任务体内用 `global.Locker()` 自理（键 `jobTask:{业务域}:{动作}`）
-- OpenAPI 限流中间件 `IPRateLimit()` 按请求频率限制，保护后端
+- OpenAPI 限流随端口装配（`internal/server/openapiport` 的 `ipRateLimit()`，IP 50 次/秒；Redis 未启用自动降级直通）保护后端
 
 ## 扩展点
 

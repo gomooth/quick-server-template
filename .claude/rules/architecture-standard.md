@@ -35,9 +35,10 @@ paths:
 | 性质 | 落点 |
 |---|---|
 | 协议级（所有端口/协议相关） | `internal/httpserver/` 入 Setup 链（更新链注释与 `setup_test.go` 形状断言） |
-| 单领域（含面专属件） | `modules/<m>/internal/middleware/`（可子目录分面，先例 `internal/middleware/openapi/`：签名/限流/请求缓存）+ 挂载点 `Use`（面壳/域 router 挂载，配置门控） |
+| 单领域（含面专属件） | `modules/<m>/internal/middleware/`（可子目录分面，先例 `internal/middleware/openapi/`：签名/鉴权）+ 挂载点 `Use`（面壳/域 router 挂载，配置门控） |
+| 端口面级件（整面生效） | **随端口 setup closure 装配**（先于一切面路由注册——gin `Use` 只覆盖后续路由）：零模块依赖的落端口运行器包（先例 `internal/server/openapiport/middleware.go`）；带模块依赖的经 `registry.RegisterPortMiddleware` 注册、端口取挂（先例 HTTPCache）。模块面壳**禁**挂面级件 |
 | 机制平台/实现模块 | 挂载点自挂模式，不设平台注入位 |
-| 跨模块业务横切 | 先问 facade 只读服务；协议性才下沉 httpserver，否则是「模块间只准 facade」违例信号 |
+| 跨模块业务横切 | 先问 facade 只读服务**或组合件工厂**（契约见 account/facade.go 注释——只读查询 + 无状态组合件）；协议性才下沉 httpserver，否则是「模块间只准 facade」违例信号 |
 
 ## 迁移所有权
 

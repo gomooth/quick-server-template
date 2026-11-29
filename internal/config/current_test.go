@@ -15,7 +15,7 @@ func TestCurrentBeforeLoad(t *testing.T) {
 }
 
 // TestConcurrentSwapAndRead 验证 Swap 与并发读之间无数据竞争（-race 下运行）。
-// 历史缺陷（spec §13-2）：热重载是无锁整体覆盖，69 处读点构成 data race。
+// 历史缺陷：热重载是无锁整体覆盖，69 处读点构成 data race。
 func TestConcurrentSwapAndRead(t *testing.T) {
 	a := &ProjectConfig{}
 	a.App.Env = "env-a"

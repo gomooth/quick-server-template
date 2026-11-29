@@ -8,7 +8,7 @@ import (
 	"github.com/gin-gonic/gin"
 )
 
-// Register 挂载健康检查与静态资源（每个端口引擎各自挂载一次，spec §12）。
+// Register 挂载健康检查与静态资源（每个端口引擎各自挂载一次）。
 func Register(router *gin.Engine) {
 	// 静态文件
 	router.Static("/storage", "storage/public")

@@ -52,7 +52,7 @@ written:
 }
 
 // TestFileServerWatchAfterRenameReplace 验证「临时文件 + rename 替换」（编辑器原子保存）
-// 之后，监听仍能感知新文件上的后续写。历史缺陷（spec §13-9）。
+// 之后，监听仍能感知新文件上的后续写。历史缺陷。
 func TestFileServerWatchAfterRenameReplace(t *testing.T) {
 	runReplaceThenWrite(t, func(filename string) {
 		tmp := filename + ".tmp"

@@ -19,7 +19,7 @@ func TestGetUnknownName(t *testing.T) {
 
 // TestManagerConcurrentAccess 验证 Get/List 与 Register/Unregister/CloseAll
 // 并发时无数据竞争、无 runtime fatal（-race 下运行）。
-// 历史缺陷（spec §13-3）：dbs 为无锁普通 map，/readyz 与 Release 的 CloseAll
+// 历史缺陷：dbs 为无锁普通 map，/readyz 与 Release 的 CloseAll
 // 并发时可触发 "concurrent map read and map write"。
 func TestManagerConcurrentAccess(t *testing.T) {
 	db, err := gorm.Open(sqlite.Open(":memory:"), &gorm.Config{})

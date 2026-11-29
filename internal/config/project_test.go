@@ -8,7 +8,7 @@ import (
 )
 
 // TestServerPortSplit 验证 [server.user]/[server.admin]/[server.openapi] 三端口配置拆分
-// （spec §9.7：[server.http] 拆为用户端与管理端，鉴权独立）。
+// （[server.http] 拆为用户端与管理端，鉴权独立）。
 func TestServerPortSplit(t *testing.T) {
 	toml := `
 [server.resource]

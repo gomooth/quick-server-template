@@ -26,7 +26,7 @@ import (
 )
 
 // TestAdminGuardFlow 受保护路由走通 guard 链（组合单点化前后的行为不变线，
-// spec 2026-11-28 followup 设计 §4）：真实 HTTP 登录（spec §4 冒烟缺口闭环）
+// 真实 HTTP 登录（冒烟缺口闭环）
 // → 无 token 拒 → 带 token 全链。自建一次性管理员（user_roles 组合索引修复
 // 后 RoleSuper 不再被单列唯一锁死），用后清理。
 func TestAdminGuardFlow(t *testing.T) {

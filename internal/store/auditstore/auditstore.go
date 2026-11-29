@@ -1,4 +1,4 @@
-// Package auditstore 管理端操作审计日志的落库设施（spec §14：平台层职责，
+// Package auditstore 管理端操作审计日志的落库设施（平台层职责，
 // production-ready item 8）。模式逐条对照 failedstore：模型不导出、收 *gorm.DB
 // 参数而非自取连接、迁移与写入共用同一份模型定义（MigrateModels）。
 package auditstore

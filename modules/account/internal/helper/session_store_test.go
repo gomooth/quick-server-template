@@ -15,7 +15,7 @@ import (
 
 func TestMain(m *testing.M) { testhelper.RunMain(m, testhelper.SetupTestWithDB) }
 
-// TestSessionStorePortIsolation 验证管理端与用户端会话键空间隔离（spec §17-2）：
+// TestSessionStorePortIsolation 验证管理端与用户端会话键空间隔离：
 // 同一 userID 在两端口登录互不顶号、Clean 不连坐（per-port Redis DB 隔离）。
 // 需要 Redis；未启用时跳过。
 func TestSessionStorePortIsolation(t *testing.T) {

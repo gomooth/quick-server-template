@@ -1,4 +1,4 @@
-// Package core example 模块消息词汇表与生产范本（spec §5.3 依赖方向）：
+// Package core example 模块消息词汇表与生产范本（ 依赖方向）：
 // consumer 是面，topic 常量与发送函数落 core（业务包不依赖面），
 // 消费与生产共享同一词汇表。
 package core

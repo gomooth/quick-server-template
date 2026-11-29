@@ -1,6 +1,6 @@
 // Package config_test 验证 GetConfigFilename 的副作用边界：显式本地路径
 // 快速返回零副作用（不建目录不落盘）；空路径仍走 example 复制落盘
-// （落盘语义回归锚点，spec 2026-11-28 §方案 2）。
+// （落盘语义回归锚点）。
 package config_test
 
 import (

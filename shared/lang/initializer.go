@@ -103,7 +103,7 @@ func initForLocal(ctx context.Context, cacheManager *cache.Cache[string]) error 
 		return err
 	}
 
-	// 模块语言文件（spec §9.4：文案随模块走，删模块连文案删干净）。
+	// 模块语言文件（文案随模块走，删模块连文案删干净）。
 	// base 名同为语言标识，走同一加载管线
 	files = append(files, langFilesUnder("modules")...)
 

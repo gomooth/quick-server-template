@@ -37,7 +37,10 @@ mooth add-consumer <name> --topic <topic> [--engine kafka] [--kafka-group <g>]
 mooth add-producer <name> --topic <topic> [--engine kafka]
 mooth add-job <name> --name <module.action> --spec "*/10 * * * *"
 mooth add-cmd <name> --name <module:action>
-# mooth 全量用法（八命令、生成后收尾、验证闭环）见 .claude/skills/mooth/，AI 自动触发或 /mooth
+# 模块退役/清单修复（remove 依赖非零会拒绝并列调用方；数据面不碰库）
+mooth remove-module <name>            # 删整树+重生成清单（--dry-run 预演）
+mooth regen-manifest                  # 清单损坏/漂移修复（幂等可重跑）
+# mooth 全量用法（十命令、生成后收尾、验证闭环）见 .claude/skills/mooth/，AI 自动触发或 /mooth
 # 配置
 # 配置文件：storage/config/config.toml
 # 远程配置：./main -conf=https://www.domain.com/app/config.toml
@@ -52,8 +55,8 @@ modules/           → 领域模块（职责分工一级轴）
   account/         → 用户·角色·权限（模板自带）
     userapi/ adminapi/ openapi/   → 面（public，薄：面壳 main.go + 域子包 router+controller）
     internal/{service,core?,model,dao,cache,attr,filter,ecode} → 模块私有
-    internal/middleware/          → 模块中间件（openapi/ 面专属：签名/限流/请求缓存）
-    facade.go      → IFacade 接口 + var Facade 单例 + 私有实现（跨模块唯一契约）
+    internal/middleware/          → 模块中间件（openapi/ 面专属：签名/鉴权；面级件限流/缓存归端口 openapiport 装配）
+    facade.go      → IFacade 接口 + var Facade 单例 + 私有实现（跨模块唯一契约：只读查询 + 鉴权组合件工厂）
   example/         → 示例模块（脚手架范本）
   modules.go       → fwmod.IModule（framework/module 包）切片循环装配，Register + Release 双向闭环（mooth 独占维护，无人手工编辑）
 internal/          → 平台层（零模块 import，守护测试强制；otel SDK 只进 internal/telemetry）

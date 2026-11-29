@@ -1,5 +1,5 @@
 // Package api 审计日志查询面（production-ready item 8）：GET /audits 分页查询，
-// 由 account 模块代挂进管理端受保护组（health 同构；spec §9.9 装配清单）。
+// 由 account 模块代挂进管理端受保护组（health 同构； 装配清单）。
 // 审计表为平台 store（internal/store/auditstore），无模块归属——查询面落
 // shared（跨领域横切），直读平台 store。
 package api

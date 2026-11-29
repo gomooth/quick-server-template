@@ -10,7 +10,7 @@ import (
 	"server-api/modules/account/internal/model"
 )
 
-// registerMigration 登记模块迁移：表所有权归模块（spec §9.9 分布式迁移），
+// registerMigration 登记模块迁移：表所有权归模块（ 分布式迁移），
 // 操作模型即 DDL 权威（迁移侧副本已废除，单一定义）。
 func registerMigration() {
 	registry.RegisterMigration(migrate)
@@ -38,7 +38,7 @@ func migrate(ctx context.Context) error {
 		}
 	}
 
-	// 遗留索引清理（幂等，spec 2026-11-28 user-roles 组合索引设计）：user_roles
+	// 遗留索引清理（幂等）：user_roles
 	// 曾用两个单列 uniqueIndex（每角色全系统仅一用户、INSERT IGNORE 静默丢行），
 	// 组合索引 uk_genre_user 建好后删除遗留单列索引；新库无此索引，跳过。
 	for _, legacy := range []string{"idx_user_roles_genre", "idx_user_roles_user_id"} {

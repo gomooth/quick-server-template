@@ -1,5 +1,5 @@
 // Package consumer example 模块消费者面（薄：引擎无关的处理器声明，
-// spec §8）；topic 词汇表在 internal/core（消费与生产共享），
+// ）；topic 词汇表在 internal/core（消费与生产共享），
 // 引擎构造统一走平台 engines.go 注册表。
 package consumer
 

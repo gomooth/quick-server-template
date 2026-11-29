@@ -53,19 +53,24 @@ tokenStr, err := tk.ToString(ctx)
 
 ## 中间件（路由组挂载，见各面路由文件）
 
-组合单点在 `modules/account/internal/helper/guard.go`——改端口安全策略只动 guard，勿在路由处内联重复：
+组合单点在 `modules/account/internal/helper/guard.go`（openapi 面在 `internal/middleware/openapi/guard.go`）——**单实现双出口**：
+
+- **account 模块内**（自有面/域）：用 `helper.AdminGuard()/UserGuard()` 单点
+- **其他模块**（跨模块，R2 只准 facade 根包）：用 `account.Facade.AdminGuard()/UserGuard()`
+
+改端口安全策略只动 guard 单点，勿在路由处内联重复：
 
 ```go
-// 管理端（RESTFul+JWT+RoleSuper，多地登录）
+// account 模块内（管理端 RESTFul+JWT+RoleSuper，多地登录）
 ra := router.Group("/admin", helper.AdminGuard()...)
 ```
 
 ```go
-// 用户端（RESTFul+JWT+RoleUser，单端登录）
-ru := router.Group("/user", helper.UserGuard()...)
+// 其他模块的面壳/域 router（用户端 RESTFul+JWT+RoleUser，单端登录）
+protected := router.Group("/orders", account.Facade.UserGuard()...)
 ```
 
-公开接口（如登录 `/admin/auth/tokens`、`/user/auth/tokens`）不加这两个中间件。
+公开接口（如登录 `/admin/auth/tokens`、`/user/auth/tokens`）不加这两个中间件；mooth TEMPLATE_LAYOUT_V5 起面壳模板预建受保护组、gen-api 默认挂 `protected`（显式公开走 `--public`，V4 面壳触发升级门禁）。
 
 ## JWT 解析选项与续期
 

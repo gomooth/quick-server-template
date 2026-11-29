@@ -1,5 +1,5 @@
-// Package archtest 架构守护测试（spec §11）：import 白名单红线，防模块化单体的边界风化。
-// 规则集即 spec §8 的 import 白名单表——违规即红，CI 非 negotiable。
+// Package archtest 架构守护测试：import 白名单红线，防模块化单体的边界风化。
+// 规则集即 的 import 白名单表——违规即红，CI 非 negotiable。
 package archtest
 
 import (
@@ -71,7 +71,7 @@ func faceOf(pkg string) (module, face string, ok bool) {
 	return m[1], m[2], true
 }
 
-// R1（spec §9.9）：平台层 internal/* 禁止 import 任何模块（零例外）。
+// R1：平台层 internal/* 禁止 import 任何模块（零例外）。
 func TestPlatformNoModuleImport(t *testing.T) {
 	for pkg, ds := range loadDeps(t) {
 		if !strings.HasPrefix(pkg, "server-api/internal/") {
@@ -85,7 +85,7 @@ func TestPlatformNoModuleImport(t *testing.T) {
 	}
 }
 
-// R2（spec §8）：模块间只准 import 对方 facade 根包（server-api/modules/<name> 精确路径），
+// R2：模块间只准 import 对方 facade 根包（server-api/modules/<name> 精确路径），
 // 任何子包（internal/面）跨模块 import 即违规。cmd/（装配层）与 modules 根清单豁免。
 func TestCrossModuleOnlyFacade(t *testing.T) {
 	for pkg, ds := range loadDeps(t) {
@@ -110,7 +110,7 @@ func TestCrossModuleOnlyFacade(t *testing.T) {
 	}
 }
 
-// R3（spec §8）：能力包互不依赖（同模块内 internal/service/* 各面隔离）。
+// R3：能力包互不依赖（同模块内 internal/service/* 各面隔离）。
 func TestServicePackagesIsolated(t *testing.T) {
 	for pkg, ds := range loadDeps(t) {
 		if serviceRe.FindStringSubmatch(pkg) == nil {
@@ -124,7 +124,7 @@ func TestServicePackagesIsolated(t *testing.T) {
 	}
 }
 
-// checkFacesDoNotImportFaces 实现 R4（spec §8）：面间互不 import（任何模块的面，包括同模块）。
+// checkFacesDoNotImportFaces 实现 R4：面间互不 import（任何模块的面，包括同模块）。
 // 同面族豁免：同 module + 同 face 的根包/子包互引合法（如 userapi 根 import 自己的 userapi/helper）。
 // 返回违规描述列表。
 func checkFacesDoNotImportFaces(deps map[string][]string) []string {
@@ -145,7 +145,7 @@ func checkFacesDoNotImportFaces(deps map[string][]string) []string {
 	return violations
 }
 
-// R4（spec §8）：面间互不 import（任何模块的面，包括同模块；同面族根/子包互引豁免）。
+// R4：面间互不 import（任何模块的面，包括同模块；同面族根/子包互引豁免）。
 func TestFacesDoNotImportFaces(t *testing.T) {
 	if vs := checkFacesDoNotImportFaces(loadDeps(t)); len(vs) > 0 {
 		for _, v := range vs {
@@ -154,7 +154,7 @@ func TestFacesDoNotImportFaces(t *testing.T) {
 	}
 }
 
-// checkBusinessNoFaceImport 实现 R5（spec §8）：业务包（modules/*/internal/**）不依赖任何面。
+// checkBusinessNoFaceImport 实现 R5：业务包（modules/*/internal/**）不依赖任何面。
 // 面含根包（consumer 平铺叶子即根包形态），核心红线 core→consumer 由此机器强制。返回违规描述列表。
 func checkBusinessNoFaceImport(deps map[string][]string) []string {
 	var violations []string
@@ -173,7 +173,7 @@ func checkBusinessNoFaceImport(deps map[string][]string) []string {
 	return violations
 }
 
-// R5（spec §8）：业务包（modules/*/internal/**）不依赖任何面。
+// R5：业务包（modules/*/internal/**）不依赖任何面。
 func TestBusinessNoFaceImport(t *testing.T) {
 	if vs := checkBusinessNoFaceImport(loadDeps(t)); len(vs) > 0 {
 		for _, v := range vs {
@@ -266,7 +266,7 @@ func TestCheckFacesDoNotImportFacesSynthetic(t *testing.T) {
 	}
 }
 
-// —— R6/R7/R8 模块协议守护（源码文本扫描，spec 2026-11-28-facade-module-protocol §4.5）：——
+// —— R6/R7/R8 模块协议守护（源码文本扫描）：——
 // 与 R1-R5 的 import 图机制不同，这三条管「import 路径合法但用途违规」的文本级红线：
 // 手建目录漏 var Module 协议、清单外消费他模块 .Module、测试外换 .Facade 替身。
 
@@ -287,7 +287,7 @@ func projectRoot(t *testing.T) string {
 	return root
 }
 
-// checkModuleProtocol 实现 R6（spec 2026-11-28-facade-module-protocol §4.5）：
+// checkModuleProtocol 实现 R6：
 // modules/*/ 每个模块根包必须暴露 `var Module <别名>.IModule`（mooth 产出即携带；
 // 漏了它 = 手建目录绕过协议，清单无从装配）。逐模块目录聚合读根包非 _test.go 的
 // .go 文件，任一命中即合规（Go 不可见的 `.`/`_` 前缀目录不算模块）。返回违规描述列表。
@@ -324,13 +324,13 @@ func checkModuleProtocol(root string) []string {
 		}
 		if !declared {
 			violations = append(violations, fmt.Sprintf(
-				"模块 %s 根包未声明 var Module <别名>.IModule（spec 2026-11-28-facade-module-protocol §4.5）", e.Name()))
+				"模块 %s 根包未声明 var Module <别名>.IModule", e.Name()))
 		}
 	}
 	return violations
 }
 
-// R6（spec 2026-11-28-facade-module-protocol §4.5）：modules/*/ 每个模块根包必须暴露 var Module。
+// R6：modules/*/ 每个模块根包必须暴露 var Module。
 func TestModuleRootProtocol(t *testing.T) {
 	if vs := checkModuleProtocol(projectRoot(t)); len(vs) > 0 {
 		for _, v := range vs {
@@ -339,7 +339,7 @@ func TestModuleRootProtocol(t *testing.T) {
 	}
 }
 
-// checkModuleUsageOutsideManifest 实现 R7（spec 2026-11-28-facade-module-protocol §4.5）：
+// checkModuleUsageOutsideManifest 实现 R7：
 // modules/modules.go 清单是 Module 唯一合法消费点——清单之外的 modules/ 源码出现
 // `包名.Module` 限定引用即违规；_test.go 不参与。返回违规描述列表。
 func checkModuleUsageOutsideManifest(root string) []string {
@@ -364,7 +364,7 @@ func checkModuleUsageOutsideManifest(root string) []string {
 		}
 		if moduleRefRe.Match(data) {
 			violations = append(violations, fmt.Sprintf(
-				"%s 引用了模块级 Module（清单 modules.go 之外禁用，spec 2026-11-28-facade-module-protocol §4.5）",
+				"%s 引用了模块级 Module（清单 modules.go 之外禁用）",
 				strings.TrimPrefix(path, root+string(filepath.Separator))))
 		}
 		return nil
@@ -375,7 +375,7 @@ func checkModuleUsageOutsideManifest(root string) []string {
 	return violations
 }
 
-// R7（spec 2026-11-28-facade-module-protocol §4.5）：清单外源码禁止引用他模块 .Module。
+// R7：清单外源码禁止引用他模块 .Module。
 func TestModuleUsageOnlyInManifest(t *testing.T) {
 	if vs := checkModuleUsageOutsideManifest(projectRoot(t)); len(vs) > 0 {
 		for _, v := range vs {
@@ -384,7 +384,7 @@ func TestModuleUsageOnlyInManifest(t *testing.T) {
 	}
 }
 
-// checkFacadeAssignOutsideTests 实现 R8（spec 2026-11-28-facade-module-protocol §4.5）：
+// checkFacadeAssignOutsideTests 实现 R8：
 // 包级 Facade var 是测试替身唯一换点——非 _test.go 源码对 `.Facade` 赋值即违规
 // （== 比较与取值读取不命中）。扫全仓 .go 源码（跳过 .git 等隐藏目录与 vendor）。
 // 返回违规描述列表。
@@ -409,7 +409,7 @@ func checkFacadeAssignOutsideTests(root string) []string {
 		}
 		if facadeAssignRe.Match(data) {
 			violations = append(violations, fmt.Sprintf(
-				"%s 对 .Facade 赋值（替身仅 _test.go 可换，spec 2026-11-28-facade-module-protocol §4.5）",
+				"%s 对 .Facade 赋值（替身仅 _test.go 可换）",
 				strings.TrimPrefix(path, root+string(filepath.Separator))))
 		}
 		return nil
@@ -420,7 +420,7 @@ func checkFacadeAssignOutsideTests(root string) []string {
 	return violations
 }
 
-// R8（spec 2026-11-28-facade-module-protocol §4.5）：非测试源码禁止对 .Facade 赋值。
+// R8：非测试源码禁止对 .Facade 赋值。
 func TestFacadeAssignOnlyInTests(t *testing.T) {
 	if vs := checkFacadeAssignOutsideTests(projectRoot(t)); len(vs) > 0 {
 		for _, v := range vs {
@@ -429,7 +429,7 @@ func TestFacadeAssignOnlyInTests(t *testing.T) {
 	}
 }
 
-// —— 合成树单测（R6/R7/R8，spec 2026-11-28-facade-module-protocol §4.5）：——
+// —— 合成树单测（R6/R7/R8）：——
 // 这三条守护是源码文本扫描（与 R1-R5 的 import 图不同机制），合成用例把假模块
 // 源码落盘临时目录、以该目录为 root 走真实扫描路径，钉死判定语义（豁免边界与
 // 防误报），防守护空转回退。
@@ -613,5 +613,52 @@ func TestCheckFacadeAssignOutsideTestsSynthetic(t *testing.T) {
 				t.Fatalf("违规数 = %d, want = %d：%v", len(vs), tc.want, vs)
 			}
 		})
+	}
+}
+
+// R9（B 波 spec D4/D5.5）：模块面壳禁挂面级中间件（零 router.Use）——
+// 面级件归端口装配（openapi 面住 internal/server/openapiport；user/admin
+// 经 registry.RegisterPortMiddleware 注册、端口 setup 取挂），面壳只组合
+// 域 Register 与受保护组。gin Use 只覆盖后续注册的路由、面挂载序 =
+// modules.go 清单序（mooth 字母序）不可依赖——字母序先于 account 的面
+// 曾静默丢端口缓存（B 波根除的语义分叉，守护防回潮）。
+func TestFaceShellNoPortMiddlewareUse(t *testing.T) {
+	root, err := testhelper.FindProjectRoot()
+	if err != nil {
+		t.Fatalf("find project root: %v", err)
+	}
+
+	patterns := []string{
+		"modules/*/userapi/main.go",
+		"modules/*/adminapi/main.go",
+		"modules/*/openapi/main.go",
+	}
+	checked := 0
+	for _, p := range patterns {
+		files, err := filepath.Glob(filepath.Join(root, p))
+		if err != nil {
+			t.Fatalf("glob %s: %v", p, err)
+		}
+		for _, f := range files {
+			checked++
+			src, err := os.ReadFile(f)
+			if err != nil {
+				t.Fatalf("read %s: %v", f, err)
+			}
+			// 逐行扫非注释行（终审 Minor #4：注释提及 router.Use 合法——
+			// 代码行照抓，守护精度提升不降强度）
+			for _, line := range strings.Split(string(src), "\n") {
+				trimmed := strings.TrimSpace(line)
+				if trimmed == "" || strings.HasPrefix(trimmed, "//") {
+					continue
+				}
+				if strings.Contains(line, "router.Use(") {
+					t.Errorf("面壳 %s 非注释行含 router.Use（面级件归端口装配，面壳禁挂——B 波 spec D4）:\n%s", f, line)
+				}
+			}
+		}
+	}
+	if checked == 0 {
+		t.Fatal("守护空转：未扫描到任何面壳文件（glob 模式失效？）")
 	}
 }

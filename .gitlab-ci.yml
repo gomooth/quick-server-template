@@ -30,11 +30,12 @@ test:
     - go build ./...
     - make test   # 本地与 CI 共用口径（含 archtest 与全部重档用例）
 
-# golangci-lint：分诊期报告不阻断（allow_failure；翻阻断时钉镜像 tag。
-# 官方镜像 CGO/类型检查可能有噪音——分诊期容忍，只看报告增量）
+# golangci-lint：分诊期报告不阻断（allow_failure）；镜像钉 v2.15.0 防漂移
+# （分诊期增量对比才有意义，升级时显式改 tag）。官方镜像 CGO/类型检查
+# 可能有噪音——分诊期容忍，只看报告增量）
 golangci:
   stage: test
-  image: golangci/golangci-lint:latest
+  image: golangci/golangci-lint:v2.15.0
   allow_failure: true
   script: [golangci-lint run]
 

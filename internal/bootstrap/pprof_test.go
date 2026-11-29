@@ -9,7 +9,7 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
-// TestPProfEndpoints 验证 pprof mux 的端点可用（终审 deferred：goroutineleak
+// TestPProfEndpoints 验证 pprof mux 的端点可用（goroutineleak
 // 检查需 pprof 端点，此前未挂载）。
 func TestPProfEndpoints(t *testing.T) {
 	mux := newPProfMux()

@@ -61,7 +61,7 @@ func (s *server) Start(_ context.Context) error {
 	}()
 
 	// 监听配置文件所在目录而非文件本身：编辑器原子保存（rename/删除重建）会更换 inode，
-	// 文件级监听随之静默失效；目录监听 + 文件名过滤在所有平台都稳定（spec §13-9）
+	// 文件级监听随之静默失效；目录监听 + 文件名过滤在所有平台都稳定
 	if err := s.watcher.Add(filepath.Dir(s.filename)); nil != err {
 		return err
 	}

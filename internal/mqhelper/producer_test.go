@@ -38,7 +38,7 @@ func TestGetProducerWithoutAddrs(t *testing.T) {
 }
 
 // TestGetProducerAfterShutdown 验证关闭后 GetProducer 返回 error 而非已关闭实例。
-// 历史缺陷（spec §13-8）：producer 关闭后单例不清空，GetProducer 仍返回已关闭实例。
+// 历史缺陷：producer 关闭后单例不清空，GetProducer 仍返回已关闭实例。
 // 假工厂形态（懒构造语义不变，不真实建连）。
 func TestGetProducerAfterShutdown(t *testing.T) {
 	t.Cleanup(func() { unregisterProducerForTest("test-shutdown") })
