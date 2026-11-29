@@ -185,6 +185,9 @@ func TestTraceDisabledLogHasNoTraceFields(t *testing.T) {
 // 消费侧提取契约经公共 propagator 还原同一 TraceID（消费 span 可挂链）。
 // redis 不可达时环境门控跳过（参照 mqhelper 测试先例）。
 func TestTraceMQRedisProducerMessageCarriesTraceparent(t *testing.T) {
+	if testing.Short() {
+		t.Skip("heavy tier：cache/redis 集成用例，-short 单测档跳过")
+	}
 	enableTraceInMemory(t)
 
 	// MQ 原生地址优先；本地精简配置常缺 [consumer.redis]，回退 [data.redis]

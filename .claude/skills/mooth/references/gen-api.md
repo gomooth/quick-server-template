@@ -32,10 +32,10 @@ modules/order/internal/service/user/product/{service,request,response}.go
 
 ## 生成后收尾（两件必做）
 
-1. **gofmt**——gen-api 产物是 4 空格缩进、未经 gofmt（new-module/gen-repo 会自动格式化，gen-api 不会）。以 client=user、模块 order、域 product 为例（按上节命名规则代入实际值；admin → `adminapi`，openapi 面壳与能力包同名 `openapi`）：
+1. **goimports**——gen-api 产物是 4 空格缩进、未经 gofmt（new-module/gen-repo 会自动格式化，gen-api 不会）。以 client=user、模块 order、域 product 为例（按上节命名规则代入实际值；admin → `adminapi`，openapi 面壳与能力包同名 `openapi`；含 import 排序；未安装先 `go install golang.org/x/tools/cmd/goimports@latest`）：
 
    ```bash
-   gofmt -w modules/order/userapi/product/ modules/order/internal/service/user/product/
+   goimports -w modules/order/userapi/product/ modules/order/internal/service/user/product/
    ```
 
 2. **路由挂载**——域 `Register` 不自动注入，在面壳 `main.go` 的 NOTE 锚处 import + 调用：

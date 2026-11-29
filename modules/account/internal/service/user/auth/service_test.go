@@ -10,8 +10,9 @@ import (
 	"server-api/modules/account/internal/model"
 	"server-api/testhelper"
 
-	"github.com/gin-gonic/gin"
 	"net/http/httptest"
+
+	"github.com/gin-gonic/gin"
 
 	"github.com/gomooth/utils/userutil"
 

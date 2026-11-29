@@ -89,7 +89,7 @@ CI 只依赖 Makefile 这一可移植命令层（任一平台 runner 直调）�
 | 测试 | `make test`（或 `go vet ./...` + `go test ./... -count=1`） | `CGO_ENABLED=1`（gorm sqlite(mattn) 行为测试需 CGO） |
 | 构建 | `make build`（镜像产物走 `make build:linux`） | `CGO_ENABLED=0`（镜像 make build:linux 的 CGO=0 路径） |
 
-模板自带 `.gitlab-ci.yml`（GitLab 克隆即用）；GitHub 与其他平台（CODING/Gitee/Gitea/Jenkins 等）不逐个落文件，照上表自建即可。
+模板自带 `.gitlab-ci.yml`（GitLab 克隆即用），三段门禁：gate（fmt/import 双空 + vet + `go test -short` 单测档，零设施；与 `.githooks/pre-commit` 本地闸逐一同款）→ test（redis service + `cp config.ci.toml config.toml` + `make test` 全量）→ golangci-lint（分诊期 `allow_failure` 报告不阻断）。GitLab services 经服务主机名 `redis:6379` 可达（127.0.0.1 不通），test job 拷 CI 配置后统一改写地址。其他平台（GitHub/CODING/Gitee/Gitea/Jenkins 等）照上表自建薄壳。
 
 ## 版本管理
 

@@ -2,11 +2,12 @@ package queuer
 
 import (
 	"context"
-	goredis "github.com/redis/go-redis/v9"
-	"github.com/alicebob/miniredis/v2"
 	"strconv"
 	"sync/atomic"
 	"testing"
+
+	"github.com/alicebob/miniredis/v2"
+	goredis "github.com/redis/go-redis/v9"
 
 	"server-api/internal/config"
 	"server-api/internal/global"
@@ -34,7 +35,7 @@ func (r *replayRecorder) producer() mq.IProducer {
 
 type replayProducer struct{ rec *replayRecorder }
 
-func (p *replayProducer) Start(ctx context.Context) error   { return nil }
+func (p *replayProducer) Start(ctx context.Context) error    { return nil }
 func (p *replayProducer) Shutdown(ctx context.Context) error { return nil }
 func (p *replayProducer) Produce(ctx context.Context, dest string, message []byte, _ ...mq.ProduceOption) error {
 	p.rec.calls.Add(1)

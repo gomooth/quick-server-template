@@ -22,6 +22,7 @@ git push -u origin main
 ## 编译
 
 ```shell
+make hooks               # 可选：启用 pre-commit 本地闸（goimports/vet/单测档）
 make build              # 本地编译，产物 main
 make build:linux        # Linux 发行版（upx 压缩，产物入 .dist）
 ```

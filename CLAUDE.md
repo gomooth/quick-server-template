@@ -15,6 +15,9 @@ make build                    # 本地构建
 make build:linux              # 构建Linux版本（UPX压缩）
 make build:linux version=v1.0 # 指定版本号
 make clean                    # 清理构建产物
+make fmt                      # 格式化（goimports，pre-commit/CI gate 同款）
+make vet                      # 静态检查（pre-commit/CI gate 同款）
+make hooks                    # 启用 pre-commit 本地闸（可选，一次性）
 
 ./main                        # 启动所有服务（三端口+cron+consumer）
 ./main -mode=user             # 只启动用户端端口（:8000）

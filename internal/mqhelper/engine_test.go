@@ -15,10 +15,10 @@ type fakeConsumeServer struct{}
 func (f *fakeConsumeServer) Register(dest string, handler mq.IHandler, opts ...mq.RegisterOption) error {
 	return nil
 }
-func (f *fakeConsumeServer) Start(ctx context.Context) error  { return nil }
-func (f *fakeConsumeServer) Shutdown(ctx context.Context) error { return nil }
+func (f *fakeConsumeServer) Start(ctx context.Context) error       { return nil }
+func (f *fakeConsumeServer) Shutdown(ctx context.Context) error    { return nil }
 func (f *fakeConsumeServer) HealthCheck(ctx context.Context) error { return nil }
-func (f *fakeConsumeServer) Count() uint { return 0 }
+func (f *fakeConsumeServer) Count() uint                           { return 0 }
 
 // TestRegisterAndBuild 注册后可按名构造出工厂产出物。
 func TestRegisterAndBuild(t *testing.T) {

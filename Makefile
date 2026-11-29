@@ -28,6 +28,20 @@ build:
 test:
 	$(GO_CMD) test ./... -count=1
 
+# 格式化（gofmt 超集：含 import 排序与分组修正）
+fmt:
+	@command -v goimports >/dev/null 2>&1 || { echo "未安装 goimports：go install golang.org/x/tools/cmd/goimports@latest"; exit 1; }
+	goimports -w .
+
+# 静态检查（CI gate job 同款）
+vet:
+	$(GO_CMD) vet ./...
+
+# 启用 pre-commit 本地闸（一次性 opt-in；跳过某次提交用 git commit --no-verify）
+hooks:
+	git config core.hooksPath .githooks
+	@echo "pre-commit 本地闸已启用（.githooks/pre-commit；紧急提交可 git commit --no-verify 跳过）"
+
 # 构建当前平台
 build\:linux:
 	#CGO_ENABLED=1 CC=x86_64-linux-musl-gcc CGO_LDFLAGS="-static" GOOS=linux GOARCH=amd64 $(GO_BUILD_COMPRESSION) -o $(BINARY_NAME) && upx $(BINARY_NAME)

@@ -3,12 +3,13 @@ package crontab
 import (
 	"context"
 	"errors"
-	gormsqlite "gorm.io/driver/sqlite"
-	"gorm.io/gorm"
 	"path/filepath"
 	"strings"
 	"testing"
 	"time"
+
+	gormsqlite "gorm.io/driver/sqlite"
+	"gorm.io/gorm"
 
 	"server-api/internal/config"
 	"server-api/internal/database"
@@ -39,6 +40,8 @@ func TestMain(m *testing.M) { testhelper.RunMain(m, testhelper.SetupTestWithDB) 
 func TestFailedSaverForBindsJobName(t *testing.T) {
 	db, err := global.Database().Get("platform")
 	require.NoError(t, err)
+	// 测试路径不自跑注册迁移链——本用例所需表自建（先例 :TestFailedSaverPersistsUnderJobSpan）
+	require.NoError(t, db.AutoMigrate(failedstore.MigrateModels()...))
 
 	s := New(context.Background()).(*server)
 	fn := s.failedSaverFor("test.fail-job")
@@ -109,6 +112,8 @@ func TestFailedSaverPersistsUnderCancelledCtx(t *testing.T) {
 
 	db, err := global.Database().Get("platform")
 	require.NoError(t, err, "platform 连接应可用")
+	// 测试路径不自跑注册迁移链——本用例所需表自建（先例 :TestFailedSaverPersistsUnderJobSpan）
+	require.NoError(t, db.AutoMigrate(failedstore.MigrateModels()...))
 	cleanFailedJobs := func() {
 		_ = db.Exec("DELETE FROM failed_jobs WHERE job_name = ?", "job-cancelled").Error
 	}
@@ -181,6 +186,8 @@ func TestFailedSaverSpanThroughGlobalDB(t *testing.T) {
 
 	db, err := global.Database().Get("platform")
 	require.NoError(t, err)
+	// 测试路径不自跑注册迁移链——本用例所需表自建（先例 :TestFailedSaverPersistsUnderJobSpan）
+	require.NoError(t, db.AutoMigrate(failedstore.MigrateModels()...))
 
 	ctx, round := pkgtelemetry.Tracer("job").Start(context.Background(), "fake-round-span")
 	defer round.End()

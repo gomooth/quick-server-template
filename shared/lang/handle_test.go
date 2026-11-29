@@ -5,9 +5,9 @@ package lang
 
 import (
 	"context"
-	"testing"
-	"sync"
 	"strings"
+	"sync"
+	"testing"
 
 	"server-api/internal/config"
 	"server-api/internal/global"
@@ -59,6 +59,9 @@ func setupRecorder(t *testing.T) *tracetest.SpanRecorder {
 // TestLangHandlePropagatesSpan 请求 ctx 传入 langHandle 后，语言缓存查询
 // （redis get，无值返空串无妨）的 span 以请求 span 为父。
 func TestLangHandlePropagatesSpan(t *testing.T) {
+	if testing.Short() {
+		t.Skip("heavy tier：cache/redis 集成用例，-short 单测档跳过")
+	}
 	if err := testhelper.SetupTest(); err != nil {
 		t.Fatalf("SetupTest 失败: %v", err)
 	}
@@ -94,6 +97,9 @@ func TestLangHandlePropagatesSpan(t *testing.T) {
 // code)——并发不同 code 的查询各自取值（固定键会把首个请求的返回值发给
 // 所有 waiter：错误文案串号，reviewer 发现的既有 bug）。
 func TestLangHandleConcurrentDistinctCodes(t *testing.T) {
+	if testing.Short() {
+		t.Skip("heavy tier：cache/redis 集成用例，-short 单测档跳过")
+	}
 	if err := testhelper.SetupTest(); err != nil {
 		t.Fatalf("SetupTest 失败: %v", err)
 	}

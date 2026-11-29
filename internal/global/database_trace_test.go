@@ -69,6 +69,9 @@ func hasRedisSpan(recorder *tracetest.SpanRecorder, name string) bool {
 // Trace 开（RedisSpan）时 StringCacheManager 查询产生 redis get span、
 // Locker 加锁产生 redis 命令 span。
 func TestCacheAndLockerProduceRedisSpan(t *testing.T) {
+	if testing.Short() {
+		t.Skip("heavy tier：cache/redis 集成用例，-short 单测档跳过")
+	}
 	if err := testhelper.SetupTest(); err != nil {
 		t.Fatalf("SetupTest 失败: %v", err)
 	}

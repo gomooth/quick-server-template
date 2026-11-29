@@ -25,10 +25,10 @@ var ErrProducerNotConfigured = errors.New("mq producer not configured")
 type ProducerFactory func() (mq.IProducer, error)
 
 var (
-	producerMu        sync.Mutex
-	producerRegistry  = map[string]ProducerFactory{}
-	producer          mq.IProducer
-	producerShutdown  bool
+	producerMu       sync.Mutex
+	producerRegistry = map[string]ProducerFactory{}
+	producer         mq.IProducer
+	producerShutdown bool
 )
 
 // RegisterProducer 登记生产者工厂（重复注册 panic：装配错误启动期暴露）。

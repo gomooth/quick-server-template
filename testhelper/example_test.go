@@ -17,6 +17,10 @@ func TestExampleSetup(t *testing.T) {
 func TestExampleSetupWithDB(t *testing.T) {
 	// 如果数据库不可用，在CI中跳过
 	testhelper.SkipIfCI(t)
+	// -short 单测档：重档设施短路返回错误，本用例即重档行为示范——跳过
+	if testing.Short() {
+		t.Skip("heavy tier：SetupTestWithDB 集成档，-short 单测档跳过")
+	}
 
 	// 为集成测试设置包含数据库的环境
 	if err := testhelper.SetupTestWithDB(); err != nil {

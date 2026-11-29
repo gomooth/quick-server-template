@@ -33,6 +33,19 @@ func NewUser() IUser {
 	}
 }
 
+// insertIgnore 按 dialector 返回「重复行静默忽略」插入子句
+// （mysql=INSERT IGNORE / sqlite=INSERT OR IGNORE / postgres=ON CONFLICT DO NOTHING）。
+func insertIgnore(db *gorm.DB) []clause.Expression {
+	switch db.Dialector.Name() {
+	case "sqlite":
+		return []clause.Expression{clause.Insert{Modifier: "OR IGNORE"}}
+	case "postgres":
+		return []clause.Expression{clause.OnConflict{DoNothing: true}}
+	default: // mysql
+		return []clause.Expression{clause.Insert{Modifier: "IGNORE"}}
+	}
+}
+
 func (u *user) Create(ctx context.Context, genres []int8, record *model.User, stat *model.UserStat) error {
 	if record.ID > 0 || len(genres) == 0 {
 		return xerror.NewXCode(xcode.DBRequestParamError)
@@ -58,7 +71,7 @@ func (u *user) Create(ctx context.Context, genres []int8, record *model.User, st
 				UserID: record.ID,
 			})
 		}
-		if err := tx.Clauses(clause.Insert{Modifier: "IGNORE"}).CreateInBatches(roles, 100).Error; err != nil {
+		if err := tx.Clauses(insertIgnore(tx)...).CreateInBatches(roles, 100).Error; err != nil {
 			return xerror.WrapWithXCode(err, xcode.DBFailed)
 		}
 
@@ -141,7 +154,7 @@ func (u *user) CreateAndBindThirdUser(ctx context.Context, genres []int8, record
 				UserID: record.ID,
 			})
 		}
-		if err := tx.Clauses(clause.Insert{Modifier: "IGNORE"}).
+		if err := tx.Clauses(insertIgnore(tx)...).
 			CreateInBatches(roles, 100).Error; err != nil {
 			return xerror.WrapWithXCode(err, xcode.DBFailed)
 		}

@@ -89,10 +89,10 @@ func TestListAndMarkListenerFailures(t *testing.T) {
 	ctx := context.Background()
 	for i := 1; i <= 3; i++ {
 		require.NoError(t, failedstore.SaveListenerFailure(ctx, db, failedstore.ListenerFailure{
-			Group:   "fl-test-group",
-			Topic:   fmt.Sprintf("fl-test-topic-%d", i),
-			Msg:     fmt.Sprintf("msg-%d", i),
-			Reason:  "boom",
+			Group:  "fl-test-group",
+			Topic:  fmt.Sprintf("fl-test-topic-%d", i),
+			Msg:    fmt.Sprintf("msg-%d", i),
+			Reason: "boom",
 		}))
 	}
 	require.NoError(t, failedstore.SaveJobFailure(ctx, db, failedstore.JobFailure{

@@ -9,9 +9,10 @@ paths:
 ## API 分层规则
 
 ```
-modules/<模块>/<面>/<域>/（域目录，内聚）+ internal/service/<面>/（能力）
-  router.go       # 路由分组（导出 Register(gin.IRouter)）
+modules/<模块>/<面>/<域>/                    # 域目录（面侧；生成基线 2 件，生长见「域生长规则」）
+  router.go       # 路由分组（导出 Register(gin.IRouter)；恒在——面壳组合锚点）
   controller.go   # 控制器
+modules/<模块>/internal/service/<面>/<域>/   # 能力包（镜像；生成基线 3 件）
   request.go      # 请求参数模型
   response.go     # 响应模型
   service.go      # 业务逻辑
@@ -21,6 +22,18 @@ modules/<模块>/<面>/<域>/（域目录，内聚）+ internal/service/<面>/�
 - `controller` 仅负责接收请求参数，封装响应，基础参数校验，以及流程流转
 - `service` 负责业务逻辑实现
 - 请求参数必须实现 `validator.IValidator` 接口
+
+### 域生长规则
+
+- 生长优先级：①**拆子域优先**——域职责扩张（新资源/子域）→ 新建
+  `<面>/<子域>/`（router + controller + 镜像 service 三件套），面壳
+  `main.go` NOTE 锚加一行组合；②**域内文件弹性兜底**——同质动作多 →
+  拆 `controller_<动作组>.go`（同包、同一 `Controller` type），
+  service 侧 `request_<x>.go` / `response_<x>.go` 同理；③`router.go`
+  恒在（Register 是面壳组合锚点，禁止并入其他文件）
+- mooth 相容：gen-api 只写五个固定基线文件、不扫描不清理域目录——
+  `controller_*.go` 等手写生长文件对脚手架不可见；**域一旦手写生长，
+  不再对它重跑 gen-api**（会覆盖基线文件回骨架、重置路由接线）
 
 ### 端口选择规则：user / admin / openapi
 

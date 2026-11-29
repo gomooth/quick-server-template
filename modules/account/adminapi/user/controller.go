@@ -1,12 +1,13 @@
 package user
 
 import (
+	svc "server-api/modules/account/internal/service/admin/user"
+
 	"github.com/gin-gonic/gin"
 	"github.com/gomooth/pkg/http/restful"
 	"github.com/gomooth/utils/valutil"
 	"github.com/gomooth/xerror"
 	"github.com/gomooth/xerror/xcode"
-	svc "server-api/modules/account/internal/service/admin/user"
 )
 
 type Controller struct{}

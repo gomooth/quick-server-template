@@ -37,6 +37,12 @@ paths:
 - 通用：`restful.NewResponse(ctx, restful.WithResponseErrorMsgHandler(lang.Handler()))`
 - 模块面内可直接 `helper.NewResponse(ctx, true)`（`modules/<模块>/internal/helper`）
 
+## 格式与 import 纪律
+
+- 提交前 `make fmt`（goimports -w .，gofmt 超集：格式 + import 排序与
+  分组修正）。CI gate job 与 pre-commit 本地闸均按 `goimports -l`
+  双空口径门禁
+
 ## 日志与链路追踪
 
 - **业务日志一律用 `slog.InfoContext(ctx, ...)` 等 `*Context` 形式**。判据：函数作用域内能拿到真实 ctx（形参 ctx / `c.Request.Context()`）才传——链路上的日志才会自动携带 `trace_id`/`span_id`（`[app.trace]` 开启时，行尾追加）。纯启动期/挂载期日志保持 `slog.Info`，不强包 Background。

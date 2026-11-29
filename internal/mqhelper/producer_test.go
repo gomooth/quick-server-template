@@ -9,9 +9,9 @@ import (
 	"server-api/testhelper"
 
 	"github.com/alicebob/miniredis/v2"
-	goredis "github.com/redis/go-redis/v9"
-	mqredis "github.com/gomooth/mq-redis"
 	"github.com/gomooth/mq"
+	mqredis "github.com/gomooth/mq-redis"
+	goredis "github.com/redis/go-redis/v9"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 )
@@ -19,12 +19,19 @@ import (
 // TestMain 统一初始化测试环境（配置+日志，无需 DB）。
 func TestMain(m *testing.M) { testhelper.RunMain(m, testhelper.SetupTest) }
 
-// TestGetProducerWithoutAddrs 验证未配置 Kafka 地址时返回哨兵错误
-// ErrProducerNotConfigured（冒烟测试经 errors.Is 判定走环境门控 skip）。
+// TestGetProducerWithoutAddrs 验证未配置 producer（engine 空、无 Kafka
+// 地址）时返回哨兵错误 ErrProducerNotConfigured（冒烟测试经 errors.Is
+// 判定走环境门控 skip）。显式固定 Engine——密闭化：哨兵分支不依赖
+// 任何 config 形态（本地无 [producer] 段 / fresh-clone engine="redis"）。
 func TestGetProducerWithoutAddrs(t *testing.T) {
-	saved := global.Config().Producer.Kafka.Addrs
+	savedEngine := global.Config().Producer.Engine
+	savedAddrs := global.Config().Producer.Kafka.Addrs
+	global.Config().Producer.Engine = ""
 	global.Config().Producer.Kafka.Addrs = nil
-	defer func() { global.Config().Producer.Kafka.Addrs = saved }()
+	defer func() {
+		global.Config().Producer.Engine = savedEngine
+		global.Config().Producer.Kafka.Addrs = savedAddrs
+	}()
 
 	_, err := GetProducer()
 	assert.ErrorIs(t, err, ErrProducerNotConfigured, "无 Kafka 配置时应返回哨兵 ErrProducerNotConfigured")
@@ -59,8 +66,8 @@ func TestGetProducerAfterShutdown(t *testing.T) {
 // 带字段：空结构体指针会被 Go 统一化（共享 zerobase 地址），Same/NotSame 失真。
 type fakeProducer struct{ id int }
 
-func (f *fakeProducer) Start(ctx context.Context) error             { return nil }
-func (f *fakeProducer) Shutdown(ctx context.Context) error           { return nil }
+func (f *fakeProducer) Start(ctx context.Context) error    { return nil }
+func (f *fakeProducer) Shutdown(ctx context.Context) error { return nil }
 func (f *fakeProducer) Produce(ctx context.Context, dest string, message []byte, opts ...mq.ProduceOption) error {
 	return nil
 }
@@ -181,4 +188,3 @@ func TestRedisProduceSmoke(t *testing.T) {
 	require.NoError(t, err)
 	require.Equal(t, int64(1), n, "produce 应落 redis 队列（成环 produce 半边）")
 }
-

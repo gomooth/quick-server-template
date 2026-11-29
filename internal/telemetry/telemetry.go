@@ -47,7 +47,7 @@ type otelProvider struct {
 var _ pkgtelemetry.Provider = (*otelProvider)(nil)
 
 func (p *otelProvider) TracerProvider() trace.TracerProvider { return p.tp }
-func (p *otelProvider) MeterProvider() metric.MeterProvider { return p.mp }
+func (p *otelProvider) MeterProvider() metric.MeterProvider  { return p.mp }
 
 // LoggerProvider 返回 nil（pkg 契约：可选信号，可能为 nil）。
 func (p *otelProvider) LoggerProvider() log.LoggerProvider { return nil }
