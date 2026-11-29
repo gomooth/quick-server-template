@@ -103,7 +103,7 @@ db_connect = "platform"   # 模块使用的数据库连接名（默认 platform�
 
 - 双出口独立门控：OTLP 看 `otlp_endpoint` 非空、Prometheus 看 `prom_addr` 非空（总开关 `enabled=false` 时两者皆无）。
 - **本段不支持热重载，改动需重启**：MeterProvider 装配期固化（与 `[app.trace]` 同口径）。
-- 指标族并存：平台打点（HTTP `http.server.requests`/`http.server.request.duration`、cron `cronjob.executions`、consumer `consumer.messages`）与 pkg 打点（`job.run.*` 等）经同一 otel 全局 MeterProvider 导出——Prometheus `/metrics` 同时渲染两族，OTLP 同理齐报。
+- 指标族并存：平台打点（HTTP `http.server.requests`/`http.server.request.duration`）与外部仓打点（`job.run.total{job_name,result}`（pkg，result 值域 success/error/panic）、`job.run.duration`/`job.run.retry`（pkg）、`<prefix>.consumer.messages{topic,group,outcome}` / `<prefix>.consumer.retries` / `<prefix>.consumer.dead_letters`（mq 仓，prefix=引擎名））经同一 otel 全局 MeterProvider 导出——Prometheus `/metrics` 同时渲染各族，OTLP 同理齐报。
 
 ## 多源配置
 
