@@ -31,21 +31,21 @@ func routeTable(t *testing.T, register func(*gin.Engine)) map[string][]string {
 // TestUserAPIRouteTable 用户面路由表（迁移前后不变， 反目标）。
 func TestUserAPIRouteTable(t *testing.T) {
 	assert.Equal(t, map[string][]string{
-		"/user/auth/tokens":    {"DELETE", "POST"},
-		"/user/auth/passwords": {"PUT"},
+		"/user/account/auth/tokens":    {"DELETE", "POST"},
+		"/user/account/auth/passwords": {"PUT"},
 	}, routeTable(t, userapi.Register))
 }
 
 // TestAdminAPIRouteTable 管理面路由表（迁移前后不变， 反目标）。
 func TestAdminAPIRouteTable(t *testing.T) {
 	assert.Equal(t, map[string][]string{
-		"/admin/auth/tokens":                      {"DELETE", "POST"},
-		"/admin/auth/passwords":                   {"PUT"},
-		"/admin/users":                            {"GET", "POST"},
-		"/admin/users/:id":                        {"PUT"},
-		"/admin/files/by-base64/:genre/:business": {"POST"},
-		"/admin/files/by-chunk/:genre/:business":  {"POST"},
-		"/admin/files/by-simple/:genre/:business": {"POST"},
+		"/admin/account/auth/tokens":                      {"DELETE", "POST"},
+		"/admin/account/auth/passwords":                   {"PUT"},
+		"/admin/account/users":                            {"GET", "POST"},
+		"/admin/account/users/:id":                        {"PUT"},
+		"/admin/account/files/by-base64/:genre/:business": {"POST"},
+		"/admin/account/files/by-chunk/:genre/:business":  {"POST"},
+		"/admin/account/files/by-simple/:genre/:business": {"POST"},
 	}, routeTable(t, adminapi.Register))
 }
 
@@ -58,10 +58,10 @@ func TestOpenAPIRouteTable(t *testing.T) {
 	assert.Contains(t, routes["/endpoint"], "POST")
 	delete(routes, "/endpoint")
 	assert.Equal(t, map[string][]string{
-		"/healthz":               {"GET"},
-		"/ping":                  {"GET"},
-		"/readyz":                {"GET"},
-		"/systems/current-times": {"GET"},
-		"/systems/signatures":    {"POST"},
+		"/healthz":                       {"GET"},
+		"/ping":                          {"GET"},
+		"/readyz":                        {"GET"},
+		"/account/systems/current-times": {"GET"},
+		"/account/systems/signatures":    {"POST"},
 	}, routes)
 }

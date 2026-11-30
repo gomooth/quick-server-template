@@ -2,6 +2,7 @@ package system
 
 import (
 	mw "server-api/modules/account/internal/middleware/openapi"
+	"server-api/shared/facepath"
 
 	"github.com/gin-gonic/gin"
 )
@@ -12,13 +13,13 @@ func Register(router gin.IRouter) {
 	api := new(Controller)
 
 	// 需要完整认证的路由（组合单点 mw.Guard：SignDebug+Auth——spec D1）
-	ra := router.Group("/systems", mw.Guard()...)
+	ra := router.Group(facepath.Prefix("openapi", "account")+"/systems", mw.Guard()...)
 	{
 		ra.GET("/current-times", api.CurrentTime)
 	}
 
 	// 仅需 AppID 验证的路由（不需要签名校验；组合单点 mw.GuardWithoutSign）
-	rs := router.Group("/systems", mw.GuardWithoutSign()...)
+	rs := router.Group(facepath.Prefix("openapi", "account")+"/systems", mw.GuardWithoutSign()...)
 	{
 		rs.POST("/signatures", api.Sign)
 	}

@@ -69,14 +69,14 @@ func TestLoginAuthErrorExitStatus(t *testing.T) {
 	t.Cleanup(srv.Close)
 
 	// 正确密码先行回归（防桩误配：登录链路本身可用）
-	resp, err := http.Post(srv.URL+"/user/auth/tokens", "application/json",
+	resp, err := http.Post(srv.URL+"/user/account/auth/tokens", "application/json",
 		strings.NewReader(`{"account":"`+loginAccount+`","password":"exit-right-pass-123"}`))
 	require.NoError(t, err)
 	require.NoError(t, resp.Body.Close())
 	require.Equal(t, http.StatusCreated, resp.StatusCode, "正确密码应登录成功（201）")
 
 	// 错误密码 → 4000 认证错误 → 401 出口（修复前为 500）
-	resp2, err := http.Post(srv.URL+"/user/auth/tokens", "application/json",
+	resp2, err := http.Post(srv.URL+"/user/account/auth/tokens", "application/json",
 		strings.NewReader(`{"account":"`+loginAccount+`","password":"exit-wrong-pass"}`))
 	require.NoError(t, err)
 	defer resp2.Body.Close()

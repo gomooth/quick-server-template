@@ -62,15 +62,15 @@ tokenStr, err := tk.ToString(ctx)
 
 ```go
 // account 模块内（管理端 RESTFul+JWT+RoleSuper，多地登录）
-ra := router.Group("/admin", helper.AdminGuard()...)
+ra := router.Group(facepath.Prefix("admin", "account"), helper.AdminGuard()...)
 ```
 
 ```go
 // 其他模块的面壳/域 router（用户端 RESTFul+JWT+RoleUser，单端登录）
-protected := router.Group("/orders", account.Facade.UserGuard()...)
+protected := router.Group(facepath.Prefix("user", "order"), account.Facade.UserGuard()...)
 ```
 
-公开接口（如登录 `/admin/auth/tokens`、`/user/auth/tokens`）不加这两个中间件；mooth TEMPLATE_LAYOUT_V5 起面壳模板预建受保护组、gen-api 默认挂 `protected`（显式公开走 `--public`，V4 面壳触发升级门禁）。
+公开接口（如登录 `/admin/account/auth/tokens`、`/user/account/auth/tokens`）不加这两个中间件；mooth TEMPLATE_LAYOUT_V6 起面壳前缀经 facepath、预建公开组与受保护组，gen-api 默认挂 `protected`（显式公开走 `--public` 挂公开组，旧形态面壳触发升级门禁）。
 
 ## JWT 解析选项与续期
 

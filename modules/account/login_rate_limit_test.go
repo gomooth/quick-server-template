@@ -28,8 +28,8 @@ func TestLoginRateLimitMounted(t *testing.T) {
 		path     string
 		register func(*gin.Engine)
 	}{
-		{"user", "/user/auth/tokens", userapi.Register},
-		{"admin", "/admin/auth/tokens", adminapi.Register},
+		{"user", "/user/account/auth/tokens", userapi.Register},
+		{"admin", "/admin/account/auth/tokens", adminapi.Register},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			// 端口段压低限额（挂载期读取；字段级保存/恢复防泄漏污染）

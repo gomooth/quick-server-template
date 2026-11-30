@@ -70,7 +70,7 @@ func TestAdminGuardFlow(t *testing.T) {
 	defer srv.Close()
 
 	// 真实登录（公开组：controller 绑参 → service → token 响应）
-	resp, err := http.Post(srv.URL+"/admin/auth/tokens", "application/json",
+	resp, err := http.Post(srv.URL+"/admin/account/auth/tokens", "application/json",
 		strings.NewReader(`{"account":"`+loginAccount+`","password":"guard-pass-123"}`))
 	require.NoError(t, err)
 	defer resp.Body.Close()
@@ -82,13 +82,13 @@ func TestAdminGuardFlow(t *testing.T) {
 	assert.NotEmpty(t, login.AccessToken, "应返回 accessToken")
 
 	// 无 token → 被拒（guard 确实在守卫）
-	resp1, err := http.Get(srv.URL + "/admin/users")
+	resp1, err := http.Get(srv.URL + "/admin/account/users")
 	assert.NoError(t, err)
 	resp1.Body.Close()
 	assert.Equal(t, http.StatusUnauthorized, resp1.StatusCode, "无 token 应被 guard 拒绝")
 
 	// 带 token → 200（RESTFul + JWT + RoleSuper + 有状态 store 全链走通）
-	req, err := http.NewRequest("GET", srv.URL+"/admin/users", nil)
+	req, err := http.NewRequest("GET", srv.URL+"/admin/account/users", nil)
 	assert.NoError(t, err)
 	req.Header.Set(jwt.TokenHeaderKey, login.AccessToken)
 	resp2, err := http.DefaultClient.Do(req)
@@ -139,7 +139,7 @@ func TestUserGuardFlow(t *testing.T) {
 	defer srv.Close()
 
 	// 真实登录（公开组）
-	resp, err := http.Post(srv.URL+"/user/auth/tokens", "application/json",
+	resp, err := http.Post(srv.URL+"/user/account/auth/tokens", "application/json",
 		strings.NewReader(`{"account":"`+loginAccount+`","password":"user-pass-123"}`))
 	require.NoError(t, err)
 	defer resp.Body.Close()
@@ -151,7 +151,7 @@ func TestUserGuardFlow(t *testing.T) {
 	assert.NotEmpty(t, login.AccessToken, "应返回 accessToken")
 
 	// 无 token 登出 → 被拒（UserGuard 在守卫）
-	req1, err := http.NewRequest("DELETE", srv.URL+"/user/auth/tokens", nil)
+	req1, err := http.NewRequest("DELETE", srv.URL+"/user/account/auth/tokens", nil)
 	require.NoError(t, err)
 	resp1, err := http.DefaultClient.Do(req1)
 	assert.NoError(t, err)
@@ -159,7 +159,7 @@ func TestUserGuardFlow(t *testing.T) {
 	assert.Equal(t, http.StatusUnauthorized, resp1.StatusCode, "无 token 应被 UserGuard 拒绝")
 
 	// 带 token 登出 → 200（RESTFul + JWT + RoleUser + 单端 store 全链走通）
-	req2, err := http.NewRequest("DELETE", srv.URL+"/user/auth/tokens", nil)
+	req2, err := http.NewRequest("DELETE", srv.URL+"/user/account/auth/tokens", nil)
 	require.NoError(t, err)
 	req2.Header.Set(jwt.TokenHeaderKey, login.AccessToken)
 	resp2, err := http.DefaultClient.Do(req2)

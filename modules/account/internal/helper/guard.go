@@ -11,7 +11,7 @@ import (
 	"github.com/gomooth/pkg/http/middleware"
 )
 
-// AdminGuard 管理端口受保护组中间件链（面壳 /admin 组与 auth 域受保护组共用同一组合；
+// AdminGuard 管理端口受保护组中间件链（面壳组与 auth 域受保护组共用同一组合，前缀经 facepath）；
 // 改端口安全策略只动这里——spec 见 .ai-docs/superpowers/specs/2026-11-28-followup-guards-service-nesting-design.md）。
 // 链尾 identity setter 为审计中间件写入操作者身份（audit.IdentityKey——模块→平台
 // 的解耦键，平台侧不 import 模块；production-ready item 8）。

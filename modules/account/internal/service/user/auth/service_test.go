@@ -60,7 +60,7 @@ func TestLoginSuccessAndWrongPassword(t *testing.T) {
 		gin.SetMode(gin.TestMode)
 		w := httptest.NewRecorder()
 		gtx, _ := gin.CreateTestContext(w)
-		gtx.Request = httptest.NewRequest("POST", "/user/auth/tokens", nil)
+		gtx.Request = httptest.NewRequest("POST", "/user/account/auth/tokens", nil)
 		gtx.Request.Header.Set("X-Language", "zh-CN")
 		return gtx
 	}

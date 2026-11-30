@@ -4,6 +4,7 @@ import (
 	"server-api/internal/global"
 	"server-api/modules/account/internal/helper"
 	accountmw "server-api/modules/account/internal/middleware"
+	"server-api/shared/facepath"
 
 	"github.com/gin-gonic/gin"
 
@@ -17,7 +18,7 @@ func Register(router gin.IRouter) {
 
 	// 公开：登录（两级限流防爆破：IP 级 + IP+账号级；enabled 缺省=开）
 	ra := router.Group(
-		"/admin/auth",
+		facepath.Prefix("admin", "account")+"/auth",
 		middleware.RESTFul(global.ApiVersionLatest),
 	)
 	ra.Use(accountmw.LoginRateLimit("admin")...)
@@ -25,8 +26,8 @@ func Register(router gin.IRouter) {
 		ra.POST("/tokens", api.Token)
 	}
 
-	// 认证：登出 + 改密（与面壳 /admin 组同款组合，单点 helper.AdminGuard）
-	ra2 := router.Group("/admin/auth", helper.AdminGuard()...)
+	// 认证：登出 + 改密（与面壳受保护组同款组合，单点 helper.AdminGuard）
+	ra2 := router.Group(facepath.Prefix("admin", "account")+"/auth", helper.AdminGuard()...)
 	{
 		ra2.DELETE("/tokens", api.Logout)
 		ra2.PUT("/passwords", api.ChangePwd)

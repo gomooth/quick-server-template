@@ -30,6 +30,10 @@ func HTTPCache(addr, password string, db int) gin.HandlerFunc {
 			DB:       db,
 		})),
 		middleware.WithHttpCacheGlobalSkipFields("v"),
-		middleware.WithHttpCacheRouteSkipFiledPolicy("/user/", false),
+		// 路由规则为白名单语义（pkg matchRoute：精确或 route+"/" 前缀命中，
+		// rule==nil 即不缓存），原 "/user/" 尾斜杠键永不命中——用户端缓存
+		// 特性从未生效（既有缺陷，2026-11-30 核实）。此处移除死行、不激活：
+		// 激活需 withToken 用户级缓存键语义设计（含跨用户共享面审查），
+		// 留待后续功能迭代。UserIDFunc 保留（withToken 路由的既有接线）。
 	)
 }
