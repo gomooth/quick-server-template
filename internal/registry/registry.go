@@ -32,6 +32,21 @@ var (
 	migrations        []func(ctx context.Context) error
 )
 
+// ResetForTest 清空全部注册表（测试专用：进程内复跑重置——
+// `go test -count=2` 第二迭代注册累积会炸数量断言；生产代码禁止调用。
+// 全清所有表：依赖跨用例注册共享或包 init 注册的场景勿在包中段调用）。
+func ResetForTest() {
+	mu.Lock()
+	defer mu.Unlock()
+	routeSet = make(map[Port][]func(*gin.Engine))
+	portMiddlewareSet = make(map[Port][]portMiddlewareEntry)
+	jobList = nil
+	commands = make(map[string]Command)
+	mqList = nil
+	bootHooks = nil
+	migrations = nil
+}
+
 // RegisterBootHook 登记启动钩子：在基础设施初始化与迁移完成后执行
 // （模块自治的启动职责，如 account 的管理员种子）。
 func RegisterBootHook(fn func(ctx context.Context) error) {

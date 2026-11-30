@@ -54,9 +54,7 @@ func TestRegisterDuplicatePanics(t *testing.T) {
 	})
 }
 
-// unregisterEngineForTest 测试专用清理（同包私有 map 直访）。
+// unregisterEngineForTest 委托导出版（单实现）。
 func unregisterEngineForTest(name string) {
-	engineMu.Lock()
-	defer engineMu.Unlock()
-	delete(engineRegistry, name)
+	UnregisterEngineForTest(name)
 }

@@ -62,8 +62,10 @@ func Release(ctx context.Context) error {
 	return errors.Join(errs...)
 }
 
-// resetReleaseForTest 仅供测试重置状态，生产不可用。
-func resetReleaseForTest() {
+// ResetForTest 复位 Release 生命周期全局态（测试专用：进程内复跑/
+// 跨用例重置——`go test -count=2` 的第二迭代与外部包用例依赖；
+// 生产代码禁止调用）。
+func ResetForTest() {
 	releaseMu.Lock()
 	defer releaseMu.Unlock()
 	releaseHooks = nil

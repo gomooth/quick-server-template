@@ -41,6 +41,20 @@ func RegisterProducer(name string, factory ProducerFactory) {
 	producerRegistry[name] = factory
 }
 
+// UnregisterProducerForTest 精准反注册一个生产者工厂并复位懒构造单例
+// （测试专用：复跑第二迭代重复注册即 panic、上一迭代 shutdown 后
+// 单例残留即 "mq producer is shut down"。只删指定名——包 init 登记
+// 的引擎工厂是进程级共享资产（如 queuer engines.go 的 redis），全表
+// 清空会炸后续用例；未注册名静默。不关停存活单例——调用方需先
+// ShutdownProducer（httpserver 用例 LIFO 先例）。生产代码禁止调用）。
+func UnregisterProducerForTest(name string) {
+	producerMu.Lock()
+	defer producerMu.Unlock()
+	delete(producerRegistry, name)
+	producer = nil
+	producerShutdown = false
+}
+
 // producerFactoryFor 查表（未注册返回 error）。
 func producerFactoryFor(engine string) (ProducerFactory, error) {
 	producerMu.Lock()

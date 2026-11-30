@@ -14,6 +14,7 @@ import (
 	"testing"
 	"time"
 
+	"server-api/internal/config"
 	"server-api/internal/global"
 )
 
@@ -142,8 +143,11 @@ func SetupTestWithOptions(opts SetupOptions) error {
 		return err
 	}
 
-	// 7. 初始化数据库（如果请求）
-	if opts.WithDB {
+	// 7. 初始化数据库（如果请求）。连接名齐备即幂等跳过：进程内已初始化
+	// （TestMain 一档 + 用例级再调、或 -count 复跑迭代）时配置的连接
+	// 已全部在注册表；真重名装配错误只在首装（表未齐）时发生、照常报错
+	// ——区分「已初始化幂等」与「配置重名」，不吞真实装配错误
+	if opts.WithDB && persistentConnsMissing() {
 		if err := global.InitDataBase(); err != nil {
 			return err
 		}
@@ -320,4 +324,19 @@ func SkipIfCI(t testingT) {
 type testingT interface {
 	Skip(args ...any)
 	Skipf(format string, args ...any)
+}
+
+// persistentConnsMissing 配置声明的持久化连接是否有未注册者（用于
+// setup 的幂等跳过判定：全在注册表 = 进程内已初始化）。
+func persistentConnsMissing() bool {
+	registered := map[string]bool{}
+	for _, name := range global.Database().List() {
+		registered[name] = true
+	}
+	for _, conn := range config.Current().Data.Persistent.Connects {
+		if !registered[conn.Name] {
+			return true
+		}
+	}
+	return false
 }

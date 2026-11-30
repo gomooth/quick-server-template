@@ -22,7 +22,7 @@ var (
 	ErrorAuthFailed      = xcode.NewWithHTTPStatus(4001, http.StatusUnauthorized, "授权登录失败")
 	ErrorAuthUse2FA      = xcode.NewWithHTTPStatus(4002, http.StatusUnauthorized, "请输入2FA认证码")
 	ErrorAuthCodeInvalid = xcode.NewWithHTTPStatus(4003, http.StatusUnauthorized, "验证码错误")
-	ErrorAuthCodeExpired = xcode.NewWithHTTPStatus(4004, http.StatusUnauthorized, "验证码 已过期，请刷新验证码")
+	ErrorAuthCodeExpired = xcode.NewWithHTTPStatus(4004, http.StatusUnauthorized, "验证码已过期，请刷新验证码")
 
 	// NOTE: 其他业务错误码
 

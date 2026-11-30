@@ -12,6 +12,8 @@ import (
 // registry 为进程级状态：各测试使用独立端口/名称，互不串扰。
 
 func TestRoutesOrderPerPort(t *testing.T) {
+	// 复位注册表：复跑（-count=2）注册累积会炸数量断言
+	t.Cleanup(ResetForTest)
 	var order []string
 	RegisterRoutes("test-user", func(r *gin.Engine) { order = append(order, "a") })
 	RegisterRoutes("test-user", func(r *gin.Engine) { order = append(order, "b") })
@@ -31,6 +33,8 @@ func TestRoutesOrderPerPort(t *testing.T) {
 }
 
 func TestCommandRegisterAndDuplicate(t *testing.T) {
+	// 注册即挂清理：消除复跑迭代间的跑序耦合（残留注册靠别用例互救）
+	t.Cleanup(ResetForTest)
 	RegisterCommand(Command{Name: "test-cmd", Run: func(ctx context.Context, args map[string]string) error {
 		return nil
 	}})
@@ -48,6 +52,8 @@ func TestCommandRegisterAndDuplicate(t *testing.T) {
 }
 
 func TestJobsAndConsumersRoundtrip(t *testing.T) {
+	// 复位注册表：复跑（-count=2）注册累积会炸数量断言
+	t.Cleanup(ResetForTest)
 	RegisterJob(Job{Name: "test-job", Spec: "*/1 * * * *", Run: func(ctx context.Context) error {
 		return nil
 	}})
@@ -69,6 +75,8 @@ func TestJobsAndConsumersRoundtrip(t *testing.T) {
 
 // TestMigrationRegistration 验证迁移钩子注册与执行顺序（迁移所有权分布式）。
 func TestMigrationRegistration(t *testing.T) {
+	// 注册即挂清理：消除复跑迭代间的跑序耦合（残留注册靠别用例互救）
+	t.Cleanup(ResetForTest)
 	RegisterMigration(func(ctx context.Context) error { return nil })
 	RegisterMigration(func(ctx context.Context) error { return nil })
 
@@ -88,6 +96,8 @@ func TestMigrationRegistration(t *testing.T) {
 }
 
 func TestPortMiddlewaresOrderPerPort(t *testing.T) {
+	// 复位注册表：复跑（-count=2）注册累积会炸数量断言
+	t.Cleanup(ResetForTest)
 	var calls []string
 	RegisterPortMiddleware("test-fw-user", OrderFeature, func() []gin.HandlerFunc {
 		calls = append(calls, "a")
@@ -119,6 +129,8 @@ func TestPortMiddlewaresOrderPerPort(t *testing.T) {
 // 采集层（OrderCapture）必须外置于功能层（OrderFeature），同 order 保持
 // 注册序。工厂调用时登记自身序号，按 PortMiddlewares 返回序逐一调用断言。
 func TestPortMiddlewareOrder(t *testing.T) {
+	// 注册即挂清理：消除复跑迭代间的跑序耦合（残留注册靠别用例互救）
+	t.Cleanup(ResetForTest)
 	var seq []int
 	factory := func(id int) func() []gin.HandlerFunc {
 		return func() []gin.HandlerFunc {

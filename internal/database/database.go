@@ -1,6 +1,7 @@
 package database
 
 import (
+	"errors"
 	"fmt"
 	"sync"
 
@@ -17,6 +18,10 @@ var (
 	dbs = make(map[string]*gorm.DB)
 )
 
+// ErrDuplicateRegistration 连接名重复注册（配置内同名、或进程内重复
+// 初始化）——哨兵供 errors.Is 精确判定（勿再字符串匹配错误文案）。
+var ErrDuplicateRegistration = errors.New("database duplicate registration")
+
 // Register 注册数据库连接（连接名唯一）。
 func Register(name string, dbc *gorm.DB) error {
 	if len(name) == 0 || dbc == nil {
@@ -26,7 +31,7 @@ func Register(name string, dbc *gorm.DB) error {
 	mu.Lock()
 	defer mu.Unlock()
 	if _, ok := dbs[name]; ok {
-		return xerror.New(fmt.Sprintf("%s database duplicate registration", name))
+		return fmt.Errorf("%s: %w", name, ErrDuplicateRegistration)
 	}
 	dbs[name] = dbc
 	return nil

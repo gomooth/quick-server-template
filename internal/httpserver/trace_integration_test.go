@@ -257,6 +257,7 @@ func TestTraceMQRedisProduceSmoke(t *testing.T) {
 		pc := config.Current().Producer.Redis
 		return mqredis.NewProducer(mqredis.ProducerConfig{Addr: pc.Addr, Password: pc.Password, DB: pc.DB}), nil
 	})
+	t.Cleanup(func() { mqhelper.UnregisterProducerForTest("redis") }) // 复跑重注册即 panic 的防线
 
 	savedEngine := config.Current().Producer.Engine
 	savedAddr := config.Current().Producer.Redis.Addr

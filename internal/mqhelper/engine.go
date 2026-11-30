@@ -30,6 +30,15 @@ func RegisterEngine(name string, factory EngineFactory) {
 	engineRegistry[name] = factory
 }
 
+// UnregisterEngineForTest 精准反注册一个消费引擎工厂（测试专用：复跑
+// 第二迭代重复注册即 panic；只删指定名，包 init 登记的引擎是进程级
+// 共享资产；未注册名静默。生产代码禁止调用）。
+func UnregisterEngineForTest(name string) {
+	engineMu.Lock()
+	defer engineMu.Unlock()
+	delete(engineRegistry, name)
+}
+
 // BuildEngine 按引擎名构造消费服务（未注册返回 error，不静默空转）。
 func BuildEngine(name string) (mq.IConsumeServer, error) {
 	engineMu.RLock()

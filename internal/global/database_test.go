@@ -5,7 +5,9 @@
 package global_test
 
 import (
+	"fmt"
 	"testing"
+	"time"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -57,8 +59,9 @@ func TestInitDBInjectsGormPluginWhenDbSpan(t *testing.T) {
 			c.App.Trace = config.Trace{Enabled: true, DbSpan: tc.dbSpan}
 			require.NoError(t, telemetry.Init(), "装配 trace provider")
 
-			// 连接名逐例唯一：dbutil 按名缓存连接、database.Register 查重
-			connName := "otel-db-wiring-" + tc.name
+			// 连接名逐例且逐迭代唯一：dbutil 按名缓存连接、database.Register 查重
+			// （-count=2 第二迭代同名即撞 duplicate registration）
+			connName := fmt.Sprintf("otel-db-wiring-%s-%d", tc.name, time.Now().UnixNano())
 			c.Data.Persistent.Connects[0].Name = connName
 			c.Data.Persistent.Connects[0].Driver = "sqlite"
 			c.Data.Persistent.Connects[0].Dsn = "file::memory:?cache=shared"

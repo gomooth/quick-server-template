@@ -10,6 +10,7 @@ import (
 	"path/filepath"
 	"regexp"
 	"strconv"
+	"strings"
 	"testing"
 
 	"server-api/testhelper"
@@ -91,3 +92,42 @@ func declaredSegment(t *testing.T, root, module string) int {
 	}
 	return seg
 }
+
+// TestForTestHooksNotInProduction 复位钩子红线守护：ResetForTest/
+// Unregister*ForTest 仅限测试代码调用——生产文件（非 _test.go）出现
+// 即红（注释升格为机器红线）。
+func TestForTestHooksNotInProduction(t *testing.T) {
+	root, err := testhelper.FindProjectRoot()
+	if err != nil {
+		t.Fatalf("find project root failed: %v", err)
+	}
+	dirs := []string{"internal", "shared", "modules"}
+	for _, dir := range dirs {
+		_ = filepath.Walk(filepath.Join(root, dir), func(path string, info os.FileInfo, err error) error {
+			if err != nil || info.IsDir() || !strings.HasSuffix(path, ".go") {
+				return nil
+			}
+			if strings.HasSuffix(path, "_test.go") {
+				return nil
+			}
+			data, err := os.ReadFile(path)
+			if err != nil {
+				t.Errorf("读取 %s 失败: %v", path, err)
+				return nil
+			}
+			for _, line := range strings.Split(string(data), "\n") {
+				trimmed := strings.TrimSpace(line)
+				if strings.HasPrefix(trimmed, "func ") {
+					continue // 定义行（钩子本体在生产包定义是形态本身）
+				}
+				if m := forTestCallRe.FindStringSubmatch(line); m != nil {
+					t.Errorf("%s 生产代码调用测试复位钩子 %s（仅限 _test.go）", path, m[1])
+				}
+			}
+			return nil
+		})
+	}
+}
+
+// forTestCallRe 测试钩子的调用点（ResetForTest / Unregister*ForTest）。
+var forTestCallRe = regexp.MustCompile(`\b((?:Unregister\w+|Reset\w+)ForTest)\(`)

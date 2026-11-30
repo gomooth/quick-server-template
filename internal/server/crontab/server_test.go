@@ -4,7 +4,6 @@ import (
 	"context"
 	"errors"
 	"path/filepath"
-	"strings"
 	"testing"
 	"time"
 
@@ -104,7 +103,7 @@ func TestFailedSaverPersistsUnderCancelledCtx(t *testing.T) {
 	// 同进程 InitDataBase 只成功一次（dbmanager 全局注册幂等限制）：
 	// 首用例已初始化时复用全局连接，仅容忍 duplicate registration
 	if err := global.InitDataBase(); err != nil {
-		if !strings.Contains(err.Error(), "duplicate registration") {
+		if !errors.Is(err, database.ErrDuplicateRegistration) {
 			t.Fatalf("InitDataBase 失败: %v", err)
 		}
 	}

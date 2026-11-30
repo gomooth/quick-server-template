@@ -5,8 +5,10 @@
 package archtest
 
 import (
+	"bytes"
 	"encoding/json"
 	"fmt"
+	"math"
 	"os"
 	"path/filepath"
 	"regexp"
@@ -187,9 +189,11 @@ func TestLangEcodeConsistency(t *testing.T) {
 	}
 }
 
-// TestSharedLangEcodeConsistency 通用词条对拍：shared/lang 码表（msg.go
-// 100xxx）↔ shared/lang/langs 词条双向 + 旧路径退役断言（回写
-// storage/langs 不进加载管线，词条会静默丢——复活即红）。
+// TestSharedLangEcodeConsistency 通用词条对拍：shared 码表（shared/lang
+// msg.go 100xxx 消息码 + shared/ecode 3xxx/4xxx 语义码）↔ shared/lang/langs
+// 词条双向 + 旧路径退役断言（回写 storage/langs 不进加载管线，词条会
+// 静默丢——复活即红）。语义码码源含 shared/ecode——补一半漏一半不再
+// 静默（3xxx/4xxx 词条化缺口曾对守护不可见）。
 func TestSharedLangEcodeConsistency(t *testing.T) {
 	root, err := testhelper.FindProjectRoot()
 	if err != nil {
@@ -202,14 +206,23 @@ func TestSharedLangEcodeConsistency(t *testing.T) {
 	if err != nil {
 		t.Fatalf("glob shared/lang 失败: %v", err)
 	}
+	// 单层 glob（平铺假设）：编码规则钉死 shared/ecode 平铺单文件形态，子包出现即漏扫
+	ecodeFiles, err := filepath.Glob(filepath.Join(root, "shared", "ecode", "*.go"))
+	if err != nil {
+		t.Fatalf("glob shared/ecode 失败: %v", err)
+	}
+	files = append(files, ecodeFiles...)
 	codes := scanEcodeFiles(t, files)
 	if len(codes) == 0 {
-		t.Fatal("未扫到 shared/lang 码表——守护失效（fixture 级问题，检查扫描逻辑）")
+		t.Fatal("未扫到 shared 码表——守护失效（fixture 级问题，检查扫描逻辑）")
+	}
+	if _, ok := codes[3001]; !ok {
+		t.Fatal("未扫到 shared/ecode 语义码——扩源失效（码源不含 3xxx/4xxx）")
 	}
 	langs := scanModuleLangs(t, filepath.Join(root, "shared", "lang"))
-	errs := consistencyErrors("shared/lang", codes, langs)
+	errs := consistencyErrors("shared/lang+ecode", codes, langs)
 	if len(errs) > 0 {
-		t.Errorf("shared/lang 码表与词条不一致:\n  %s", strings.Join(errs, "\n  "))
+		t.Errorf("shared 码表与词条不一致:\n  %s", strings.Join(errs, "\n  "))
 	}
 }
 
@@ -343,4 +356,87 @@ func TestScanCodeCountsDetectsDuplicate(t *testing.T) {
 	require.NoError(t, err2)
 	assert.True(t, codes2[11001])
 	assert.Empty(t, dups2, "单处出现不应报重复")
+}
+
+// TestLangsKeyOrder 词条文件键序守护：全部 langs/*.json（shared 与各模块）
+// 的错误 KEY 按 code 数值升序（约定见 coding-standard「语言包与国际化」——
+// 字符串字典序会让 100xxx 排到 3xxx 前，数值倒挂）。json.Decoder 流式
+// 按输入序出键，天然保序检测。
+func TestLangsKeyOrder(t *testing.T) {
+	root, err := testhelper.FindProjectRoot()
+	if err != nil {
+		t.Fatalf("find project root failed: %v", err)
+	}
+	dirs, err := filepath.Glob(filepath.Join(root, "shared", "lang", "langs"))
+	if err != nil {
+		t.Fatalf("glob shared/lang/langs 失败: %v", err)
+	}
+	dirs = append(dirs,
+		mustGlob(t, filepath.Join(root, "modules", "*", "langs"))...)
+
+	checked := 0
+	for _, dir := range dirs {
+		files, err := filepath.Glob(filepath.Join(dir, "*.json"))
+		if err != nil {
+			t.Fatalf("glob %s 失败: %v", dir, err)
+		}
+		for _, f := range files {
+			checked++
+			assertLangsKeyOrder(t, f)
+		}
+	}
+	if checked == 0 {
+		t.Fatal("未扫到任何 langs json——键序守护失效（fixture 级问题）")
+	}
+}
+
+// assertLangsKeyOrder 断言单个词条文件键为 code 数值升序。
+func assertLangsKeyOrder(t *testing.T, path string) {
+	t.Helper()
+	data, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatalf("读取 %s 失败: %v", path, err)
+	}
+	dec := json.NewDecoder(bytes.NewReader(data))
+	tok, err := dec.Token()
+	if err != nil || tok != json.Delim('{') {
+		t.Errorf("%s 应为 JSON 对象: %v", path, err)
+		return
+	}
+	prev := math.MinInt
+	for dec.More() {
+		kt, err := dec.Token()
+		if err != nil {
+			t.Errorf("%s 解码键失败: %v", path, err)
+			return
+		}
+		key, ok := kt.(string)
+		if !ok {
+			continue
+		}
+		code, err := strconv.Atoi(key)
+		if err != nil {
+			t.Errorf("%s 键 %q 非数字码", path, key)
+			continue
+		}
+		if code <= prev {
+			t.Errorf("%s 键序非 code 升序：%d 出现在 %d 之后（约定见 coding-standard）", path, code, prev)
+		}
+		prev = code
+		var val json.RawMessage
+		if err := dec.Decode(&val); err != nil {
+			t.Errorf("%s 解码值失败（键 %q）: %v", path, key, err)
+			return
+		}
+	}
+}
+
+// mustGlob glob 失败即 Fatal 的便捷封装。
+func mustGlob(t *testing.T, pattern string) []string {
+	t.Helper()
+	matches, err := filepath.Glob(pattern)
+	if err != nil {
+		t.Fatalf("glob %s 失败: %v", pattern, err)
+	}
+	return matches
 }

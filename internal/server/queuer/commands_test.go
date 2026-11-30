@@ -100,6 +100,9 @@ func TestReplayListenerUsesConsumerEngine(t *testing.T) {
 
 // TestReplayJobTriggersByName job 重放：按 JobName 取当前 Run 闭包重触发一次。
 func TestReplayJobTriggersByName(t *testing.T) {
+	// registry 表复位：复跑第二迭代 job 注册被查重 skip、Run 闭包
+	// 滞留第一迭代计数器——断言自己迭代的计数恒 0
+	t.Cleanup(registry.ResetForTest)
 	var fired atomic.Int32
 	registry.RegisterJob(registry.Job{
 		Name: "fl-replay-job",
@@ -145,7 +148,12 @@ func TestRunMarkAndListBasic(t *testing.T) {
 
 // unregisterProducerForQueuerTest 测试清理（mqhelper 私有，经引擎测试助手文件的同包函数？——
 // mqhelper 是另一包；这里经注册表清理需要 mqhelper 提供——改用唯一引擎名避免跨测试冲突）。
-func unregisterProducerForQueuerTest(name string) {}
+// unregisterProducerForQueuerTest 生产者精准反注册（历史空占位——
+// 复跑第二迭代重复注册即 panic；只删指定名，包 init 的 redis 工厂
+// 是进程级共享资产不受影响）。
+func unregisterProducerForQueuerTest(name string) {
+	mqhelper.UnregisterProducerForTest(name)
+}
 
 // itoa 简化 strconv 包装。
 func itoa(v uint64) string {

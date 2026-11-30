@@ -6,9 +6,9 @@ package lang
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"net/http"
 	"net/http/httptest"
-	"strings"
 	"sync"
 	"testing"
 	"time"
@@ -32,6 +32,7 @@ import (
 	"golang.org/x/text/language"
 
 	"server-api/internal/config"
+	"server-api/internal/database"
 	"server-api/internal/global"
 	"server-api/internal/telemetry"
 	"server-api/testhelper"
@@ -78,7 +79,11 @@ func TestLangHandlePropagatesSpan(t *testing.T) {
 
 	config.Current().App.Trace = config.Trace{Enabled: true, RedisSpan: true}
 	if err := global.InitDataBase(); err != nil {
-		t.Fatalf("InitDataBase 失败: %v", err)
+		// 同进程先跑的用例（或 -count=2 的第二迭代）已注册全局单例
+		// （DB/Cache 已就绪）——重复注册非错误
+		if !errors.Is(err, database.ErrDuplicateRegistration) {
+			t.Fatalf("InitDataBase 失败: %v", err)
+		}
 	}
 
 	ctx, reqSpan := pkgtelemetry.Tracer("http").Start(context.Background(), "fake-request")
@@ -115,7 +120,7 @@ func TestLangHandleConcurrentDistinctCodes(t *testing.T) {
 	config.Current().App.Trace = config.Trace{Enabled: false}
 
 	if err := global.InitDataBase(); err != nil {
-		if !strings.Contains(err.Error(), "duplicate registration") {
+		if !errors.Is(err, database.ErrDuplicateRegistration) {
 			t.Fatalf("InitDataBase 失败: %v", err)
 		}
 	}
@@ -179,7 +184,7 @@ func TestLangInitSetsTTL(t *testing.T) {
 	config.Current().App.Trace = config.Trace{Enabled: false}
 	if err := global.InitDataBase(); err != nil {
 		// 同进程先跑的用例已注册全局单例（DB/Cache 已就绪）——重复注册非错误
-		if !strings.Contains(err.Error(), "duplicate registration") {
+		if !errors.Is(err, database.ErrDuplicateRegistration) {
 			t.Fatalf("InitDataBase 失败: %v", err)
 		}
 	}
@@ -204,7 +209,7 @@ func TestLangHandleRenewsTTL(t *testing.T) {
 	config.Current().App.Trace = config.Trace{Enabled: false}
 	if err := global.InitDataBase(); err != nil {
 		// 同进程先跑的用例已注册全局单例（DB/Cache 已就绪）——重复注册非错误
-		if !strings.Contains(err.Error(), "duplicate registration") {
+		if !errors.Is(err, database.ErrDuplicateRegistration) {
 			t.Fatalf("InitDataBase 失败: %v", err)
 		}
 	}
@@ -242,7 +247,7 @@ func TestLangHandleNormalizesTag(t *testing.T) {
 	}
 	config.Current().App.Trace = config.Trace{Enabled: false}
 	if err := global.InitDataBase(); err != nil {
-		if !strings.Contains(err.Error(), "duplicate registration") {
+		if !errors.Is(err, database.ErrDuplicateRegistration) {
 			t.Fatalf("InitDataBase 失败: %v", err)
 		}
 	}
@@ -310,7 +315,7 @@ func TestLangNewResponseTranslates(t *testing.T) {
 	}
 	config.Current().App.Trace = config.Trace{Enabled: false}
 	if err := global.InitDataBase(); err != nil {
-		if !strings.Contains(err.Error(), "duplicate registration") {
+		if !errors.Is(err, database.ErrDuplicateRegistration) {
 			t.Fatalf("InitDataBase 失败: %v", err)
 		}
 	}
@@ -354,7 +359,7 @@ func TestLangEntriesEndToEnd(t *testing.T) {
 	}
 	config.Current().App.Trace = config.Trace{Enabled: false}
 	if err := global.InitDataBase(); err != nil {
-		if !strings.Contains(err.Error(), "duplicate registration") {
+		if !errors.Is(err, database.ErrDuplicateRegistration) {
 			t.Fatalf("InitDataBase 失败: %v", err)
 		}
 	}

@@ -31,7 +31,9 @@ func TestMain(m *testing.M) {
 	// 测试配置内存态开 trace（SampleRatio=1 全采样）：initialize 会重解析
 	// 配置文件（无 [app.trace] 段，Enabled=false），而 Init 遇关闭配置不拆
 	// 既有 provider（Task 4 契约），故此处装配的 provider 贯穿整个测试进程
-	// （本包用例不 Reset）。TestMain 只跑一次，幂等由 Task 4 保证。
+	// （Task 4 契约）。provider 的进程生命周期 = TestMain 装配 + 各用例
+	// Release 链关闭 + 用例 cleanup 重建（TestCommandRegistryAndRelease
+	// 先例）——不再恒活。
 	config.Current().App.Trace = config.Trace{Enabled: true, SampleRatio: 1}
 	if err := telemetry.Init(); err != nil {
 		log.Fatalf("telemetry init failed: %v", err)
@@ -47,6 +49,21 @@ func TestMain(m *testing.M) {
 // 1. 命令经 registry 发现并执行，args 以 map 形态透传；
 // 2. 执行完成后调用 global.Release 释放资源（原实现从不释放）。
 func TestCommandRegistryAndRelease(t *testing.T) {
+	// 复位全局态：global.Release 为进程终态语义（第二迭代 RegisterRelease
+	// 撞生命周期倒置 panic）；registry 查重 skip 会让第二迭代执行第一迭代
+	// 的旧闭包（旧 t 上断言即 goroutine-after-completed panic）
+	t.Cleanup(func() {
+		global.ResetForTest()
+		registry.ResetForTest()
+		// 按 TestMain 同款重建 trace provider：第一迭代的 Release 链将其
+		// Shutdown（Command 的释放契约是产品语义），而第二迭代 initialize
+		// 重解析配置 Trace 关闭、Init 遇关闭不重建——无人重建则 span 不
+		// recording。Enabled 内存态置回后再 Init（Init 重建已关 provider）。
+		config.Current().App.Trace = config.Trace{Enabled: true, SampleRatio: 1}
+		if err := telemetry.Init(); err != nil {
+			t.Errorf("复跑迭代间重建 trace provider 失败（后续 span 断言将失效）: %v", err)
+		}
+	})
 	called := make(chan struct{}, 1)
 	registry.RegisterCommand(registry.Command{
 		Name: "test-registry-cmd",

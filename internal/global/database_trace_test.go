@@ -6,6 +6,7 @@ package global_test
 
 import (
 	"context"
+	"errors"
 	"strings"
 	"testing"
 
@@ -22,6 +23,7 @@ import (
 	"go.opentelemetry.io/otel/trace"
 
 	"server-api/internal/config"
+	"server-api/internal/database"
 	"server-api/internal/global"
 	"server-api/internal/telemetry"
 	"server-api/testhelper"
@@ -79,7 +81,10 @@ func TestCacheAndLockerProduceRedisSpan(t *testing.T) {
 
 	config.Current().App.Trace = config.Trace{Enabled: true, RedisSpan: true}
 	if err := global.InitDataBase(); err != nil {
-		t.Fatalf("InitDataBase 失败: %v", err)
+		// 复跑（-count=2 第二迭代）全局单例已注册——DB/Cache 就绪非错误
+		if !errors.Is(err, database.ErrDuplicateRegistration) {
+			t.Fatalf("InitDataBase 失败: %v", err)
+		}
 	}
 
 	ctx := context.Background()

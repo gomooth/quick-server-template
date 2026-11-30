@@ -105,7 +105,10 @@ func TestStartRejectsUnknownEngine(t *testing.T) {
 // （自 c460b2c 恢复；GetProducer 懒 Start 后假地址 fail-fast，
 // 改 fake 生产者工厂锚定释放语义——连接语义由 mqhelper/驱动仓测试覆盖）。
 func TestQueuerShutdownReleasesProducer(t *testing.T) {
-	t.Cleanup(func() {})
+	t.Cleanup(func() { // 复跑重注册即 panic 的防线（生产工厂与专属假引擎各自精准反注册）
+		mqhelper.UnregisterProducerForTest("test-release")
+		mqhelper.UnregisterEngineForTest("test-skip-release-engine")
+	})
 	mqhelper.RegisterProducer("test-release", func() (mq.IProducer, error) {
 		return &fakeReleaseProducer{}, nil
 	})

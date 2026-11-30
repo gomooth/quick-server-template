@@ -150,10 +150,10 @@ func resetProducerForTest(t *testing.T) {
 	producerMu.Unlock()
 }
 
+// unregisterProducerForTest 委托导出版（单实现：反注册 + 单例复位——
+// 私有直访版不复位单例，两轨分叉曾致漏复位）。
 func unregisterProducerForTest(name string) {
-	producerMu.Lock()
-	defer producerMu.Unlock()
-	delete(producerRegistry, name)
+	UnregisterProducerForTest(name)
 }
 
 // TestRedisProduceSmoke redis 引擎 produce 冒烟（miniredis 真链路；消费半环由

@@ -15,12 +15,10 @@ import (
 // TestRedisPusherExample redis 生产者冒烟（miniredis 真链路——默认形态唯一
 // 引擎；I-4：本测试必须在 queuer 包跑，engines.go 的 init 在此二进制链接，
 // 生产注册表可达；mqhelper 包链接不到该注册）。
-// 经 EngineProducer 走注册表而非 GetProducer 单例：TestQueuerShutdownReleasesProducer
-// （server_test.go，文件序在前）已 ShutdownProducer 后 mqhelper 的 producerShutdown
-// 闩锁在本测试进程内永久生效，GetProducer 在其后必报 "mq producer is shut down"
-// （旧 resetProducerSingleton 只调 ShutdownProducer，实为闩锁而非复位——旧
-// rabbit/kafka 冒烟因环境门控 skip 从未暴露）；EngineProducer 每次新构造、与
-// 单例互不复用（形态同 commands_test.go 的 replay 全链路先例：Start 后 Produce）。
+// 经 EngineProducer 走注册表而非 GetProducer 单例：Shutdown 用例的 cleanup
+// 会 UnregisterProducerForTest 复位单例闩锁（复跑防线），但 EngineProducer
+// 每测新构造、与单例生命周期互不复用（形态同 commands_test.go 的 replay
+// 全链路先例：Start 后 Produce）——不依赖任何用例的注册/闩锁时序。
 func TestRedisPusherExample(t *testing.T) {
 	mr := miniredis.RunT(t)
 
