@@ -27,21 +27,20 @@ import (
 
 	"server-api/internal/global"
 	"server-api/internal/store/auditstore"
+	sharedaudit "server-api/shared/audit"
 
 	"github.com/gin-gonic/gin"
 
 	"go.opentelemetry.io/otel/trace"
 )
 
-// IdentityKey gin context 身份键（account guard 链尾写入、Middleware 后置读取）。
-const IdentityKey = "audit_identity"
+// IdentityKey gin context 身份键——shared/audit 契约的常量别名（单一值定义：
+// 写侧 account guard 链尾与读侧本中间件经 shared/audit 共用）。
+const IdentityKey = sharedaudit.IdentityKey
 
-// Identity 审计身份（guard 注入；未认证/登录端点为空值）。
-type Identity struct {
-	UserID  uint
-	Account string
-	Role    string
-}
+// Identity 审计身份——shared/audit 契约的类型别名（guard 注入；未认证/登录
+// 端点为空值）。
+type Identity = sharedaudit.Identity
 
 // Entry auditstore.Entry 的别名：机制层与持久层共用同一份数据定义（消除漂移）。
 type Entry = auditstore.Entry

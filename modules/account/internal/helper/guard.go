@@ -1,9 +1,9 @@
 package helper
 
 import (
-	"server-api/internal/audit"
 	"server-api/internal/global"
 	"server-api/modules/account/internal/attr"
+	sharedaudit "server-api/shared/audit"
 
 	"github.com/gin-gonic/gin"
 
@@ -13,7 +13,7 @@ import (
 
 // AdminGuard 管理端口受保护组中间件链（面壳组与 auth 域受保护组共用同一组合，前缀经 facepath）；
 // 改端口安全策略只动这里——spec 见 .ai-docs/superpowers/specs/2026-11-28-followup-guards-service-nesting-design.md）。
-// 链尾 identity setter 为审计中间件写入操作者身份（audit.IdentityKey——模块→平台
+// 链尾 identity setter 为审计中间件写入操作者身份（sharedaudit.IdentityKey——模块→模块
 // 的解耦键，平台侧不 import 模块；production-ready item 8）。
 func AdminGuard() []gin.HandlerFunc {
 	return []gin.HandlerFunc{
@@ -58,7 +58,7 @@ func auditIdentitySetter() gin.HandlerFunc {
 		if roles := user.RolesRef(); len(roles) > 0 {
 			role = roles[0].String()
 		}
-		c.Set(audit.IdentityKey, audit.Identity{
+		c.Set(sharedaudit.IdentityKey, sharedaudit.Identity{
 			UserID:  user.ID,
 			Account: user.Account,
 			Role:    role,
