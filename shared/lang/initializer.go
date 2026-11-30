@@ -9,7 +9,6 @@ import (
 
 	"github.com/eko/gocache/lib/v4/cache"
 	"github.com/eko/gocache/lib/v4/store"
-	"github.com/gomooth/pkg/storage"
 	"github.com/gomooth/utils/sliceutil"
 	"github.com/gomooth/utils/valutil"
 	"github.com/gomooth/xerror"
@@ -91,18 +90,9 @@ func initForMysql(ctx context.Context, cacheManager *cache.Cache[string]) error 
 }
 
 func initForLocal(ctx context.Context, cacheManager *cache.Cache[string]) error {
-	langPath := storage.Disk("langs")
-	langDir, err := langPath.Path()
-	if err != nil {
-		return xerror.Wrap(err, "get lang path failed")
-	}
-	files, err := filepath.Glob(langDir + "/*.json")
-	if err != nil {
-		return err
-	}
-
-	// 模块语言文件（文案随模块走，删模块连文案删干净）。
-	// base 名同为语言标识，走同一加载管线
+	// 本地词条两源：通用词条（shared/lang/langs，随码权威 msg.go 走）
+	// + 模块词条（modules/<m>/langs，文案随模块走，删模块连文案删干净）
+	files := langFilesAt("shared/lang/langs")
 	files = append(files, langFilesUnder("modules")...)
 
 	supportedSet := map[language.Tag]struct{}{}

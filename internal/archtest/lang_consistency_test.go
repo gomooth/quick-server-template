@@ -1,7 +1,7 @@
 // 词条对拍守护：有 langs/ 子目录的模块，internal/ecode 码表
 // 与 langs 词条双向对拍——码必有词条（漏登记 = 运行时静默降级成内建文案，
 // X-Language 切换无效且无报警）、词条必有码（孤儿词条 = 死数据）。无 langs
-// 目录的模块（account 1xxx 内建兜底）自动豁免——目录存在性即模块意图表达。
+// 目录的模块自动豁免——目录存在性即模块意图表达（词条化与否由模块自决）。
 package archtest
 
 import (
@@ -24,17 +24,16 @@ import (
 // 保证字面量码的对拍完整性，与 mooth genapi ecode_link 同口径）。
 var ecodeNewRe = regexp.MustCompile(`(?:NewWithMessage|NewWithHTTPStatus)\(\s*(\d+)`)
 
-// scanModuleEcodes 扫模块 internal/ecode/*.go 的字面量码表（码 → 内建文案行）。
-// internal/ecode 目录不存在返回空表（模块无 ecode 定义，词条→码方向的孤儿
-// 判定仍适用）。
-func scanModuleEcodes(t *testing.T, modDir string) map[int]bool {
+// scanEcodeFiles 扫码源文件集的字面量码表（码 → 内建文案行）。模块版与
+// shared 版共用（模块传 internal/ecode/*.go，shared 传 shared/lang/*.go）。
+// _test.go 非码表权威（fixture 字面量码构造不入对拍），跳过。
+func scanEcodeFiles(t *testing.T, files []string) map[int]bool {
 	t.Helper()
 	codes := map[int]bool{}
-	files, err := filepath.Glob(filepath.Join(modDir, "internal", "ecode", "*.go"))
-	if err != nil {
-		t.Fatalf("glob %s 失败: %v", modDir, err)
-	}
 	for _, file := range files {
+		if strings.HasSuffix(file, "_test.go") {
+			continue
+		}
 		data, err := os.ReadFile(file)
 		if err != nil {
 			t.Fatalf("读取 %s 失败: %v", file, err)
@@ -54,6 +53,18 @@ func scanModuleEcodes(t *testing.T, modDir string) map[int]bool {
 		}
 	}
 	return codes
+}
+
+// scanModuleEcodes 扫模块 internal/ecode/*.go 的字面量码表（码 → 内建文案行）。
+// internal/ecode 目录不存在返回空表（模块无 ecode 定义，词条→码方向的孤儿
+// 判定仍适用）。
+func scanModuleEcodes(t *testing.T, modDir string) map[int]bool {
+	t.Helper()
+	files, err := filepath.Glob(filepath.Join(modDir, "internal", "ecode", "*.go"))
+	if err != nil {
+		t.Fatalf("glob %s 失败: %v", modDir, err)
+	}
+	return scanEcodeFiles(t, files)
 }
 
 // scanModuleLangs 扫模块 langs/*.json 词条（语言 → 码集合）。
@@ -89,7 +100,7 @@ func scanModuleLangs(t *testing.T, modDir string) map[string]map[int]bool {
 
 // consistencyErrors 双向对拍：码 → 每语言必有词条；词条码 → 必有 ecode 定义；
 // langs 目录存在但零 json 词条文件（调用方已过滤无 langs 目录的模块）且码表
-// 非空 → 全数静默降级，报错指路（终审 Minor #2 盲区修复）。
+// 非空 → 全数静默降级，报错指路。
 func consistencyErrors(module string, codes map[int]bool, langs map[string]map[int]bool) []string {
 	var errs []string
 
@@ -148,6 +159,32 @@ func TestLangEcodeConsistency(t *testing.T) {
 	}
 	if checked == 0 {
 		t.Fatal("未扫到任何含 langs/ 的模块——守护失效（fixture 级问题，检查扫描逻辑）")
+	}
+}
+
+// TestSharedLangEcodeConsistency 通用词条对拍：shared/lang 码表（msg.go
+// 100xxx）↔ shared/lang/langs 词条双向 + 旧路径退役断言（回写
+// storage/langs 不进加载管线，词条会静默丢——复活即红）。
+func TestSharedLangEcodeConsistency(t *testing.T) {
+	root, err := testhelper.FindProjectRoot()
+	if err != nil {
+		t.Fatalf("find project root failed: %v", err)
+	}
+	if _, err := os.Stat(filepath.Join(root, "storage", "langs")); err == nil {
+		t.Fatal("storage/langs 仍存在（词条已迁 shared/lang/langs，旧路径不进加载管线）")
+	}
+	files, err := filepath.Glob(filepath.Join(root, "shared", "lang", "*.go"))
+	if err != nil {
+		t.Fatalf("glob shared/lang 失败: %v", err)
+	}
+	codes := scanEcodeFiles(t, files)
+	if len(codes) == 0 {
+		t.Fatal("未扫到 shared/lang 码表——守护失效（fixture 级问题，检查扫描逻辑）")
+	}
+	langs := scanModuleLangs(t, filepath.Join(root, "shared", "lang"))
+	errs := consistencyErrors("shared/lang", codes, langs)
+	if len(errs) > 0 {
+		t.Errorf("shared/lang 码表与词条不一致:\n  %s", strings.Join(errs, "\n  "))
 	}
 }
 
@@ -212,8 +249,8 @@ var A = xcode.NewWithMessage(600001, "甲")
 	})
 
 	t.Run("空 langs 目录报错", func(t *testing.T) {
-		// langs/ 目录存在但零 json 文件：码表非空却全数静默降级（终审 Minor #2
-		// 盲区——删光 json 保留目录是守护能看见却放过的形态）
+		// langs/ 目录存在但零 json 文件：码表非空却全数静默降级（删光 json
+		// 保留目录是守护能看见却放过的形态）
 		dir := t.TempDir()
 		if err := os.MkdirAll(filepath.Join(dir, "internal", "ecode"), 0o755); err != nil {
 			t.Fatal(err)
@@ -228,5 +265,34 @@ var A = xcode.NewWithMessage(600001, "甲")
 		require.Len(t, errs, 1)
 		assert.Contains(t, errs[0], "langs")
 		assert.Contains(t, errs[0], "静默降级")
+	})
+
+	t.Run("测试文件不入码表", func(t *testing.T) {
+		// ecode 包的 _test.go（fixture 字面量码构造）不是码表权威——
+		// 扫进对拍会以孤儿词条误红
+		dir := t.TempDir()
+		if err := os.MkdirAll(filepath.Join(dir, "internal", "ecode"), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(filepath.Join(dir, "internal", "ecode", "ecode.go"), []byte(ecodeOne), 0o644); err != nil {
+			t.Fatal(err)
+		}
+		testSrc := `package ecode
+
+import "github.com/gomooth/xerror/xcode"
+
+var Fixture = xcode.NewWithMessage(600099, "fixture 码不应入表")
+`
+		if err := os.WriteFile(filepath.Join(dir, "internal", "ecode", "ecode_test.go"), []byte(testSrc), 0o644); err != nil {
+			t.Fatal(err)
+		}
+
+		files, err := filepath.Glob(filepath.Join(dir, "internal", "ecode", "*.go"))
+		require.NoError(t, err)
+		require.Len(t, files, 2, "fixture 应含 ecode.go 与 ecode_test.go 两个文件")
+
+		codes := scanEcodeFiles(t, files)
+		assert.Contains(t, codes, 600001, "非测试文件的码正常入表")
+		assert.NotContains(t, codes, 600099, "_test.go 的字面量码不入码表")
 	})
 }

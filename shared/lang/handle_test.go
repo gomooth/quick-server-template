@@ -116,6 +116,12 @@ func TestLangHandleConcurrentDistinctCodes(t *testing.T) {
 	require.NoError(t, err)
 	_ = cacheManager.Set(context.Background(), "lang:zh:100000", "msg-a")
 	_ = cacheManager.Set(context.Background(), "lang:zh:100001", "msg-b")
+	// 种的键测试后清理：共享 Redis 里永不过期的残留键会误导排查
+	// （生产请求经 Matcher 归一查 zh-CN 键，lang:zh:* 残留查不到但脏）
+	t.Cleanup(func() {
+		_ = cacheManager.Delete(context.Background(), "lang:zh:100000")
+		_ = cacheManager.Delete(context.Background(), "lang:zh:100001")
+	})
 
 	fn := langHandle()
 

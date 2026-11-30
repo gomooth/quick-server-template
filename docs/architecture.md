@@ -45,10 +45,10 @@
 │       ├── crontab/         # cron 运行器（registry.Jobs，logger/失败落库包装）
 │       └── queuer/          # 消费运行器（[consumer].engine 决定 redis/kafka）
 ├── shared/                  # 跨领域横切（零 gorm：持久化归平台 store / 模块）
-│   ├── lang/                # i18n 纯逻辑（加载器+lang:reload 命令，表经 langstore）
+│   ├── lang/                # i18n 纯逻辑（加载器+lang:reload 命令，表经 langstore；词条 lang/langs/）
 │   ├── health/              # 健康检查领域 + api/（每端口挂载）
 │   └── ecode/               # 通用码 3xxx/4xxx
-└── storage/                 # 配置/日志/语言/静态资源
+└── storage/                 # 配置/日志/静态资源
 ```
 
 ## 依赖方向与 import 白名单

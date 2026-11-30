@@ -1,0 +1,11 @@
+{
+  "1001": "Internal server error",
+  "1002": "Invalid request parameters",
+  "1003": "Access not authorized",
+  "1004": "Request has expired",
+  "1005": "Request method not supported",
+  "1006": "Required parameter missing",
+  "1007": "Required parameter invalid",
+  "1008": "Signature verification failed",
+  "1009": "Business system error"
+}

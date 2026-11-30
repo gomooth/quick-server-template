@@ -67,8 +67,8 @@ internal/          → 平台层（零模块 import，守护测试强制；otel 
   store/           → 平台持久化 store 子树（failedstore/langstore，gorm 不出平台）
   server/          → 端口与运行器子树（包独立：边界完整 + 管理聚合）
     userport/ adminport/ openapiport/ crontab/ queuer/
-shared/            → 跨领域横切：lang(i18n)、health、ecode 通用码、facepath 端口前缀、audit 身份契约（零 gorm）
-storage/           → 配置/日志/语言/静态资源
+shared/            → 跨领域横切：lang(i18n 机制与通用词条)、health、ecode 通用码、facepath 端口前缀、audit 身份契约（零 gorm）
+storage/           → 配置/日志/静态资源
 ```
 
 迁移所有权分布式：各模块经 `registry.RegisterMigration` 登记自己的

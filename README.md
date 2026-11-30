@@ -58,9 +58,9 @@ mooth add-cmd order --name order:export
 非 redis 时自动连带启用引擎接线（go get + engines.go 注册块 + tidy + 配置段）。
 架构红线（import 白名单）由 `internal/archtest` 守护测试在 CI 强制。
 
-**所需 mooth 版本**：本模板的模块结构版本为 `TEMPLATE_LAYOUT_V5`（权威源：仓根
+**所需 mooth 版本**：本模板的模块结构版本为 `TEMPLATE_LAYOUT_V6`（权威源：仓根
 `.mooth-layout` 机器可读标记，配套
-[mooth](https://github.com/gomooth/mooth) `TEMPLATE_LAYOUT_V5`）。mooth 每条生成
+[mooth](https://github.com/gomooth/mooth) `TEMPLATE_LAYOUT_V6`）。mooth 每条生成
 命令执行前自动对拍该标记——版本漂移会在**第一秒硬报错**并给出重装指令，无需人工
 比对，也不必等守护测试红才发现；`mooth doctor` 可随时一键体检（版本配套 / config
 完整性 / 引擎接线 / 编译）。模板结构升级时两仓同步发版（改 `.mooth-layout` 一行即
