@@ -163,8 +163,8 @@ type httpServerConfig struct {
 
 // auditConfig 管理端审计配置。Enabled 默认 false（用户裁定 2026-11-28：
 // 默认关、显式开启、false 不迁移），TOML 缺省即零值=关；每请求读取
-// （热更生效，见 internal/audit）。表登记随启动态门控（见
-// internal/bootstrap/migrations.go）——热开而未建表时写入走丢批路径。
+// （热更生效，见 modules/audit/internal/middleware）。表登记随启动态门控
+// （见 modules/audit/migrate.go）——热开而未建表时写入走丢批路径。
 type auditConfig struct {
 	Enabled bool `toml:"enabled"`
 }

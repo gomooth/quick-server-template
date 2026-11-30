@@ -1,11 +1,13 @@
-package api
+// Package audit 审计查询服务（管理端 admin 面 audit 域的能力包）：分页查询
+// 审计日志（深翻页防护 + date-only 时间区间语义）。
+package audit
 
 import (
 	"context"
 	"time"
 
-	"server-api/internal/global"
-	"server-api/internal/store/auditstore"
+	"server-api/modules/audit/internal/dao"
+	"server-api/modules/audit/internal/filter"
 	"server-api/shared/ecode"
 
 	"github.com/gomooth/xerror"
@@ -20,37 +22,25 @@ const (
 	auditListMaxPage         = 10000
 )
 
-// ListRequest 审计查询入参（GET query 绑定）。start/end 接受
-// "2006-01-02 15:04:05" / "2006-01-02" / RFC3339；date-only 的 end 取当日末
-// （23:59:59，「end=某日」直觉上含当日）。
-type ListRequest struct {
-	Page     int    `form:"page"`
-	PageSize int    `form:"page_size"`
-	UserID   uint   `form:"user_id"`
-	Route    string `form:"route"`
-	Start    string `form:"start"`
-	End      string `form:"end"`
-}
-
-// Service 审计查询服务（薄封装 auditstore.ListAudits，db 取 platform 连接）。
+// Service 审计查询服务（薄封装 dao.List；连接名经 dao.DBName()）。
 type Service struct{}
 
 // List 分页查询审计日志（最新在前）。
 func (s *Service) List(ctx context.Context, in *ListRequest) (*ListResponse, error) {
-	filter := auditstore.Filter{UserID: in.UserID, Route: in.Route}
+	f := filter.AuditLog{UserID: in.UserID, Route: in.Route}
 	if in.Start != "" {
 		t, err := parseAuditTime(in.Start, false)
 		if err != nil {
 			return nil, xerror.NewXCode(ecode.ErrorBadRequest)
 		}
-		filter.Start = &t
+		f.Start = &t
 	}
 	if in.End != "" {
 		t, err := parseAuditTime(in.End, true)
 		if err != nil {
 			return nil, xerror.NewXCode(ecode.ErrorBadRequest)
 		}
-		filter.End = &t
+		f.End = &t
 	}
 
 	page, pageSize := in.Page, in.PageSize
@@ -64,11 +54,7 @@ func (s *Service) List(ctx context.Context, in *ListRequest) (*ListResponse, err
 		pageSize = auditListMaxPageSize
 	}
 
-	db, err := global.Database().Get("platform")
-	if err != nil {
-		return nil, xerror.WrapWithXCode(err, ecode.ErrorHandleFailed)
-	}
-	entries, total, err := auditstore.ListAudits(ctx, db, filter, (page-1)*pageSize, pageSize)
+	entries, total, err := dao.NewAuditLog().List(ctx, f, (page-1)*pageSize, pageSize)
 	if err != nil {
 		return nil, xerror.WrapWithXCode(err, ecode.ErrorHandleFailed)
 	}

@@ -56,7 +56,7 @@
         account_per_minute = 5
         # 管理端操作审计（默认关，显式 enabled=true 才开；开启需重启（建表随启动态
         # ——false/缺省启动不建 audit_logs 表，热开未建表=写失败丢批）；每请求读取
-        # 支持热关；异步批量落库不阻塞请求，查询面 GET /admin/audits）
+        # 支持热关；异步批量落库不阻塞请求，查询面 GET /admin/audit/audits）
         [server.admin.audit]
         enabled = false
 
@@ -143,6 +143,10 @@ secret = "go-quick-server-template"
     # Prometheus 出口地址（enabled=true 且非空才监听；默认 127.0.0.1:6061 仅本机）
     prom_addr = "127.0.0.1:6061"
 
+
+# 模块私有段（可选）：模块使用的数据库连接名（缺省 platform；audit_logs 重表可迁独立库）
+# [modules.audit]
+# db_connect = "platform"
 
 [data]
     # 持久存储

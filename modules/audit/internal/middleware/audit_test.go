@@ -1,4 +1,4 @@
-package audit
+package middleware
 
 import (
 	"bytes"
@@ -14,7 +14,10 @@ import (
 
 	"server-api/internal/config"
 	"server-api/internal/global"
-	"server-api/internal/store/auditstore"
+	"server-api/modules/audit/internal/dao"
+	"server-api/modules/audit/internal/filter"
+	"server-api/modules/audit/internal/model"
+	sharedaudit "server-api/shared/audit"
 	"server-api/testhelper"
 
 	"github.com/gin-gonic/gin"
@@ -34,22 +37,22 @@ func setAuditEnabled(t *testing.T, enabled bool) {
 	config.Current().Server.Admin.Audit.Enabled = enabled
 }
 
-// fakeSink 收集 Entry 的测试 sink（middleware 注入点）。
+// fakeSink 收集 model.AuditLog 的测试 sink（middleware 注入点）。
 type fakeSink struct {
 	mu  sync.Mutex
-	got []Entry
+	got []model.AuditLog
 }
 
-func (f *fakeSink) sink(e Entry) {
+func (f *fakeSink) sink(e model.AuditLog) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	f.got = append(f.got, e)
 }
 
-func (f *fakeSink) entries() []Entry {
+func (f *fakeSink) entries() []model.AuditLog {
 	f.mu.Lock()
 	defer f.mu.Unlock()
-	return append([]Entry(nil), f.got...)
+	return append([]model.AuditLog(nil), f.got...)
 }
 
 // TestSanitizeParams 脱敏纯函数表驱动（键名掩码/PII/截断/原样）。
@@ -98,7 +101,7 @@ func TestSanitizeParams(t *testing.T) {
 	}
 }
 
-// TestSanitizeParamsSensitiveKeyVariants 敏感键归一化包含匹配（评审 Critical：
+// TestSanitizeParamsSensitiveKeyVariants 敏感键归一化包含匹配（历史教训：
 // 精确等于匹配漏掉驼峰 oldPassword/newPassword（改密端点真实键）与
 // access_token——改密成功即把旧+新口令明文落 audit_logs.BodyDigest）。
 // JSON/query/form 三路径同表驱动；键集抄自 modules/account/internal/service
@@ -151,7 +154,7 @@ func TestSanitizeParamsSensitiveKeyVariants(t *testing.T) {
 	}
 }
 
-// TestAuditMiddlewareChangePasswordMasked 改密端点形态回归（评审 Critical：
+// TestAuditMiddlewareChangePasswordMasked 改密端点形态回归（历史教训：
 // PUT /admin/auth/passwords 的 oldPassword/newPassword 驼峰键此前不命中精确
 // 清单 → 旧+新口令明文落库）。JSON/form/query 三提交形态全掩。
 func TestAuditMiddlewareChangePasswordMasked(t *testing.T) {
@@ -192,7 +195,7 @@ func TestAuditMiddlewareChangePasswordMasked(t *testing.T) {
 }
 
 // TestDigestOfBodyShapeRouting digestOf 的 body 形态路由与 CT 声明解耦
-// （评审 Important：JSON body 配 form-urlencoded 头 → 走 k=v 路径 →
+// （JSON body 配 form-urlencoded 头 → 走 k=v 路径 →
 // 串内无 `=`、Cut 失败退化整串 PII 掩码 → 口令明文）。
 func TestDigestOfBodyShapeRouting(t *testing.T) {
 	gin.SetMode(gin.TestMode)
@@ -242,7 +245,7 @@ func TestDigestOfBodyShapeRouting(t *testing.T) {
 	}
 }
 
-// TestAuditMiddlewareOversizedBodyNotTruncated 大请求体护栏（评审 Important：
+// TestAuditMiddlewareOversizedBodyNotTruncated 大请求体护栏（回归教训：
 // 预读 MaxBytesReader 截断 handler——/admin/files/by-base64 回归，base64
 // 膨胀 4/3、>~768KB 上传绑定必 400）。真实 HTTP 判别：Content-Length 已知
 // 且超 1MB 上限、或未知（chunked）→ 跳过预读，原始 body 原样到达 handler、
@@ -313,13 +316,13 @@ func TestAuditIdentityKey(t *testing.T) {
 	_, ok := IdentityFrom(c)
 	assert.False(t, ok, "未注入应返回 false")
 
-	c.Set(IdentityKey, Identity{UserID: 42, Account: "bob@t.com", Role: "super"})
+	c.Set(sharedaudit.IdentityKey, sharedaudit.Identity{UserID: 42, Account: "bob@t.com", Role: "super"})
 	id, ok := IdentityFrom(c)
 	require.True(t, ok)
-	assert.Equal(t, Identity{UserID: 42, Account: "bob@t.com", Role: "super"}, id)
+	assert.Equal(t, sharedaudit.Identity{UserID: 42, Account: "bob@t.com", Role: "super"}, id)
 
 	// 非 Identity 类型写入（键被误用）→ 视为未注入，不 panic
-	c.Set(IdentityKey, "bogus")
+	c.Set(sharedaudit.IdentityKey, "bogus")
 	_, ok = IdentityFrom(c)
 	assert.False(t, ok)
 }
@@ -369,7 +372,7 @@ func TestAuditMiddlewareRecords(t *testing.T) {
 	assert.Equal(t, uint(0), e.UserID)
 	assert.Equal(t, "audit@t.com", e.Account)
 	assert.Equal(t, "", e.Role)
-	// trace 关：零值 TraceID 的字符串形态（32 个 0，可接受——brief 钉死）
+	// trace 关：零值 TraceID 的字符串形态（32 个 0，可接受——形态钉死）
 	assert.Equal(t, "00000000000000000000000000000000", e.TraceID)
 
 	// GET：query 快照（敏感键掩码）
@@ -394,7 +397,7 @@ func TestAuditMiddlewareIdentity(t *testing.T) {
 	r := gin.New()
 	r.Use(Middleware("admin", fake.sink))
 	g := r.Group("/guard-sim", func(c *gin.Context) {
-		c.Set(IdentityKey, Identity{UserID: 42, Account: "guard@t.com", Role: "super"})
+		c.Set(sharedaudit.IdentityKey, sharedaudit.Identity{UserID: 42, Account: "guard@t.com", Role: "super"})
 		c.Next()
 	})
 	g.POST("/x", func(c *gin.Context) { c.Status(http.StatusCreated) })
@@ -422,10 +425,11 @@ func TestAuditMiddlewareSkipsFreeRoutes(t *testing.T) {
 	for _, path := range []string{"/ping", "/healthz", "/readyz", "/endpoint"} {
 		r.GET(path, func(c *gin.Context) { c.Status(http.StatusOK) })
 	}
-	r.Static("/storage", t.TempDir()) // 静态资源前缀免记
+	r.Static("/storage", t.TempDir())                                            // 静态资源前缀免记
+	r.GET("/admin/audit/ping", func(c *gin.Context) { c.Status(http.StatusOK) }) // 模块存活探针（免记：监控轮询打点即审计噪音）
 	r.GET("/audit-mw-normal", func(c *gin.Context) { c.Status(http.StatusOK) })
 
-	for _, path := range []string{"/ping", "/healthz", "/readyz", "/endpoint", "/storage/a.png"} {
+	for _, path := range []string{"/ping", "/healthz", "/readyz", "/endpoint", "/storage/a.png", "/admin/audit/ping"} {
 		r.ServeHTTP(httptest.NewRecorder(), httptest.NewRequest(http.MethodGet, path, nil))
 	}
 	r.ServeHTTP(httptest.NewRecorder(), httptest.NewRequest(http.MethodGet, "/audit-mw-normal", nil))
@@ -499,18 +503,18 @@ func TestAuditMiddlewareDisabled(t *testing.T) {
 
 // TestWriterDropWhenFull 缓冲满丢弃 + 原子计数（不 start：channel 无人消费）。
 func TestWriterDropWhenFull(t *testing.T) {
-	w := newWriter()
+	w := NewWriter()
 	for i := 0; i < auditChanBuffer+10; i++ {
-		w.record(Entry{Route: "drop-test"})
+		w.Record(model.AuditLog{Route: "drop-test"})
 	}
 	assert.Equal(t, int64(10), w.drops.Load(), "超缓冲部分应被丢弃并计数")
 }
 
 // TestAuditFlushOnRelease 关停 flush 落库（异步 writer 全链路：投递→排空→落库→可查）。
 func TestAuditFlushOnRelease(t *testing.T) {
-	db, err := global.Database().Get("platform")
+	db, err := global.Database().Get(dao.DBName())
 	require.NoError(t, err)
-	require.NoError(t, db.AutoMigrate(auditstore.MigrateModels()...))
+	require.NoError(t, db.AutoMigrate(&model.AuditLog{}))
 	cleanup := func() { db.Exec("DELETE FROM audit_logs WHERE route LIKE '/audit-flush%'") }
 	cleanup()
 	t.Cleanup(cleanup)
@@ -519,11 +523,11 @@ func TestAuditFlushOnRelease(t *testing.T) {
 
 	// Mount 形态（生产接线同款）：Use 采集中间件 + writer 启动；
 	// 释放链登记省略——测试手动调 flush 入口（避免进程级 Release 副作用）
-	w := newWriter()
+	w := NewWriter()
 	gin.SetMode(gin.TestMode)
 	r := gin.New()
-	r.Use(Middleware("admin", w.record))
-	w.start()
+	r.Use(Middleware("admin", w.Record))
+	w.Start()
 	r.POST("/audit-flush-test", func(c *gin.Context) { c.Status(http.StatusOK) })
 
 	req := httptest.NewRequest(http.MethodPost, "/audit-flush-test",
@@ -532,11 +536,10 @@ func TestAuditFlushOnRelease(t *testing.T) {
 	r.ServeHTTP(httptest.NewRecorder(), req)
 
 	// 关停 flush：排空缓冲并落库；幂等（释放链可能重复调用）
-	require.NoError(t, w.flush(context.Background()))
-	require.NoError(t, w.flush(context.Background()))
+	require.NoError(t, w.Flush(context.Background()))
+	require.NoError(t, w.Flush(context.Background()))
 
-	entries, total, err := auditstore.ListAudits(context.Background(), db,
-		auditstore.Filter{Route: "/audit-flush-test"}, 0, 10)
+	entries, total, err := dao.NewAuditLog().List(context.Background(), filter.AuditLog{Route: "/audit-flush-test"}, 0, 10)
 	require.NoError(t, err)
 	require.Equal(t, int64(1), total)
 	require.Len(t, entries, 1)
@@ -568,9 +571,9 @@ func (l *lockedBuffer) String() string {
 // 排空落库走 SaveAudits(ctx) 快速失败 → 既有丢批 error 日志路径（不挂起、
 // flush 仍返回 nil）；正常 ctx 对照排空落库成功。
 func TestAuditFlushRespectsCtx(t *testing.T) {
-	db, err := global.Database().Get("platform")
+	db, err := global.Database().Get(dao.DBName())
 	require.NoError(t, err)
-	require.NoError(t, db.AutoMigrate(auditstore.MigrateModels()...))
+	require.NoError(t, db.AutoMigrate(&model.AuditLog{}))
 	cleanup := func() { db.Exec("DELETE FROM audit_logs WHERE route LIKE '/audit-flush-ctx%'") }
 	cleanup()
 	t.Cleanup(cleanup)
@@ -582,18 +585,18 @@ func TestAuditFlushRespectsCtx(t *testing.T) {
 	t.Cleanup(func() { slog.SetDefault(savedLogger) })
 
 	t.Run("已取消 ctx：丢批记 error 且不挂起", func(t *testing.T) {
-		w := newWriter()
+		w := NewWriter()
 		for i := 0; i < 3; i++ {
-			w.record(Entry{Port: "admin", Route: "/audit-flush-ctx-cancel", Account: "ctx@t.com"})
+			w.Record(model.AuditLog{Port: "admin", Route: "/audit-flush-ctx-cancel", Account: "ctx@t.com"})
 		}
 		// 先投递后 start、flush 紧随其后：500ms tick 窗口与排空路径无交集
 		//（确定性——本用例只允许 flushCtx 一条落库路径存在）
-		w.start()
+		w.Start()
 
 		ctx, cancel := context.WithCancel(context.Background())
 		cancel()
 		done := make(chan error, 1)
-		go func() { done <- w.flush(ctx) }()
+		go func() { done <- w.Flush(ctx) }()
 		select {
 		case err := <-done:
 			require.NoError(t, err, "flush 自身不返回错误（丢批走日志路径，不挂起不 panic）")
@@ -601,8 +604,7 @@ func TestAuditFlushRespectsCtx(t *testing.T) {
 			t.Fatal("flush 挂起：已取消 ctx 不得阻塞释放链（SaveAudits 应快速失败走丢批）")
 		}
 
-		_, total, err := auditstore.ListAudits(context.Background(), db,
-			auditstore.Filter{Route: "/audit-flush-ctx-cancel"}, 0, 10)
+		_, total, err := dao.NewAuditLog().List(context.Background(), filter.AuditLog{Route: "/audit-flush-ctx-cancel"}, 0, 10)
 		require.NoError(t, err)
 		assert.Zero(t, total, "已取消 ctx 下落库应失败丢批，不得落行")
 
@@ -611,26 +613,27 @@ func TestAuditFlushRespectsCtx(t *testing.T) {
 	})
 
 	t.Run("正常 ctx 对照：排空落库成功", func(t *testing.T) {
-		w := newWriter()
+		w := NewWriter()
 		for i := 0; i < 2; i++ {
-			w.record(Entry{Port: "admin", Route: "/audit-flush-ctx-ok", Account: "ctx-ok@t.com"})
+			w.Record(model.AuditLog{Port: "admin", Route: "/audit-flush-ctx-ok", Account: "ctx-ok@t.com"})
 		}
-		w.start()
-		require.NoError(t, w.flush(context.Background()))
+		w.Start()
+		require.NoError(t, w.Flush(context.Background()))
 
-		_, total, err := auditstore.ListAudits(context.Background(), db,
-			auditstore.Filter{Route: "/audit-flush-ctx-ok"}, 0, 10)
+		_, total, err := dao.NewAuditLog().List(context.Background(), filter.AuditLog{Route: "/audit-flush-ctx-ok"}, 0, 10)
 		require.NoError(t, err)
 		assert.Equal(t, int64(2), total, "正常 ctx 下排空落库应成功")
 	})
 }
 
-// TestMountTickerFlush Mount 全形态冒烟：中间件挂载 + 500ms tick 自动批量落库
-// （不依赖显式 flush）+ 释放链登记（RunMain Cleanup 的 Release 会调 flush，幂等）。
-func TestMountTickerFlush(t *testing.T) {
-	db, err := global.Database().Get("platform")
+// TestWriterTickerFlush writer 全形态直测：中间件挂载 + 500ms tick 自动批量
+// 落库（不依赖显式 flush）。原 Mount 全形态用例随装配形态改写——工厂接线
+// （创建/启动/释放链登记）在 modules/audit/module.go Register，进程级释放
+// 冒烟归收尾双态验证。
+func TestWriterTickerFlush(t *testing.T) {
+	db, err := global.Database().Get(dao.DBName())
 	require.NoError(t, err)
-	require.NoError(t, db.AutoMigrate(auditstore.MigrateModels()...))
+	require.NoError(t, db.AutoMigrate(&model.AuditLog{}))
 	cleanup := func() { db.Exec("DELETE FROM audit_logs WHERE route LIKE '/audit-mount%'") }
 	cleanup()
 	t.Cleanup(cleanup)
@@ -638,21 +641,22 @@ func TestMountTickerFlush(t *testing.T) {
 	setAuditEnabled(t, true)
 
 	gin.SetMode(gin.TestMode)
+	w := NewWriter()
+	w.Start()
 	r := gin.New()
-	Mount(r)
+	r.Use(Middleware("admin", w.Record))
 	r.POST("/audit-mount-test", func(c *gin.Context) { c.Status(http.StatusOK) })
 
 	req := httptest.NewRequest(http.MethodPost, "/audit-mount-test",
 		strings.NewReader(`{"account":"mount@t.com"}`))
 	req.Header.Set("Content-Type", "application/json")
-	w := httptest.NewRecorder()
-	r.ServeHTTP(w, req)
-	require.Equal(t, http.StatusOK, w.Code)
+	rec := httptest.NewRecorder()
+	r.ServeHTTP(rec, req)
+	require.Equal(t, http.StatusOK, rec.Code)
 
 	// 500ms tick 攒批落库（宽窗 3s 防慢环境抖动）
 	require.Eventually(t, func() bool {
-		_, total, err := auditstore.ListAudits(context.Background(), db,
-			auditstore.Filter{Route: "/audit-mount-test"}, 0, 10)
+		_, total, err := dao.NewAuditLog().List(context.Background(), filter.AuditLog{Route: "/audit-mount-test"}, 0, 10)
 		return err == nil && total == 1
 	}, 3*time.Second, 100*time.Millisecond, "500ms tick 应自动批量落库")
 }
@@ -667,7 +671,7 @@ func TestAuditMiddlewareCollectsOnPanic(t *testing.T) {
 	r := gin.New()
 	r.Use(Middleware("admin", fake.sink))
 	r.POST("/boom", func(c *gin.Context) {
-		c.Set(IdentityKey, Identity{UserID: 7, Account: "panic@t.com", Role: "admin"})
+		c.Set(sharedaudit.IdentityKey, sharedaudit.Identity{UserID: 7, Account: "panic@t.com", Role: "admin"})
 		panic("unit: boom")
 	})
 

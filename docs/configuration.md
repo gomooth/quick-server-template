@@ -47,13 +47,13 @@ URL 形态与切换检查单见 `docs/deployment.md`「端口隔离与 URL 约�
 
 ## 管理端操作审计
 
-`[server.admin].audit`（admin 端口操作审计；查询面 `GET /admin/audits`，经管理端鉴权）：
+`[server.admin].audit`（admin 端口操作审计；查询面 `GET /admin/audit/audits`，经管理端鉴权、启动态门控——`enabled=false` 时查询面不注册）：
 
 | 键 | 默认 | 语义 |
 |---|---|---|
 | `enabled` | `false` | 默认关（用户裁定 2026-11-28），显式 `enabled = true` 才开；每请求读取，开关热更生效 |
 
-- **迁移门控**：`audit_logs` 表登记随启动态——启动时 `enabled=false`/未配置即不执行 AutoMigrate（全新库不建表）；**启用审计需重启**（迁移随启动态）。运行期热开 `enabled` 而表未建 → 写入失败走逐批 error 日志丢批路径（不 panic 不阻塞请求）。
+- **迁移门控**：`audit_logs` 表所有权归 audit 模块（`modules/audit/migrate.go`，连接名经 `[modules.audit].db_connect` 缺省 platform）——启动时 `enabled=false`/未配置即不执行 AutoMigrate（全新库不建表）；**启用审计需重启**（迁移与查询面随启动态）。运行期热开 `enabled` 而表未建 → 写入失败走逐批 error 日志丢批路径（不 panic 不阻塞请求）。
 
 - 行字段：Port/Method/Route（路由模式，404 回退原始路径）/Status/LatencyMs/IP/UA/身份（guard 注入；登录端点回退 body 的 `account`）/TraceID（trace 关闭时零值）/参数快照（BodyDigest）。探针（`/ping`、`/healthz`、`/readyz`、`/endpoint`）与 `/storage` 静态资源免记。
 - 参数快照脱敏：GET 取 query、其余方法取 body（预读护栏：multipart 豁免退回 query；Content-Length 超 1MB 上限或未知即跳过预读——请求体原样到达 handler、快照退回 query）——body 形态与 CT 声明解耦（`{`/`[` 开头走 JSON 键扫描，其余 k=v 形态走键名脱敏路径，畸形 CT 不绕过键掩码）：敏感键（归一化包含匹配——键名小写、去 `_`/`-` 后含 `password`/`passwd`/`secret`/`token`/`authorization`/`apikey` 任一，或恰为 `key`；驼峰 `oldPassword`、`access_token` 等变体全命中）值掩 `****`，其余值 PII 掩码（手机号留前 3 后 4、身份证留前 4 后 4）；快照 ≤512 字节。
@@ -64,6 +64,8 @@ URL 形态与切换检查单见 `docs/deployment.md`「端口隔离与 URL 约�
 ```toml
 [modules.account]
 db_connect = "platform"   # 模块使用的数据库连接名（默认 platform）
+[modules.audit]           # 审计模块同款（audit_logs 表可迁独立库）
+db_connect = "platform"
 ```
 
 ## 消费引擎

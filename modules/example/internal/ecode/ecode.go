@@ -5,4 +5,6 @@ package ecode
 import "github.com/gomooth/xerror/xcode"
 
 // NOTE: 模块业务错误码（6xxx 段，文案登记进模块 langs/）
+// 下方首个码为号段锚样例：演示 xcode 形态与 langs 联动位；首个真实业务码
+// 出现时可改名复用或删除本行（保留 NOTE 锚）。
 var ExampleInternalError = xcode.NewWithMessage(600001, "示例模块文案")

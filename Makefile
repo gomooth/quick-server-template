@@ -46,9 +46,9 @@ hooks:
 build\:linux:
 	#CGO_ENABLED=1 CC=x86_64-linux-musl-gcc CGO_LDFLAGS="-static" GOOS=linux GOARCH=amd64 $(GO_BUILD_COMPRESSION) -o $(BINARY_NAME) && upx $(BINARY_NAME)
 	CGO_ENABLED=0 GOOS=linux GOARCH=amd64 $(GO_BUILD_COMPRESSION) -o $(BINARY_NAME) ./cmd/server && upx $(BINARY_NAME)
-	mkdir -p .dist .qa.dist
+	mkdir -p .dist .dist.qa
 	mv $(BINARY_NAME) .dist
-	cp -p .dist/$(BINARY_NAME) .qa.dist
+	cp -p .dist/$(BINARY_NAME) .dist.qa
 
 docker:
 	docker build . -t server-api:0.0.1

@@ -5,6 +5,7 @@ package modules
 import (
 	"server-api/internal/global"
 	"server-api/modules/account"
+	"server-api/modules/audit"
 	"server-api/modules/example"
 	sharedlang "server-api/shared/lang"
 
@@ -13,6 +14,7 @@ import (
 
 var all = []fwmod.IModule{
 	account.Module,
+	audit.Module,
 	example.Module,
 }
 

@@ -44,9 +44,10 @@ func UserGuard() []gin.HandlerFunc {
 }
 
 // auditIdentitySetter guard 链尾身份注入：复析 JWT（调用形态对照
-// internal/middleware/http_cache.go 的 ParseJWTUser）成功 → 写 audit.IdentityKey；
+// internal/middleware/http_cache.go 的 ParseJWTUser）成功 → 写 sharedaudit.IdentityKey；
 // 失败不写（JWT 中间件已 abort 401，setter 不会执行；防御性兜底不 set）。
-// 审计中间件在后置采集阶段读取该键取操作者身份。
+// 审计中间件在后置采集阶段读取该键取操作者身份。Role 取最强角色（genre
+// 最大）：管理员常持 roles=[user,super]，取首个会把管理操作记成 user。
 func auditIdentitySetter() gin.HandlerFunc {
 	jwtOpt := JWTOption(false)
 	return func(c *gin.Context) {
@@ -55,8 +56,12 @@ func auditIdentitySetter() gin.HandlerFunc {
 			return
 		}
 		role := ""
-		if roles := user.RolesRef(); len(roles) > 0 {
-			role = roles[0].String()
+		var strongest uint8
+		for _, r := range user.RolesRef() {
+			if g := attr.Role2Genre(r); g >= strongest {
+				strongest = g
+				role = r.String()
+			}
 		}
 		c.Set(sharedaudit.IdentityKey, sharedaudit.Identity{
 			UserID:  user.ID,

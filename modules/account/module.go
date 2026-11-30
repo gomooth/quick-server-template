@@ -11,12 +11,10 @@ import (
 	"server-api/internal/global"
 	"server-api/internal/registry"
 	"server-api/modules/account/adminapi"
-	"server-api/modules/account/internal/helper"
 	accountmw "server-api/modules/account/internal/middleware"
 	"server-api/modules/account/openapi"
 	"server-api/modules/account/userapi"
 
-	auditapi "server-api/shared/audit/api"
 	healthapi "server-api/shared/health/api"
 
 	"github.com/gin-gonic/gin"
@@ -42,14 +40,6 @@ func (m *module) Register() {
 	// 管理端端口：健康检查 + 管理端路由（两端口为独立引擎，各自挂载健康检查）
 	registry.RegisterRoutes(registry.PortAdmin, healthapi.Register)
 	registry.RegisterRoutes(registry.PortAdmin, adminapi.Register)
-
-	// 管理端端口：审计日志查询面代挂（跨领域平台能力无模块归属，account 代挂
-	// ——health 同构；production-ready item 8）。审计采集在 adminport 平台层
-	// 恒挂（internal/audit.Mount），查询面挂 AdminGuard 组（RoleSuper 可查）
-	registry.RegisterRoutes(registry.PortAdmin, func(r *gin.Engine) {
-		g := r.Group("/admin", helper.AdminGuard()...)
-		auditapi.Register(g)
-	})
 
 	// 三方开放面
 	registry.RegisterRoutes(registry.PortOpenAPI, openapi.Register)

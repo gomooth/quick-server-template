@@ -82,6 +82,12 @@ import 白名单管「谁能引用谁」；本节管「新包放哪、哪些包�
 > 案例：`internal/store/langstore` 不放 `shared/lang/internal`。lang 持久化被
 > shared/lang（跨领域）消费，而 shared 在 internal 之上——store 必须降到
 > 消费链最低层（平台层）才能被两边引用。
+>
+> 案例：审计身份契约放 `shared/audit` 而非任一模块——双向都有消费方（写侧
+> account guard 链尾、读侧 audit 采集中间件），单侧持有即成 Go import 环
+> （account 根包 import helper 装配 guard、audit 面又需 account facade 取
+> guard）。**双向消费的跨模块数据契约归 shared 中立地；单向对外暴露才走
+> facade 根包**。
 
 ### 2. 聚合判据：共享抽象才聚合，共享依赖不聚合
 

@@ -57,6 +57,9 @@ modules/           → 领域模块（职责分工一级轴）
     internal/{service,core?,model,dao,cache,attr,filter,ecode} → 模块私有
     internal/middleware/          → 模块中间件（openapi/ 面专属：签名/鉴权；面级件限流/缓存归端口 openapiport 装配）
     facade.go      → IFacade 接口 + var Facade 单例 + 私有实现（跨模块唯一契约：只读查询 + 鉴权组合件工厂）
+  audit/           → 操作审计（模块化范本：平台能力长成域——机制经 registry 面级件反转挂载，身份契约在 shared/audit）
+    adminapi/                       → 查询面（GET /admin/audit/audits，启动态门控）
+    internal/{middleware,model,dao,filter,service} → 采集+异步落库/DDL 权威/查询
   example/         → 示例模块（脚手架范本）
   modules.go       → fwmod.IModule（framework/module 包）切片循环装配，Register + Release 双向闭环（mooth 独占维护，无人手工编辑）
 internal/          → 平台层（零模块 import，守护测试强制；otel SDK 只进 internal/telemetry）
@@ -64,7 +67,7 @@ internal/          → 平台层（零模块 import，守护测试强制；otel 
   store/           → 平台持久化 store 子树（failedstore/langstore，gorm 不出平台）
   server/          → 端口与运行器子树（包独立：边界完整 + 管理聚合）
     userport/ adminport/ openapiport/ crontab/ queuer/
-shared/            → 跨领域横切：lang(i18n)、health、ecode 通用码、facepath 端口前缀（零 gorm）
+shared/            → 跨领域横切：lang(i18n)、health、ecode 通用码、facepath 端口前缀、audit 身份契约（零 gorm）
 storage/           → 配置/日志/语言/静态资源
 ```
 

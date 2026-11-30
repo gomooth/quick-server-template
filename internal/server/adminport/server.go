@@ -5,7 +5,6 @@ package adminport
 import (
 	"context"
 
-	"server-api/internal/audit"
 	"server-api/internal/config"
 	"server-api/internal/httpserver"
 	"server-api/internal/registry"
@@ -28,12 +27,11 @@ func New(_ context.Context) app.IApp {
 			registry.PortAdmin,
 			cnf.Addr,
 			cnf.Host,
-			// 审计恒挂（production-ready item 8）：Mount 的 Use 必须先于 Runner 的
-			// registry.Routes 挂载循环——gin Use 只对后续注册的路由生效，顺序即覆盖面
 			func(r *gin.Engine) {
 				httpserver.Setup(r, "admin")
-				audit.Mount(r)
-				// 面级件（HTTP 缓存）经 registry 注册、端口装配取挂
+				// 面级件经 registry 注册、端口装配取挂（按（order, 注册序）稳定
+				// 排序）：审计采集件 OrderCapture 先于功能件（HTTP 缓存
+				// OrderFeature）——采集外置，缓存命中请求也落审计行
 				httpserver.MountPortMiddlewares(r, registry.PortAdmin)
 			},
 		),
