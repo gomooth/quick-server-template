@@ -1,6 +1,10 @@
 package config
 
-import "server-api/internal/logger"
+import (
+	"sort"
+
+	"server-api/internal/logger"
+)
 
 // 项目配置
 type ProjectConfig struct {
@@ -30,6 +34,11 @@ type ProjectConfig struct {
 			SignDebugEnabled bool   `toml:"sign_debug_enabled"`
 			SignDebugAppID   string `toml:"sign_debug_app_id"` // 默认 "sign-debugger"
 			SignDebugSecret  string `toml:"sign_debug_secret"` // 默认 "sign-debugger-secret"
+
+			// Isolation 端口隔离模式（openapi 缺省 domain：三方开放面按独立
+			// 域名部署，URL 无端口段；显式 path 则带 /openapi 前缀）。
+			// 合法值与语义同 httpServerConfig.Isolation。
+			Isolation string `toml:"isolation"`
 		} `toml:"openapi"`
 	} `toml:"server"`
 
@@ -144,6 +153,12 @@ type httpServerConfig struct {
 	// Audit 管理端审计（[server.admin].audit；enabled 默认关、显式开启；
 	// 仅 admin 段使用——审计中间件只挂管理端端口）
 	Audit auditConfig `toml:"audit"`
+
+	// Isolation 端口隔离模式（[server.<port>].isolation；user/admin 段共用
+	// 本结构，缺省 path）。path=目录隔离：同域名，URL 带 /admin /user 端口段
+	// 网关按前缀路由；domain=域名隔离：独立域名承载，URL 无端口段。
+	// 仅 ""/path/domain 合法（validate 启动报错）；不参与热重载，改后需重启。
+	Isolation string `toml:"isolation"`
 }
 
 // auditConfig 管理端审计配置。Enabled 默认 false（用户裁定 2026-11-28：
@@ -152,6 +167,50 @@ type httpServerConfig struct {
 // internal/bootstrap/migrations.go）——热开而未建表时写入走丢批路径。
 type auditConfig struct {
 	Enabled bool `toml:"enabled"`
+}
+
+// portIsolationEntry 端口隔离登记项：配置读取器 + 缺省模式。
+type portIsolationEntry struct {
+	get     func(c *ProjectConfig) string
+	defPath bool
+}
+
+// serverIsolation 端口隔离模式登记表：端口名 →（配置读取器，缺省是否 path）。
+// **单一权威处**：新增端口只需在此登记一行（连同 Server 结构加段与 Isolation
+// 字段）——facepath 前缀求值、validate 取值校验（遍历本表）、未知端口 panic
+// 清单（IsolationPorts 从本表派生）全部自动纳入，无第二份端口清单。
+var serverIsolation = map[string]portIsolationEntry{
+	"user":    {func(c *ProjectConfig) string { return c.Server.User.Isolation }, true},
+	"admin":   {func(c *ProjectConfig) string { return c.Server.Admin.Isolation }, true},
+	"openapi": {func(c *ProjectConfig) string { return c.Server.OpenAPI.Isolation }, false},
+}
+
+// ServerIsolation 解析端口隔离模式：返回（mode, ok）。mode 已解析缺省
+// （"path"/"domain"）；空配置走登记表缺省（admin/user=path、openapi=domain）。
+// 端口未登记 ok=false——调用方（facepath）fail-fast。
+func ServerIsolation(c *ProjectConfig, port string) (mode string, ok bool) {
+	e, ok := serverIsolation[port]
+	if !ok {
+		return "", false
+	}
+	if v := e.get(c); v != "" {
+		return v, true
+	}
+	if e.defPath {
+		return "path", true
+	}
+	return "domain", true
+}
+
+// IsolationPorts 已登记端口清单（从登记表键排序派生，供未知端口 panic 文案
+// 动态生成——免手工维护第二份合法值列表）。
+func IsolationPorts() []string {
+	ports := make([]string, 0, len(serverIsolation))
+	for p := range serverIsolation {
+		ports = append(ports, p)
+	}
+	sort.Strings(ports)
+	return ports
 }
 
 // rateLimitConfig 登录限流配置。Enabled 为 *bool：nil=默认开（安全默认），

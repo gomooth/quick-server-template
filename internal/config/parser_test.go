@@ -64,3 +64,75 @@ func TestValidate_DisabledPersistentSkipsCheck(t *testing.T) {
 		t.Fatalf("expected nil when persistent disabled, got: %v", err)
 	}
 }
+
+// TestValidate_IsolationIllegalValue 非法 isolation 取值必须报错——用例刻意
+// 保持持久化禁用（零值）：钉死校验落位在「持久化未启用提前返回」守卫之前，
+// 否则 storage 禁用态下非法值静默放行（校验落位陷阱）。
+func TestValidate_IsolationIllegalValue(t *testing.T) {
+	cfg := &ProjectConfig{} // Data.Persistent.Enabled 零值 = false
+	cfg.Server.Admin.Isolation = "banana"
+
+	err := cfg.validate()
+	if err == nil {
+		t.Fatal("非法 isolation 值应报错（即使持久化禁用）")
+	}
+	if !strings.Contains(err.Error(), "admin") || !strings.Contains(err.Error(), "isolation") {
+		t.Fatalf("错误应点名端口与配置项, got: %v", err)
+	}
+}
+
+// TestValidate_IsolationEmptyAllowed 空值（未配置）走端口缺省放行，不报错。
+func TestValidate_IsolationEmptyAllowed(t *testing.T) {
+	cfg := &ProjectConfig{}
+	if err := cfg.validate(); err != nil {
+		t.Fatalf("空 isolation 应放行（缺省模式）, got: %v", err)
+	}
+}
+
+// TestServerIsolation 端口隔离访问器：缺省解析（admin/user=path、openapi=domain）、
+// 显式覆盖、未登记端口 ok=false（新端口在 serverIsolation 登记表加一行即自动可用）。
+func TestServerIsolation(t *testing.T) {
+	cfg := &ProjectConfig{}
+	cfg.Server.Admin.Isolation = "domain"
+
+	cases := []struct {
+		port, wantMode string
+		wantOK         bool
+	}{
+		{"user", "path", true},
+		{"admin", "domain", true},
+		{"openapi", "domain", true},
+		{"ftp", "", false},
+	}
+	for _, c := range cases {
+		mode, ok := ServerIsolation(cfg, c.port)
+		if ok != c.wantOK || mode != c.wantMode {
+			t.Errorf("ServerIsolation(%q) = (%q, %v), want (%q, %v)", c.port, mode, ok, c.wantMode, c.wantOK)
+		}
+	}
+}
+
+// TestIsolationPorts 已登记端口清单（排序稳定，供 panic 文案动态生成）。
+func TestIsolationPorts(t *testing.T) {
+	ports := IsolationPorts()
+	if len(ports) != 3 || ports[0] != "admin" || ports[1] != "openapi" || ports[2] != "user" {
+		t.Errorf("IsolationPorts() = %v, want [admin openapi user]", ports)
+	}
+}
+
+// TestValidateCoversAllRegisteredPorts 登记表全覆盖守护：临时向 serverIsolation
+// 登记第四端口（getter 恒返非法值），validate 必须拒绝——否则新端口只登记
+// map 不进校验循环，非法值静默放行（登记表单一权威的守护锚）。
+func TestValidateCoversAllRegisteredPorts(t *testing.T) {
+	serverIsolation["testport"] = portIsolationEntry{
+		get:     func(c *ProjectConfig) string { return "banana" },
+		defPath: true,
+	}
+	t.Cleanup(func() { delete(serverIsolation, "testport") })
+
+	cfg := &ProjectConfig{}
+	err := cfg.validate()
+	if err == nil || !strings.Contains(err.Error(), "testport") {
+		t.Fatalf("登记端口非法取值必须被 validate 拒绝并点名端口, got: %v", err)
+	}
+}

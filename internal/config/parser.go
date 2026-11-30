@@ -27,6 +27,15 @@ func ParseConfig(content []byte) (*ProjectConfig, error) {
 
 // validate 校验配置项的合法性与唯一性约束。
 func (cnf *ProjectConfig) validate() error {
+	// 端口隔离模式取值校验（遍历 serverIsolation 登记表——新端口随登记自动
+	// 纳入校验；先于持久化守卫：storage 禁用态也必须报非法值，守卫提前返回
+	// 会让本校验静默失效——校验落位陷阱用例见 parser_test）
+	for _, port := range IsolationPorts() {
+		if mode, _ := ServerIsolation(cnf, port); mode != "path" && mode != "domain" {
+			return xerror.Errorf("[server.%s].isolation 非法取值 %q（合法：path=目录隔离 / domain=域名隔离；缺省 admin/user=path、openapi=domain，改后需重启）", port, mode)
+		}
+	}
+
 	// 持久存储未启用时跳过连接校验
 	if !cnf.Data.Persistent.Enabled {
 		return nil
