@@ -5,10 +5,9 @@ import (
 	"log/slog"
 	"path/filepath"
 
+	"github.com/fsnotify/fsnotify"
 	"github.com/gomooth/framework/app"
 	"github.com/gomooth/xerror"
-
-	"github.com/fsnotify/fsnotify"
 )
 
 type server struct {

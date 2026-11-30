@@ -7,17 +7,16 @@ import (
 	"testing"
 
 	"github.com/alicebob/miniredis/v2"
+	"github.com/gomooth/mq"
 	goredis "github.com/redis/go-redis/v9"
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
 
 	"server-api/internal/config"
 	"server-api/internal/global"
 	"server-api/internal/mqhelper"
 	"server-api/internal/registry"
 	"server-api/internal/store/failedstore"
-
-	"github.com/gomooth/mq"
-	"github.com/stretchr/testify/assert"
-	"github.com/stretchr/testify/require"
 )
 
 // replayRecorder 记录假生产者的 Produce 调用（断言 replay 投回的总线与目标）。

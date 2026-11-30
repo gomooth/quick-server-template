@@ -5,11 +5,11 @@ import (
 	"path/filepath"
 	"testing"
 
-	"server-api/internal/global"
-	"server-api/testhelper"
-
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
+
+	"server-api/internal/global"
+	"server-api/testhelper"
 )
 
 // TestSetupFallsBackToExampleAnchor 验证 fresh clone 场景（无 config.toml）：

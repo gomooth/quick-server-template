@@ -1,13 +1,12 @@
 package audit
 
 import (
-	auditsvc "server-api/modules/audit/internal/service/admin/audit"
-	"server-api/shared/ecode"
-
 	"github.com/gin-gonic/gin"
-
 	"github.com/gomooth/pkg/http/restful"
 	"github.com/gomooth/xerror"
+
+	auditsvc "server-api/modules/audit/internal/service/admin/audit"
+	"server-api/shared/ecode"
 )
 
 // Controller 审计查询控制器（空结构体惯例）。

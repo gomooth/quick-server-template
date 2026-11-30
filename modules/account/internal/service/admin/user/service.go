@@ -2,18 +2,17 @@ package user
 
 import (
 	"context"
+
+	"github.com/gomooth/framework/dbquery"
+	"github.com/gomooth/utils/userutil"
+	"github.com/gomooth/xerror"
+	"github.com/gomooth/xerror/xcode"
+	"github.com/zywaited/xcopy"
+
 	"server-api/modules/account/internal/dao"
 	"server-api/modules/account/internal/filter"
 	"server-api/modules/account/internal/model"
 	"server-api/shared/ecode"
-
-	"github.com/gomooth/framework/dbquery"
-	"github.com/gomooth/utils/userutil"
-
-	"github.com/gomooth/xerror"
-	"github.com/gomooth/xerror/xcode"
-
-	"github.com/zywaited/xcopy"
 )
 
 type Service struct{}

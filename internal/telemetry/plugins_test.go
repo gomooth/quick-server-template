@@ -15,10 +15,6 @@ import (
 	"strings"
 	"testing"
 
-	"server-api/internal/config"
-	"server-api/internal/telemetry"
-	"server-api/testhelper"
-
 	"github.com/gomooth/framework/dbutil"
 	pkgtelemetry "github.com/gomooth/framework/telemetry"
 	"github.com/redis/go-redis/v9"
@@ -34,6 +30,10 @@ import (
 	"go.opentelemetry.io/otel/sdk/trace/tracetest"
 	"go.opentelemetry.io/otel/trace"
 	"gorm.io/gorm"
+
+	"server-api/internal/config"
+	"server-api/internal/telemetry"
+	"server-api/testhelper"
 )
 
 // recorderProvider pkgtelemetry.Provider 测试替身：TracerProvider 返回挂

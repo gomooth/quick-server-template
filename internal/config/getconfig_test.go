@@ -8,10 +8,10 @@ import (
 	"path/filepath"
 	"testing"
 
-	"server-api/internal/config"
-
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
+
+	"server-api/internal/config"
 )
 
 // chdirTmp 把进程 CWD 切到独立临时目录（隔离 storage 副作用），测试结束复位。

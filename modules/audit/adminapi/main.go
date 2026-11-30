@@ -3,11 +3,11 @@
 package adminapi
 
 import (
+	"github.com/gin-gonic/gin"
+
 	"server-api/modules/account"
 	auditdom "server-api/modules/audit/adminapi/audit"
 	"server-api/shared/facepath"
-
-	"github.com/gin-gonic/gin"
 )
 
 // Register 挂载 audit 模块管理端路由（由端口运行器调用）。

@@ -5,11 +5,11 @@ import (
 	"net/http/httptest"
 	"testing"
 
-	"server-api/internal/registry"
-
 	"github.com/gin-gonic/gin"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
+
+	"server-api/internal/registry"
 )
 
 // TestMountPortMiddlewaresCoversLateRoutes 面级件挂载顺序回归（Review

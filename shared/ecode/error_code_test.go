@@ -5,7 +5,6 @@ import (
 	"testing"
 
 	"github.com/gomooth/xerror/xcode"
-
 	"github.com/stretchr/testify/assert"
 )
 

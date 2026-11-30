@@ -8,9 +8,9 @@ import (
 	"strings"
 	"time"
 
-	"server-api/internal/registry"
-
 	"github.com/gin-gonic/gin"
+
+	"server-api/internal/registry"
 )
 
 // Runner 通用 HTTP 端口运行器：三个端口（user/admin/openapi）的公共生命周期壳。

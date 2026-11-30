@@ -7,14 +7,12 @@ import (
 	"net/http"
 	"time"
 
-	"server-api/internal/global"
-
 	"github.com/gin-gonic/gin"
-
+	"github.com/gomooth/pkg/http/middleware"
 	"github.com/ulule/limiter/v3"
 	"github.com/ulule/limiter/v3/drivers/store/memory"
 
-	"github.com/gomooth/pkg/http/middleware"
+	"server-api/internal/global"
 )
 
 // 登录限流默认限额（[server.<port>].rate_limit 限额 <=0 时取值）。

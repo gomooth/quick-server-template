@@ -5,14 +5,14 @@ package audit
 import (
 	"context"
 
+	"github.com/gin-gonic/gin"
+	fwmod "github.com/gomooth/framework/module"
+
 	"server-api/internal/config"
 	"server-api/internal/global"
 	"server-api/internal/registry"
 	"server-api/modules/audit/adminapi"
 	"server-api/modules/audit/internal/middleware"
-
-	"github.com/gin-gonic/gin"
-	fwmod "github.com/gomooth/framework/module"
 )
 
 // module 模块生命周期协议实现（私有；装配清单经 Module 消费其两个相位）。

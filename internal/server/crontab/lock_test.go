@@ -5,12 +5,11 @@ import (
 	"errors"
 	"testing"
 
-	"server-api/internal/global"
-
 	"github.com/gomooth/pkg/job"
-
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
+
+	"server-api/internal/global"
 )
 
 // 本文件为纯单测：用例全用 fake tryLock（包级注入缝替换 + t.Cleanup 复位），

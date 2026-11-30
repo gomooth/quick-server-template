@@ -1,13 +1,13 @@
 package file
 
 import (
-	"server-api/modules/account/internal/helper"
-	svc "server-api/modules/account/internal/service/admin/file"
-	"server-api/shared/ecode"
-
 	"github.com/gin-gonic/gin"
 	"github.com/gomooth/utils/valutil"
 	"github.com/gomooth/xerror"
+
+	"server-api/modules/account/internal/helper"
+	svc "server-api/modules/account/internal/service/admin/file"
+	"server-api/shared/ecode"
 )
 
 type Controller struct{}

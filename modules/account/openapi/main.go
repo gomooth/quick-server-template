@@ -1,13 +1,12 @@
 package openapi
 
 import (
+	"github.com/gin-gonic/gin"
+	"github.com/gomooth/pkg/http/middleware"
+
 	"server-api/internal/global"
 	"server-api/modules/account/openapi/system"
 	health "server-api/shared/health/api"
-
-	"github.com/gin-gonic/gin"
-
-	"github.com/gomooth/pkg/http/middleware"
 )
 
 // Register 挂载开放面路由（面壳：健康探针 + 域 Register 组合）。

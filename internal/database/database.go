@@ -6,7 +6,6 @@ import (
 
 	"github.com/gomooth/framework/dbmanager"
 	"github.com/gomooth/xerror"
-
 	"gorm.io/gorm"
 )
 

@@ -1,11 +1,11 @@
 package openapi
 
 import (
-	"server-api/internal/global"
-	"server-api/modules/account/internal/helper"
-
 	"github.com/gin-gonic/gin"
 	"github.com/gomooth/pkg/http/restful"
+
+	"server-api/internal/global"
+	"server-api/modules/account/internal/helper"
 )
 
 // SignDebug 签名调试中间件，挂载在 Auth 之前

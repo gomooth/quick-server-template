@@ -7,15 +7,15 @@ import (
 	"testing"
 	"time"
 
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
+	"go.opentelemetry.io/otel/trace"
+
 	"server-api/internal/config"
 	"server-api/internal/global"
 	"server-api/internal/registry"
 	"server-api/internal/telemetry"
 	"server-api/testhelper"
-
-	"github.com/stretchr/testify/assert"
-	"github.com/stretchr/testify/require"
-	"go.opentelemetry.io/otel/trace"
 )
 
 // TestMain 统一初始化集成测试环境。无数据库时跳过整个包，而非视为失败。

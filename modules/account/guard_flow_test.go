@@ -8,21 +8,19 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/gin-gonic/gin"
+	"github.com/gomooth/pkg/http/jwt"
+	"github.com/gomooth/pkg/http/middleware"
+	"github.com/gomooth/utils/userutil"
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
+
 	"server-api/internal/global"
 	"server-api/modules/account/adminapi"
 	"server-api/modules/account/internal/attr"
 	"server-api/modules/account/internal/dao"
 	"server-api/modules/account/internal/model"
 	"server-api/modules/account/userapi"
-
-	"github.com/gin-gonic/gin"
-
-	"github.com/gomooth/pkg/http/jwt"
-	"github.com/gomooth/pkg/http/middleware"
-	"github.com/gomooth/utils/userutil"
-
-	"github.com/stretchr/testify/assert"
-	"github.com/stretchr/testify/require"
 )
 
 // TestAdminGuardFlow 受保护路由走通 guard 链（组合单点化前后的行为不变线，

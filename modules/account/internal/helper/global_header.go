@@ -2,12 +2,12 @@ package helper
 
 import (
 	"context"
-	"server-api/modules/account/internal/ecode"
 	"strconv"
 
 	"github.com/gin-gonic/gin"
-
 	"github.com/gomooth/xerror"
+
+	"server-api/modules/account/internal/ecode"
 )
 
 type Header struct {

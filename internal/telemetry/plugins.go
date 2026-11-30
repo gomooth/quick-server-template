@@ -6,6 +6,7 @@ import (
 	"net/http"
 	"time"
 
+	pkgtelemetry "github.com/gomooth/framework/telemetry"
 	"github.com/redis/go-redis/v9"
 	"go.opentelemetry.io/otel"
 	"go.opentelemetry.io/otel/attribute"
@@ -15,8 +16,6 @@ import (
 	"gorm.io/gorm"
 
 	"server-api/internal/config"
-
-	pkgtelemetry "github.com/gomooth/framework/telemetry"
 )
 
 // span 属性键：db.system 取 Dialector 名（sqlite/mysql/...），与

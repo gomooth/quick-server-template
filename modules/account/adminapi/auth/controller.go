@@ -1,14 +1,13 @@
 package auth
 
 import (
-	"server-api/modules/account/internal/helper"
-	svc "server-api/modules/account/internal/service/admin/auth"
-
 	"github.com/gin-gonic/gin"
-
 	"github.com/gomooth/pkg/http/jwt"
 	"github.com/gomooth/xerror"
 	"github.com/gomooth/xerror/xcode"
+
+	"server-api/modules/account/internal/helper"
+	svc "server-api/modules/account/internal/service/admin/auth"
 )
 
 type Controller struct{}

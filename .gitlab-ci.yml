@@ -10,7 +10,7 @@ gate:
   script:
     - go install golang.org/x/tools/cmd/goimports@latest
     - test -z "$(gofmt -l .)" || { gofmt -l .; exit 1; }
-    - test -z "$(goimports -l .)" || { goimports -l .; exit 1; }
+    - test -z "$(goimports -l -local server-api .)" || { goimports -l -local server-api .; exit 1; }
     - go vet ./...
     - go test -short ./... -count=1
 

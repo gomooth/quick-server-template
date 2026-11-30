@@ -5,19 +5,15 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
-	"server-api/internal/global"
 
 	"github.com/gin-gonic/gin"
-
 	"github.com/gomooth/pkg/http/restful"
-
-	"github.com/redis/go-redis/v9"
-
 	"github.com/gomooth/xerror/xcode"
-
+	"github.com/redis/go-redis/v9"
 	"golang.org/x/sync/singleflight"
-
 	"golang.org/x/text/language"
+
+	"server-api/internal/global"
 )
 
 var single singleflight.Group

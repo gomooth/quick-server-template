@@ -3,12 +3,12 @@ package audit_test
 import (
 	"testing"
 
+	"github.com/gin-gonic/gin"
+
 	"server-api/internal/config"
 	"server-api/modules/audit"
 	"server-api/shared/facepath"
 	"server-api/testhelper"
-
-	"github.com/gin-gonic/gin"
 )
 
 // TestRoutePrefixFollowsIsolation 路由前缀随端口隔离模式迁移（无字面量回退）：

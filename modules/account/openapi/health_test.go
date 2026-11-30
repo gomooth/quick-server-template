@@ -6,15 +6,13 @@ import (
 	"net/http/httptest"
 	"testing"
 
-	"server-api/shared/health"
-	"server-api/testhelper"
-
 	"github.com/gin-gonic/gin"
-
 	"github.com/gomooth/pkg/http/middleware"
-
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
+
+	"server-api/shared/health"
+	"server-api/testhelper"
 )
 
 // TestMain 重档初始化：Readiness 聚合检查真实基础设施（DB ping / Redis ping /

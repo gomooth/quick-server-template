@@ -5,14 +5,13 @@ import (
 	"testing"
 
 	"github.com/gomooth/mq"
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
 
 	"server-api/internal/config"
 	"server-api/internal/mqhelper"
 	"server-api/internal/registry"
 	"server-api/testhelper"
-
-	"github.com/stretchr/testify/assert"
-	"github.com/stretchr/testify/require"
 )
 
 // TestMain 统一初始化测试环境（失败闭环命令测试需 DB：SetupTestWithDB 超集形态）。

@@ -5,15 +5,15 @@ import (
 	"sync/atomic"
 	"testing"
 
-	"server-api/internal/global"
-	"server-api/testhelper"
-
 	"github.com/alicebob/miniredis/v2"
 	"github.com/gomooth/mq"
 	mqredis "github.com/gomooth/mq-redis"
 	goredis "github.com/redis/go-redis/v9"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
+
+	"server-api/internal/global"
+	"server-api/testhelper"
 )
 
 // TestMain 统一初始化测试环境（配置+日志，无需 DB）。

@@ -9,12 +9,11 @@ import (
 	"testing"
 	"time"
 
-	"server-api/internal/config"
-
 	"github.com/gin-gonic/gin"
-
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
+
+	"server-api/internal/config"
 )
 
 // 登录限流（防爆破）行为测试（production-ready item 6）。纯单测：内存态改

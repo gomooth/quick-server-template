@@ -1,11 +1,11 @@
 package account
 
 import (
-	"server-api/internal/global"
-	"server-api/modules/account/internal/model"
-
 	"github.com/gomooth/utils/userutil"
 	"github.com/gomooth/xerror"
+
+	"server-api/internal/global"
+	"server-api/modules/account/internal/model"
 )
 
 // SeedAdmin 初始化超级管理员账号。

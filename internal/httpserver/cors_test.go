@@ -5,12 +5,12 @@ import (
 	"net/http/httptest"
 	"testing"
 
-	"server-api/internal/config"
-	"server-api/testhelper"
-
 	"github.com/gin-gonic/gin"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
+
+	"server-api/internal/config"
+	"server-api/testhelper"
 )
 
 // CORS 生产白名单行为测试（spec 裁定 #1）。响应头断言一律走

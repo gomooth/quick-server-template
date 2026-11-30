@@ -7,9 +7,9 @@ import (
 	"net/http"
 	"time"
 
-	"server-api/internal/httpserver"
-
 	"github.com/gomooth/framework/app"
+
+	"server-api/internal/httpserver"
 )
 
 // metricsServer Prometheus 指标出口服务（默认 127.0.0.1:6061，仅本机

@@ -11,16 +11,16 @@ import (
 	"net/http/httptest"
 	"testing"
 
-	"server-api/internal/config"
-	"server-api/internal/telemetry"
-	"server-api/testhelper"
-
 	pkgtelemetry "github.com/gomooth/framework/telemetry"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 	"go.opentelemetry.io/otel"
 	metricnoop "go.opentelemetry.io/otel/metric/noop"
 	tracenoop "go.opentelemetry.io/otel/trace/noop"
+
+	"server-api/internal/config"
+	"server-api/internal/telemetry"
+	"server-api/testhelper"
 )
 
 // setMetricsConfig 改内存态 [app.trace]/[app.metrics] 并登记复位

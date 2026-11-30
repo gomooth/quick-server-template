@@ -8,9 +8,9 @@ import (
 	"net/http/pprof"
 	"time"
 
-	"server-api/internal/httpserver"
-
 	"github.com/gomooth/framework/app"
+
+	"server-api/internal/httpserver"
 )
 
 // newPProfMux 构建 pprof 服务路由（含 Go 1.27 goroutineleak profile 端点）。

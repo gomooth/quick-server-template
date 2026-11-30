@@ -23,13 +23,12 @@ import (
 	"time"
 	"unicode/utf8"
 
+	"github.com/gin-gonic/gin"
+	"go.opentelemetry.io/otel/trace"
+
 	"server-api/internal/global"
 	"server-api/modules/audit/internal/model"
 	sharedaudit "server-api/shared/audit"
-
-	"github.com/gin-gonic/gin"
-
-	"go.opentelemetry.io/otel/trace"
 )
 
 // IdentityFrom 读取 guard 注入的审计身份（未注入/类型误用返回零值, false）。

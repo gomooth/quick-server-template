@@ -8,14 +8,12 @@ import (
 	"context"
 	"testing"
 
-	"server-api/modules/account"
-
 	"github.com/gin-gonic/gin"
-
 	fwmod "github.com/gomooth/framework/module"
-
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
+
+	"server-api/modules/account"
 )
 
 // TestRunCommonWithFacadeStub facade 替身缝验证（包级 var 即

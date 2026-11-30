@@ -4,11 +4,11 @@ import (
 	"context"
 	"testing"
 
-	"server-api/internal/global"
-	"server-api/internal/registry"
-
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
+
+	"server-api/internal/global"
+	"server-api/internal/registry"
 )
 
 // TestAccountMigrationRegisteredAndRunnable 验证模块迁移钩子：

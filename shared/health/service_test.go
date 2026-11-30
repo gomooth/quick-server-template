@@ -4,9 +4,9 @@ import (
 	"context"
 	"testing"
 
-	"server-api/internal/global"
-
 	"github.com/stretchr/testify/assert"
+
+	"server-api/internal/global"
 )
 
 func TestGetBuildInfo(t *testing.T) {

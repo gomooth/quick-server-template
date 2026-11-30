@@ -13,10 +13,10 @@ import (
 	"testing"
 	"time"
 
-	"server-api/internal/logger"
-
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
+
+	"server-api/internal/logger"
 )
 
 // writeProbe 用给定 FormatText 构造 logger 并经 slog.SetDefault 写一条含

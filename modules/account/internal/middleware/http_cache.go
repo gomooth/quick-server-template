@@ -1,14 +1,15 @@
 package middleware
 
 import (
-	"server-api/internal/global"
-	"server-api/modules/account/internal/helper"
 	"time"
 
 	"github.com/gin-gonic/gin"
 	"github.com/gomooth/pkg/http/jwt"
 	"github.com/gomooth/pkg/http/middleware"
 	"github.com/redis/go-redis/v9"
+
+	"server-api/internal/global"
+	"server-api/modules/account/internal/helper"
 )
 
 // HTTPCache 按端口构造 HTTP 缓存中间件（缓存 Redis 连接参数由端口运行器传入）。

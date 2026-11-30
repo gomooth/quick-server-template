@@ -7,20 +7,18 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/gin-gonic/gin"
+	"github.com/gomooth/pkg/http/middleware"
+	"github.com/gomooth/pkg/http/restful"
+	"github.com/gomooth/utils/userutil"
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
+
 	"server-api/internal/global"
 	"server-api/modules/account/internal/attr"
 	"server-api/modules/account/internal/dao"
 	"server-api/modules/account/internal/model"
 	"server-api/modules/account/userapi"
-
-	"github.com/gin-gonic/gin"
-
-	"github.com/gomooth/pkg/http/middleware"
-	"github.com/gomooth/pkg/http/restful"
-	"github.com/gomooth/utils/userutil"
-
-	"github.com/stretchr/testify/assert"
-	"github.com/stretchr/testify/require"
 )
 
 // TestLoginAuthErrorExitStatus 登录认证失败的 HTTP 出口语义（mq-metrics

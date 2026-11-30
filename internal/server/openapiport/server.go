@@ -6,16 +6,15 @@ package openapiport
 import (
 	"context"
 
+	"github.com/gin-gonic/gin"
+	"github.com/gomooth/framework/app"
+	"github.com/gomooth/pkg/http/middleware"
+	"github.com/gomooth/xerror"
+
 	"server-api/internal/config"
 	"server-api/internal/global"
 	"server-api/internal/httpserver"
 	"server-api/internal/registry"
-
-	"github.com/gin-gonic/gin"
-
-	"github.com/gomooth/framework/app"
-	"github.com/gomooth/pkg/http/middleware"
-	"github.com/gomooth/xerror"
 )
 
 type server struct {

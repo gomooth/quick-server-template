@@ -1,12 +1,11 @@
 package httpserver
 
 import (
-	"server-api/internal/global"
-
 	"github.com/gin-gonic/gin"
-
 	"github.com/gomooth/pkg/http/middleware"
 	"github.com/gomooth/pkg/http/xss"
+
+	"server-api/internal/global"
 )
 
 func XSSFilter() gin.HandlerFunc {

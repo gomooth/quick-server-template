@@ -10,11 +10,10 @@ import (
 	"errors"
 	"sync"
 
-	"server-api/internal/global"
-
+	"github.com/gomooth/mq"
 	"github.com/gomooth/xerror"
 
-	"github.com/gomooth/mq"
+	"server-api/internal/global"
 )
 
 // ErrProducerNotConfigured producer 未配置（engine 缺失）哨兵

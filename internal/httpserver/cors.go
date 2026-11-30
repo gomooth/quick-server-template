@@ -4,12 +4,11 @@ import (
 	"log/slog"
 	"time"
 
+	"github.com/gin-gonic/gin"
+	"github.com/gomooth/pkg/http/middleware"
+
 	"server-api/internal/config"
 	"server-api/internal/global"
-
-	"github.com/gin-gonic/gin"
-
-	"github.com/gomooth/pkg/http/middleware"
 )
 
 // CORS 端口跨域中间件（spec 裁定 #1）：

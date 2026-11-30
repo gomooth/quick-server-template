@@ -5,15 +5,15 @@ import (
 	"testing"
 	"time"
 
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
+
 	"server-api/internal/config"
 	"server-api/internal/global"
 	"server-api/modules/audit/internal/dao"
 	"server-api/modules/audit/internal/filter"
 	"server-api/modules/audit/internal/model"
 	"server-api/testhelper"
-
-	"github.com/stretchr/testify/assert"
-	"github.com/stretchr/testify/require"
 )
 
 func TestMain(m *testing.M) { testhelper.RunMain(m, testhelper.SetupTestWithDB) }

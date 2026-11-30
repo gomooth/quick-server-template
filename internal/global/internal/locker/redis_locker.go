@@ -6,10 +6,8 @@ import (
 
 	"github.com/gomooth/locker"
 	"github.com/gomooth/locker/redislock"
-
-	"github.com/redis/go-redis/v9"
-
 	"github.com/gomooth/xerror"
+	"github.com/redis/go-redis/v9"
 )
 
 func RedisLocker(opt *redis.Options) (locker.ILocker, *redis.Client, error) {

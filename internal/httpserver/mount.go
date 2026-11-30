@@ -3,9 +3,9 @@ package httpserver
 import (
 	"fmt"
 
-	"server-api/internal/registry"
-
 	"github.com/gin-gonic/gin"
+
+	"server-api/internal/registry"
 )
 
 // MountPortMiddlewares 挂载某端口经 registry 注册的面级中间件（机制与

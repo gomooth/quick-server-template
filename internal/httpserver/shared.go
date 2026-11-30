@@ -7,11 +7,10 @@ import (
 	"os"
 	"syscall"
 
-	"server-api/internal/global"
-
 	"github.com/gin-gonic/gin"
-
 	"github.com/gomooth/pkg/http/middleware"
+
+	"server-api/internal/global"
 )
 
 // Setup 组装端口基础中间件链（顺序不要随意调整）：

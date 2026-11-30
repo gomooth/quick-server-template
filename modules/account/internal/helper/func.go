@@ -2,11 +2,11 @@ package helper
 
 import (
 	"context"
-	"server-api/modules/account/internal/model"
 
 	"github.com/gin-gonic/gin"
-
 	"github.com/gomooth/xerror"
+
+	"server-api/modules/account/internal/model"
 )
 
 var OpenAPPIDKey = "__open_app"

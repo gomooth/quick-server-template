@@ -4,15 +4,14 @@ import (
 	"context"
 	"testing"
 
+	"github.com/gomooth/utils/userutil"
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
+
 	"server-api/internal/global"
 	"server-api/modules/account/internal/attr"
 	"server-api/modules/account/internal/dao"
 	"server-api/modules/account/internal/model"
-
-	"github.com/gomooth/utils/userutil"
-
-	"github.com/stretchr/testify/assert"
-	"github.com/stretchr/testify/require"
 )
 
 // TestUserRoleCompositeUnique user_roles 唯一性按 (genre, user_id) 组合判定——

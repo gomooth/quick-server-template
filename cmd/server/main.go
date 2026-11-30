@@ -1,14 +1,14 @@
 package main
 
 import (
-	"server-api/internal/server/queuer"
-
 	"flag"
 	"fmt"
 	"log"
 	"os"
+
 	"server-api/internal/bootstrap"
 	"server-api/internal/global"
+	"server-api/internal/server/queuer"
 	"server-api/modules"
 )
 

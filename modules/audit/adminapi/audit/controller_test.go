@@ -8,6 +8,11 @@ import (
 	"net/http/httptest"
 	"testing"
 
+	"github.com/gin-gonic/gin"
+	"github.com/gomooth/pkg/http/restful"
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
+
 	"server-api/internal/global"
 	auditdom "server-api/modules/audit/adminapi/audit"
 	"server-api/modules/audit/internal/dao"
@@ -15,11 +20,6 @@ import (
 	svc "server-api/modules/audit/internal/service/admin/audit"
 	"server-api/shared/facepath"
 	"server-api/testhelper"
-
-	"github.com/gin-gonic/gin"
-	"github.com/gomooth/pkg/http/restful"
-	"github.com/stretchr/testify/assert"
-	"github.com/stretchr/testify/require"
 )
 
 func TestMain(m *testing.M) { testhelper.RunMain(m, testhelper.SetupTestWithDB) }

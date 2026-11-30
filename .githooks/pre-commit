@@ -15,7 +15,7 @@ fail=0
 for f in $staged; do
     tmp=$(mktemp /tmp/qst-precommit-XXXX.go)
     git show ":$f" > "$tmp"   # 从 index 取内容，防 partial-stage 漏洞
-    if [ -n "$(goimports -l "$tmp")" ]; then
+    if [ -n "$(goimports -l -local server-api "$tmp")" ]; then
         echo "pre-commit: $f 未过 goimports（修复：make fmt 后重新 git add）"
         fail=1
     fi

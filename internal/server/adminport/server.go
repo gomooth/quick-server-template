@@ -5,13 +5,13 @@ package adminport
 import (
 	"context"
 
-	"server-api/internal/config"
-	"server-api/internal/httpserver"
-	"server-api/internal/registry"
-
 	"github.com/gin-gonic/gin"
 	"github.com/gomooth/framework/app"
 	"github.com/gomooth/xerror"
+
+	"server-api/internal/config"
+	"server-api/internal/httpserver"
+	"server-api/internal/registry"
 )
 
 type server struct {

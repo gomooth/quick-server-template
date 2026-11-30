@@ -1,14 +1,13 @@
 package model
 
 import (
-	"server-api/modules/account/internal/attr"
 	"time"
 
 	"github.com/gomooth/pkg/http/httpcontext"
-
 	"github.com/gomooth/xerror"
-
 	"gorm.io/gorm"
+
+	"server-api/modules/account/internal/attr"
 )
 
 type User struct {

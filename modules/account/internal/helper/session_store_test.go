@@ -5,12 +5,12 @@ import (
 	"testing"
 	"time"
 
-	"server-api/internal/global"
-	"server-api/testhelper"
-
 	"github.com/gomooth/pkg/http/middleware"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
+
+	"server-api/internal/global"
+	"server-api/testhelper"
 )
 
 func TestMain(m *testing.M) { testhelper.RunMain(m, testhelper.SetupTestWithDB) }

@@ -1,10 +1,10 @@
 package helper
 
 import (
-	"server-api/internal/global"
-
 	"github.com/gomooth/pkg/http/jwt"
 	"github.com/gomooth/pkg/http/jwt/jwtstore"
+
+	"server-api/internal/global"
 )
 
 // AdminStatefulStore 管理端有状态 JWT store（多地登录；Redis DB11 键空间，

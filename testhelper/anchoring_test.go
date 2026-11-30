@@ -7,10 +7,10 @@ import (
 	"os"
 	"testing"
 
-	"server-api/testhelper"
-
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
+
+	"server-api/testhelper"
 )
 
 // TestSetupChdirToProjectRoot setup 成功后进程 CWD 应等于项目根

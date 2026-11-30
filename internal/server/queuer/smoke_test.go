@@ -4,13 +4,12 @@ import (
 	"context"
 	"testing"
 
-	"server-api/internal/config"
-	"server-api/internal/mqhelper"
-
 	"github.com/alicebob/miniredis/v2"
 	goredis "github.com/redis/go-redis/v9"
-
 	"github.com/stretchr/testify/require"
+
+	"server-api/internal/config"
+	"server-api/internal/mqhelper"
 )
 
 // TestRedisPusherExample redis 生产者冒烟（miniredis 真链路——默认形态唯一

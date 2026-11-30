@@ -7,13 +7,13 @@ package global_test
 import (
 	"testing"
 
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
+
 	"server-api/internal/config"
 	"server-api/internal/global"
 	"server-api/internal/telemetry"
 	"server-api/testhelper"
-
-	"github.com/stretchr/testify/assert"
-	"github.com/stretchr/testify/require"
 )
 
 // TestInitDBInjectsGormPluginWhenDbSpan 内存态改写 [app.trace]/[data] 后走

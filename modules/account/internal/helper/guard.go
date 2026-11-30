@@ -1,14 +1,13 @@
 package helper
 
 import (
+	"github.com/gin-gonic/gin"
+	"github.com/gomooth/pkg/http/jwt"
+	"github.com/gomooth/pkg/http/middleware"
+
 	"server-api/internal/global"
 	"server-api/modules/account/internal/attr"
 	sharedaudit "server-api/shared/audit"
-
-	"github.com/gin-gonic/gin"
-
-	"github.com/gomooth/pkg/http/jwt"
-	"github.com/gomooth/pkg/http/middleware"
 )
 
 // AdminGuard 管理端口受保护组中间件链（面壳组与 auth 域受保护组共用同一组合，前缀经 facepath）；

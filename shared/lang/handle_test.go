@@ -9,11 +9,6 @@ import (
 	"sync"
 	"testing"
 
-	"server-api/internal/config"
-	"server-api/internal/global"
-	"server-api/internal/telemetry"
-	"server-api/testhelper"
-
 	pkgtelemetry "github.com/gomooth/framework/telemetry"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -26,6 +21,11 @@ import (
 	"go.opentelemetry.io/otel/sdk/trace/tracetest"
 	"go.opentelemetry.io/otel/trace"
 	"golang.org/x/text/language"
+
+	"server-api/internal/config"
+	"server-api/internal/global"
+	"server-api/internal/telemetry"
+	"server-api/testhelper"
 )
 
 // recorderProvider pkgtelemetry.Provider 测试替身（形态沿 plugins_test.go 先例）。

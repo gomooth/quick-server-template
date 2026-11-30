@@ -8,16 +8,6 @@ import (
 	"testing"
 	"time"
 
-	gormsqlite "gorm.io/driver/sqlite"
-	"gorm.io/gorm"
-
-	"server-api/internal/config"
-	"server-api/internal/database"
-	"server-api/internal/global"
-	"server-api/internal/store/failedstore"
-	"server-api/internal/telemetry"
-	"server-api/testhelper"
-
 	pkgtelemetry "github.com/gomooth/framework/telemetry"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -29,6 +19,15 @@ import (
 	sdktrace "go.opentelemetry.io/otel/sdk/trace"
 	"go.opentelemetry.io/otel/sdk/trace/tracetest"
 	"go.opentelemetry.io/otel/trace"
+	gormsqlite "gorm.io/driver/sqlite"
+	"gorm.io/gorm"
+
+	"server-api/internal/config"
+	"server-api/internal/database"
+	"server-api/internal/global"
+	"server-api/internal/store/failedstore"
+	"server-api/internal/telemetry"
+	"server-api/testhelper"
 )
 
 // TestMain 统一初始化测试环境（失败落库需 platform DB）。

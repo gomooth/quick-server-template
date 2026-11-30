@@ -8,14 +8,12 @@ import (
 	"log/slog"
 	"time"
 
-	"server-api/internal/global"
-
 	"github.com/gin-gonic/gin"
-
+	"github.com/gomooth/pkg/http/middleware"
 	"github.com/ulule/limiter/v3"
 	"github.com/ulule/limiter/v3/drivers/store/redis"
 
-	"github.com/gomooth/pkg/http/middleware"
+	"server-api/internal/global"
 )
 
 const (

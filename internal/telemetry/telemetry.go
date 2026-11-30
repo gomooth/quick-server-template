@@ -16,6 +16,7 @@ import (
 	"strings"
 	"sync"
 
+	pkgtelemetry "github.com/gomooth/framework/telemetry"
 	"github.com/prometheus/client_golang/prometheus"
 	"github.com/prometheus/client_golang/prometheus/promhttp"
 	"go.opentelemetry.io/otel"
@@ -32,8 +33,6 @@ import (
 	tracenoop "go.opentelemetry.io/otel/trace/noop"
 
 	"server-api/internal/config"
-
-	pkgtelemetry "github.com/gomooth/framework/telemetry"
 )
 
 // otelProvider 自实现 pkgtelemetry.Provider：trace/metrics 两信号各自

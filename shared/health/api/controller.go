@@ -3,10 +3,10 @@ package api
 import (
 	"net/http"
 
-	healthsvc "server-api/shared/health"
-
 	"github.com/gin-gonic/gin"
 	"github.com/gomooth/pkg/http/restful"
+
+	healthsvc "server-api/shared/health"
 )
 
 type Controller struct{}

@@ -3,9 +3,6 @@ package dao
 import (
 	"context"
 	"errors"
-	"server-api/internal/global"
-	"server-api/modules/account/internal/filter"
-	"server-api/modules/account/internal/model"
 
 	"github.com/gomooth/framework/dbquery"
 	"github.com/gomooth/framework/dbrepo"
@@ -13,6 +10,10 @@ import (
 	"github.com/gomooth/xerror/xcode"
 	"gorm.io/gorm"
 	"gorm.io/gorm/clause"
+
+	"server-api/internal/global"
+	"server-api/modules/account/internal/filter"
+	"server-api/modules/account/internal/model"
 )
 
 type IOpenApp interface {

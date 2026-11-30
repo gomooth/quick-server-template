@@ -1,10 +1,10 @@
 package system
 
 import (
+	"github.com/gin-gonic/gin"
+
 	mw "server-api/modules/account/internal/middleware/openapi"
 	"server-api/shared/facepath"
-
-	"github.com/gin-gonic/gin"
 )
 
 // Register 开放面系统域路由分组（面壳 main.go NOTE 锚组合；

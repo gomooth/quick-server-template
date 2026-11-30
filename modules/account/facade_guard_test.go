@@ -4,12 +4,12 @@ import (
 	"net/http/httptest"
 	"testing"
 
+	"github.com/gin-gonic/gin"
+	"github.com/stretchr/testify/assert"
+
 	"server-api/modules/account/internal/attr"
 	"server-api/modules/account/internal/helper"
 	"server-api/modules/account/internal/model"
-
-	"github.com/gin-gonic/gin"
-	"github.com/stretchr/testify/assert"
 )
 
 // TestFacadeGuardFactories facade 鉴权组合件工厂出口（spec D1）：

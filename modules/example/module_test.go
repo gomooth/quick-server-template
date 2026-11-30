@@ -7,12 +7,12 @@ import (
 	"context"
 	"testing"
 
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
+
 	"server-api/internal/registry"
 	"server-api/modules"
 	"server-api/modules/example"
-
-	"github.com/stretchr/testify/assert"
-	"github.com/stretchr/testify/require"
 )
 
 // TestCommandsRegisteredViaManifest 验证清单装配的命令链路（终审 Important #2：

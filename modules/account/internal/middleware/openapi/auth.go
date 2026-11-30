@@ -3,20 +3,19 @@ package openapi
 import (
 	"log/slog"
 	"math"
+	"time"
+
+	"github.com/gin-gonic/gin"
+	"github.com/gomooth/pkg/http/restful"
+	"github.com/gomooth/utils/valutil"
+	"github.com/gomooth/xerror"
+	"github.com/gomooth/xerror/xcode"
+
 	"server-api/internal/global"
 	"server-api/modules/account/internal/attr"
 	"server-api/modules/account/internal/cache"
 	"server-api/modules/account/internal/ecode"
 	"server-api/modules/account/internal/helper"
-	"time"
-
-	"github.com/gin-gonic/gin"
-
-	"github.com/gomooth/pkg/http/restful"
-	"github.com/gomooth/utils/valutil"
-
-	"github.com/gomooth/xerror"
-	"github.com/gomooth/xerror/xcode"
 )
 
 func Auth() gin.HandlerFunc {

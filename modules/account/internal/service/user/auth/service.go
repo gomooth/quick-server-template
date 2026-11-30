@@ -2,21 +2,20 @@ package auth
 
 import (
 	"context"
-	"server-api/modules/account/internal/attr"
-	"server-api/modules/account/internal/dao"
-	"server-api/modules/account/internal/model"
 	"time"
-
-	"server-api/internal/global"
-	"server-api/modules/account/internal/helper"
-	"server-api/shared/ecode"
 
 	"github.com/gomooth/pkg/http/httpcontext"
 	"github.com/gomooth/pkg/http/jwt"
 	"github.com/gomooth/utils/userutil"
-
 	"github.com/gomooth/xerror"
 	"github.com/gomooth/xerror/xcode"
+
+	"server-api/internal/global"
+	"server-api/modules/account/internal/attr"
+	"server-api/modules/account/internal/dao"
+	"server-api/modules/account/internal/helper"
+	"server-api/modules/account/internal/model"
+	"server-api/shared/ecode"
 )
 
 type Service struct{}

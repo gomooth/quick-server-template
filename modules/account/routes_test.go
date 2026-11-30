@@ -4,12 +4,12 @@ import (
 	"sort"
 	"testing"
 
+	"github.com/gin-gonic/gin"
+	"github.com/stretchr/testify/assert"
+
 	"server-api/modules/account/adminapi"
 	"server-api/modules/account/openapi"
 	"server-api/modules/account/userapi"
-
-	"github.com/gin-gonic/gin"
-	"github.com/stretchr/testify/assert"
 )
 
 // routeTable 构建面路由表（path → 升序 method 列表），钉住布局迁移的路由不变线。

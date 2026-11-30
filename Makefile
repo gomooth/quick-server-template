@@ -28,10 +28,10 @@ build:
 test:
 	$(GO_CMD) test ./... -count=1
 
-# 格式化（gofmt 超集：含 import 排序与分组修正）
+# 格式化（gofmt 超集：格式 + import 三段归位——std/三方/本项目，段内混排即不合规范）
 fmt:
 	@command -v goimports >/dev/null 2>&1 || { echo "未安装 goimports：go install golang.org/x/tools/cmd/goimports@latest"; exit 1; }
-	goimports -w .
+	goimports -local server-api -w .
 
 # 静态检查（CI gate job 同款）
 vet:

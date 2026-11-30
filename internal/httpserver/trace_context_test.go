@@ -7,10 +7,6 @@ import (
 	"strings"
 	"testing"
 
-	"server-api/internal/config"
-	"server-api/internal/telemetry"
-	"server-api/testhelper"
-
 	"github.com/gin-gonic/gin"
 	pkgtelemetry "github.com/gomooth/framework/telemetry"
 	"github.com/stretchr/testify/assert"
@@ -18,6 +14,10 @@ import (
 	"go.opentelemetry.io/otel"
 	"go.opentelemetry.io/otel/propagation"
 	"go.opentelemetry.io/otel/trace"
+
+	"server-api/internal/config"
+	"server-api/internal/telemetry"
+	"server-api/testhelper"
 )
 
 // setupTraceEngine 行为测试共用装配：内存态开 trace（SampleRatio=1 全采样）

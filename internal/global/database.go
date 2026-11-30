@@ -5,25 +5,23 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
-	"server-api/internal/config"
-	"server-api/internal/database"
-	inlocker "server-api/internal/global/internal/locker"
-	"server-api/internal/registry"
-	"server-api/internal/telemetry"
 	"strings"
 	"time"
 
 	"github.com/eko/gocache/lib/v4/cache"
 	"github.com/eko/gocache/lib/v4/store"
 	redisstore "github.com/eko/gocache/store/redis/v4"
-
-	"github.com/redis/go-redis/v9"
-
 	"github.com/gomooth/framework/dbmanager"
 	"github.com/gomooth/framework/dbutil"
 	"github.com/gomooth/locker"
-
 	"github.com/gomooth/xerror"
+	"github.com/redis/go-redis/v9"
+
+	"server-api/internal/config"
+	"server-api/internal/database"
+	inlocker "server-api/internal/global/internal/locker"
+	"server-api/internal/registry"
+	"server-api/internal/telemetry"
 )
 
 var (

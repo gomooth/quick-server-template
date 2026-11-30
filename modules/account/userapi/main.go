@@ -1,9 +1,9 @@
 package userapi
 
 import (
-	"server-api/modules/account/userapi/auth"
-
 	"github.com/gin-gonic/gin"
+
+	"server-api/modules/account/userapi/auth"
 )
 
 // Register 挂载用户端路由（面壳：域 Register 组合）。

@@ -3,15 +3,14 @@ package account
 import (
 	"context"
 
+	"github.com/gin-gonic/gin"
+	fwmod "github.com/gomooth/framework/module"
+
 	"server-api/internal/config"
 	"server-api/modules/account/internal/attr"
 	"server-api/modules/account/internal/dao"
 	"server-api/modules/account/internal/helper"
 	mwopenapi "server-api/modules/account/internal/middleware/openapi"
-
-	"github.com/gin-gonic/gin"
-
-	fwmod "github.com/gomooth/framework/module"
 )
 
 // IFacade 跨模块契约（模块唯一对外出口， 红线：model 不跨模块）。

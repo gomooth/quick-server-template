@@ -3,9 +3,9 @@ package model
 import (
 	"time"
 
-	"server-api/modules/account/internal/attr"
-
 	"gorm.io/gorm"
+
+	"server-api/modules/account/internal/attr"
 )
 
 type UserStat struct {

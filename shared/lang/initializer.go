@@ -6,19 +6,17 @@ import (
 	"log/slog"
 	"os"
 	"path/filepath"
-	"server-api/internal/global"
-	"server-api/internal/store/langstore"
 
 	"github.com/eko/gocache/lib/v4/cache"
 	"github.com/eko/gocache/lib/v4/store"
-
 	"github.com/gomooth/pkg/storage"
 	"github.com/gomooth/utils/sliceutil"
 	"github.com/gomooth/utils/valutil"
-
 	"github.com/gomooth/xerror"
-
 	"golang.org/x/text/language"
+
+	"server-api/internal/global"
+	"server-api/internal/store/langstore"
 )
 
 func Init(ctx context.Context) error {

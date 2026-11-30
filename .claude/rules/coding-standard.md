@@ -39,9 +39,23 @@ paths:
 
 ## 格式与 import 纪律
 
-- 提交前 `make fmt`（goimports -w .，gofmt 超集：格式 + import 排序与
-  分组修正）。CI gate job 与 pre-commit 本地闸均按 `goimports -l`
-  双空口径门禁
+- 提交前 `make fmt`（`goimports -local server-api`，gofmt 超集：格式 +
+  import 三段归位）。CI gate job 与 pre-commit 本地闸同口径
+  `goimports -l -local server-api`，段内混排（std/三方/本项目同段）
+  即不过闸。
+- import 分段恒为三段制：std / 三方 / 本项目（`server-api` 前缀，末段），
+  段内按路径字母序，三方合并一段。样例：
+
+```go
+import (
+	"context"
+	"time"
+
+	"gorm.io/gorm"
+
+	"server-api/internal/global"
+)
+```
 
 ## 日志与链路追踪
 

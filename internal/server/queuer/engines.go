@@ -6,11 +6,11 @@
 package queuer
 
 import (
-	"server-api/internal/config"
-	"server-api/internal/mqhelper"
-
 	"github.com/gomooth/mq"
 	mqredis "github.com/gomooth/mq-redis"
+
+	"server-api/internal/config"
+	"server-api/internal/mqhelper"
 )
 
 func init() {

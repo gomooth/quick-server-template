@@ -19,14 +19,14 @@ import (
 	"sync"
 	"testing"
 
-	"server-api/internal/config"
-	"server-api/internal/telemetry"
-	"server-api/testhelper"
-
 	pkgtelemetry "github.com/gomooth/framework/telemetry"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 	"go.opentelemetry.io/otel"
+
+	"server-api/internal/config"
+	"server-api/internal/telemetry"
+	"server-api/testhelper"
 )
 
 // capturedRequest 假 collector 收到的一次导出请求。

@@ -7,10 +7,10 @@ import (
 	"strings"
 	"time"
 
+	pkgtelemetry "github.com/gomooth/framework/telemetry"
+
 	"server-api/internal/global"
 	"server-api/internal/registry"
-
-	pkgtelemetry "github.com/gomooth/framework/telemetry"
 )
 
 // Command 执行一次性命令（-mode=cmd）：命令经 registry 装配清单登记。

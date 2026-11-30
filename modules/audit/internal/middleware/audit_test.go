@@ -12,6 +12,10 @@ import (
 	"testing"
 	"time"
 
+	"github.com/gin-gonic/gin"
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
+
 	"server-api/internal/config"
 	"server-api/internal/global"
 	"server-api/modules/audit/internal/dao"
@@ -19,11 +23,6 @@ import (
 	"server-api/modules/audit/internal/model"
 	sharedaudit "server-api/shared/audit"
 	"server-api/testhelper"
-
-	"github.com/gin-gonic/gin"
-
-	"github.com/stretchr/testify/assert"
-	"github.com/stretchr/testify/require"
 )
 
 func TestMain(m *testing.M) { testhelper.RunMain(m, testhelper.SetupTestWithDB) }

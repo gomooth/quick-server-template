@@ -4,6 +4,12 @@ import (
 	"context"
 	"fmt"
 	"log/slog"
+	"time"
+
+	"github.com/fsnotify/fsnotify"
+	"github.com/gomooth/framework/app"
+	"github.com/gomooth/xerror"
+
 	"server-api/internal/bootstrap/internal/watcher"
 	"server-api/internal/global"
 	"server-api/internal/registry"
@@ -14,13 +20,6 @@ import (
 	"server-api/internal/server/userport"
 	"server-api/internal/telemetry"
 	"server-api/shared/lang"
-	"time"
-
-	"github.com/gomooth/framework/app"
-
-	"github.com/gomooth/xerror"
-
-	"github.com/fsnotify/fsnotify"
 )
 
 func initialize(cnf Param) error {

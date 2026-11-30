@@ -7,16 +7,14 @@ import (
 	"sync"
 	"sync/atomic"
 
+	"github.com/gomooth/framework/app"
+	"github.com/gomooth/pkg/job"
+	"github.com/gomooth/xerror"
+	"github.com/robfig/cron/v3"
+
 	"server-api/internal/global"
 	"server-api/internal/registry"
 	"server-api/internal/store/failedstore"
-
-	"github.com/gomooth/xerror"
-
-	"github.com/gomooth/framework/app"
-	"github.com/gomooth/pkg/job"
-
-	"github.com/robfig/cron/v3"
 )
 
 // tryLockFunc 锁获取注入缝（production-ready item 5，brief 钉死签名）：

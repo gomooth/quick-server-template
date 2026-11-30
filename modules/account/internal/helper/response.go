@@ -1,11 +1,10 @@
 package helper
 
 import (
-	"server-api/shared/lang"
-
 	"github.com/gin-gonic/gin"
-
 	"github.com/gomooth/pkg/http/restful"
+
+	"server-api/shared/lang"
 )
 
 // NewResponse 创建响应处理器，i18n 控制是否启用国际化错误提示

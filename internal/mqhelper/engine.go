@@ -7,9 +7,8 @@ package mqhelper
 import (
 	"sync"
 
-	"github.com/gomooth/xerror"
-
 	"github.com/gomooth/mq"
+	"github.com/gomooth/xerror"
 )
 
 // EngineFactory 引擎构造工厂（闭包绑定配置，返回可启动的消费服务）。

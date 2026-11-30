@@ -1,14 +1,13 @@
 package auth
 
 import (
+	"github.com/gin-gonic/gin"
+	"github.com/gomooth/pkg/http/middleware"
+
 	"server-api/internal/global"
 	"server-api/modules/account/internal/helper"
 	accountmw "server-api/modules/account/internal/middleware"
 	"server-api/shared/facepath"
-
-	"github.com/gin-gonic/gin"
-
-	"github.com/gomooth/pkg/http/middleware"
 )
 
 // Register 用户端认证域路由分组（面壳 main.go NOTE 锚组合；

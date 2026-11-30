@@ -2,16 +2,16 @@ package helper
 
 import (
 	"log/slog"
-	"server-api/internal/global"
-	"server-api/modules/account/internal/attr"
 	"time"
 
 	"github.com/gin-contrib/sessions"
 	"github.com/gin-contrib/sessions/memstore"
 	"github.com/gin-contrib/sessions/redis"
-
 	"github.com/gomooth/pkg/http/jwt"
 	"github.com/gomooth/pkg/http/middleware"
+
+	"server-api/internal/global"
+	"server-api/modules/account/internal/attr"
 )
 
 // JWTOption JWT 相关配置

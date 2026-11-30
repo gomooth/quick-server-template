@@ -5,14 +5,13 @@ import (
 	"net/http/httptest"
 	"testing"
 
+	"github.com/gin-gonic/gin"
+	"github.com/gomooth/pkg/http/httpcontext"
+	"github.com/gomooth/pkg/http/jwt"
+
 	"server-api/internal/global"
 	"server-api/modules/account/internal/attr"
 	sharedaudit "server-api/shared/audit"
-
-	"github.com/gin-gonic/gin"
-
-	"github.com/gomooth/pkg/http/httpcontext"
-	"github.com/gomooth/pkg/http/jwt"
 )
 
 // TestAuditIdentitySetterStrongestRole 身份注入取最强角色：种子管理员

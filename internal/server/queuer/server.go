@@ -11,16 +11,15 @@ import (
 	"log/slog"
 	"strings"
 
+	"github.com/gomooth/framework/app"
+	"github.com/gomooth/mq"
+	"github.com/gomooth/xerror"
+
 	"server-api/internal/config"
 	"server-api/internal/global"
 	"server-api/internal/mqhelper"
 	"server-api/internal/registry"
 	"server-api/internal/store/failedstore"
-
-	"github.com/gomooth/xerror"
-
-	"github.com/gomooth/framework/app"
-	"github.com/gomooth/mq"
 )
 
 type server struct {

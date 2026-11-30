@@ -1,13 +1,13 @@
 package adminapi
 
 import (
+	"github.com/gin-gonic/gin"
+
 	"server-api/modules/account/adminapi/auth"
 	"server-api/modules/account/adminapi/file"
 	"server-api/modules/account/adminapi/user"
 	"server-api/modules/account/internal/helper"
 	"server-api/shared/facepath"
-
-	"github.com/gin-gonic/gin"
 )
 
 // Register 挂载管理端路由（面壳：域 Register 组合 + 受保护组）。

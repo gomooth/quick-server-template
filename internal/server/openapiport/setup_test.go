@@ -6,11 +6,11 @@ import (
 	"strings"
 	"testing"
 
-	"server-api/testhelper"
-
 	"github.com/gin-gonic/gin"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
+
+	"server-api/testhelper"
 )
 
 func funcName(h gin.HandlerFunc) string {

@@ -3,13 +3,12 @@ package helper
 import (
 	"context"
 	"log/slog"
-	"server-api/modules/account/internal/helper/apptypes"
-
-	"github.com/gomooth/pkg/http/httpcontext"
-
-	"github.com/gomooth/xerror"
 
 	"github.com/gin-gonic/gin"
+	"github.com/gomooth/pkg/http/httpcontext"
+	"github.com/gomooth/xerror"
+
+	"server-api/modules/account/internal/helper/apptypes"
 )
 
 // ParseUser 从上下文中解析授权用户

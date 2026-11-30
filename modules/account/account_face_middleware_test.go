@@ -3,9 +3,9 @@ package account
 import (
 	"testing"
 
-	"server-api/internal/config"
-
 	"github.com/stretchr/testify/assert"
+
+	"server-api/internal/config"
 )
 
 // TestFaceMiddlewareConfigGate 面级件工厂配置门控（终审 Minor #2 补自动化）：

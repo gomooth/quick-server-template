@@ -1,11 +1,10 @@
 package api
 
 import (
-	"server-api/internal/global"
-
+	"github.com/gin-gonic/gin"
 	"github.com/gomooth/pkg/http/middleware"
 
-	"github.com/gin-gonic/gin"
+	"server-api/internal/global"
 )
 
 // Register 挂载健康检查与静态资源（每个端口引擎各自挂载一次）。

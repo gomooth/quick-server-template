@@ -3,13 +3,13 @@
 package modules
 
 import (
+	fwmod "github.com/gomooth/framework/module"
+
 	"server-api/internal/global"
 	"server-api/modules/account"
 	"server-api/modules/audit"
 	"server-api/modules/example"
 	sharedlang "server-api/shared/lang"
-
-	fwmod "github.com/gomooth/framework/module"
 )
 
 var all = []fwmod.IModule{

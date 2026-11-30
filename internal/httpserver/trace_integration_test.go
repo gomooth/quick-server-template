@@ -13,12 +13,6 @@ import (
 	"testing"
 	"time"
 
-	"server-api/internal/config"
-	"server-api/internal/logger"
-	"server-api/internal/mqhelper"
-	"server-api/internal/telemetry"
-	"server-api/testhelper"
-
 	"github.com/alicebob/miniredis/v2"
 	"github.com/gin-gonic/gin"
 	pkgtelemetry "github.com/gomooth/framework/telemetry"
@@ -30,6 +24,12 @@ import (
 	"go.opentelemetry.io/otel"
 	"go.opentelemetry.io/otel/propagation"
 	"go.opentelemetry.io/otel/trace"
+
+	"server-api/internal/config"
+	"server-api/internal/logger"
+	"server-api/internal/mqhelper"
+	"server-api/internal/telemetry"
+	"server-api/testhelper"
 )
 
 // 集成冒烟（Task 10）：trace 开启后一条请求贯穿 Setup 链——handler 经

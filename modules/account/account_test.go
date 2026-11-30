@@ -3,10 +3,10 @@ package account
 import (
 	"testing"
 
+	"github.com/stretchr/testify/assert"
+
 	"server-api/internal/config"
 	"server-api/testhelper"
-
-	"github.com/stretchr/testify/assert"
 )
 
 func TestMain(m *testing.M) { testhelper.RunMain(m, testhelper.SetupTestWithDB) }

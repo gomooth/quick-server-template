@@ -6,16 +6,14 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/gin-gonic/gin"
+	"github.com/gomooth/pkg/http/middleware"
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
+
 	"server-api/internal/config"
 	"server-api/modules/account/adminapi"
 	"server-api/modules/account/userapi"
-
-	"github.com/gin-gonic/gin"
-
-	"github.com/gomooth/pkg/http/middleware"
-
-	"github.com/stretchr/testify/assert"
-	"github.com/stretchr/testify/require"
 )
 
 // TestLoginRateLimitMounted 登录限流挂载不变线（production-ready item 6 的
