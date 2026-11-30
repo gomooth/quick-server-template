@@ -32,8 +32,8 @@ func (m *module) Register() {
 	// attr.NewRole，R1 挡平台层直挂），经 registry 注册、端口装配取挂——
 	// 先于一切面路由注册，根除 gin Use 顺序脆弱性（挂载原在面壳，字母序
 	// 先于本模块的面会静默丢缓存）
-	registry.RegisterPortMiddleware(registry.PortUser, userFaceMiddleware)
-	registry.RegisterPortMiddleware(registry.PortAdmin, adminFaceMiddleware)
+	registry.RegisterPortMiddleware(registry.PortUser, registry.OrderFeature, userFaceMiddleware)
+	registry.RegisterPortMiddleware(registry.PortAdmin, registry.OrderFeature, adminFaceMiddleware)
 
 	// 用户端端口：健康检查 + 用户端路由
 	registry.RegisterRoutes(registry.PortUser, healthapi.Register)

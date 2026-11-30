@@ -89,11 +89,11 @@ func TestMigrationRegistration(t *testing.T) {
 
 func TestPortMiddlewaresOrderPerPort(t *testing.T) {
 	var calls []string
-	RegisterPortMiddleware("test-fw-user", func() []gin.HandlerFunc {
+	RegisterPortMiddleware("test-fw-user", OrderFeature, func() []gin.HandlerFunc {
 		calls = append(calls, "a")
 		return []gin.HandlerFunc{func(c *gin.Context) {}}
 	})
-	RegisterPortMiddleware("test-fw-user", func() []gin.HandlerFunc {
+	RegisterPortMiddleware("test-fw-user", OrderFeature, func() []gin.HandlerFunc {
 		calls = append(calls, "b")
 		return nil // enabled=false 语义：返回 nil 不挂载
 	})
@@ -113,4 +113,35 @@ func TestPortMiddlewaresOrderPerPort(t *testing.T) {
 	assert.Equal(t, []string{"a", "b"}, calls, "取用顺序 = 注册顺序")
 	assert.Equal(t, 1, mounted, "nil 返回的 factory 不挂载")
 	assert.Empty(t, PortMiddlewares("test-fw-none"), "未注册端口返回空")
+}
+
+// TestPortMiddlewareOrder 面级件顺序契约：按（order, 注册序）稳定排序——
+// 采集层（OrderCapture）必须外置于功能层（OrderFeature），同 order 保持
+// 注册序。工厂调用时登记自身序号，按 PortMiddlewares 返回序逐一调用断言。
+func TestPortMiddlewareOrder(t *testing.T) {
+	var seq []int
+	factory := func(id int) func() []gin.HandlerFunc {
+		return func() []gin.HandlerFunc {
+			seq = append(seq, id)
+			return nil
+		}
+	}
+
+	// 独立端口避免污染其他用例（PortOpenAPI 当前零注册）
+	RegisterPortMiddleware(PortOpenAPI, OrderFeature, factory(1))
+	RegisterPortMiddleware(PortOpenAPI, OrderCapture, factory(2))
+	RegisterPortMiddleware(PortOpenAPI, OrderFeature, factory(3))
+
+	for _, f := range PortMiddlewares(PortOpenAPI) {
+		f() // 调用登记序号（返回 nil=禁用语义，与挂载无副作用）
+	}
+	want := []int{2, 1, 3}
+	if len(seq) != len(want) {
+		t.Fatalf("工厂调用序 want %v got %v", want, seq)
+	}
+	for i := range want {
+		if seq[i] != want[i] {
+			t.Fatalf("工厂调用序 want %v got %v", want, seq)
+		}
+	}
 }

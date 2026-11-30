@@ -17,7 +17,7 @@ import (
 // gin Use 只对后续路由生效、面挂载序 = modules.go 清单序（mooth 字母序）
 // 不可依赖——字母序先于 account 的模块面曾静默丢端口缓存。
 func TestMountPortMiddlewaresCoversLateRoutes(t *testing.T) {
-	registry.RegisterPortMiddleware("test-fw-order", func() []gin.HandlerFunc {
+	registry.RegisterPortMiddleware("test-fw-order", registry.OrderFeature, func() []gin.HandlerFunc {
 		return []gin.HandlerFunc{func(c *gin.Context) { c.Set("fw-hit", true) }}
 	})
 

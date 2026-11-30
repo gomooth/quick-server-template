@@ -6,6 +6,7 @@ package registry
 import (
 	"context"
 	"log/slog"
+	"sort"
 	"sync"
 
 	"github.com/gin-gonic/gin"
@@ -23,7 +24,7 @@ const (
 var (
 	mu                sync.Mutex
 	routeSet          = make(map[Port][]func(*gin.Engine))
-	portMiddlewareSet = make(map[Port][]func() []gin.HandlerFunc)
+	portMiddlewareSet = make(map[Port][]portMiddlewareEntry)
 	jobList           []Job
 	commands          = make(map[string]Command)
 	mqList            []Consumer
@@ -84,25 +85,50 @@ func Routes(port Port) []func(*gin.Engine) {
 	return routeSet[port]
 }
 
-// RegisterPortMiddleware 登记某端口的面级中间件工厂（可多模块追加，按注册
-// 顺序挂载；factory 在端口装配期调用——返回 nil 表示该件禁用不挂载）。
+// 面级中间件顺序权重：数值小者先挂载（gin Use 先者外层——包住后续件）。
+// OrderCapture 采集/遥测层（审计类：恒挂、覆盖一切含缓存命中请求，必须
+// 在功能件外侧）；OrderFeature 功能层（HTTPCache 类）。同权重保持注册序。
+// 采集件挂 OrderCapture——缓存命中请求也落审计行（请求级采集语义）。
+const (
+	OrderCapture = 0
+	OrderFeature = 100
+)
+
+// portMiddlewareEntry 面级件登记项：工厂 + 顺序权重（注册序即切片序）。
+type portMiddlewareEntry struct {
+	order   int
+	factory func() []gin.HandlerFunc
+}
+
+// RegisterPortMiddleware 登记某端口的面级中间件工厂（可多模块追加，按
+// （order, 注册序）挂载；factory 在端口装配期调用——返回 nil 表示该件
+// 禁用不挂载）。
 // 面级件随端口 setup closure 装配、先于一切面路由注册（B 波 spec D4：
 // gin Use 只对后续路由生效，面挂载序=modules.go 清单序不可依赖——
 // 实现带模块依赖时这是 R1 下模块→平台的唯一通道，RegisterRoutes 同族）。
-func RegisterPortMiddleware(port Port, factory func() []gin.HandlerFunc) {
+func RegisterPortMiddleware(port Port, order int, factory func() []gin.HandlerFunc) {
 	if factory == nil {
 		return
 	}
 	mu.Lock()
 	defer mu.Unlock()
-	portMiddlewareSet[port] = append(portMiddlewareSet[port], factory)
+	portMiddlewareSet[port] = append(portMiddlewareSet[port], portMiddlewareEntry{order: order, factory: factory})
 }
 
-// PortMiddlewares 取某端口的面级中间件工厂（注册顺序）。
+// PortMiddlewares 取某端口的面级中间件工厂（（order, 注册序）稳定排序）。
 func PortMiddlewares(port Port) []func() []gin.HandlerFunc {
 	mu.Lock()
 	defer mu.Unlock()
-	return portMiddlewareSet[port]
+	entries := make([]portMiddlewareEntry, len(portMiddlewareSet[port]))
+	copy(entries, portMiddlewareSet[port])
+	sort.SliceStable(entries, func(i, j int) bool {
+		return entries[i].order < entries[j].order
+	})
+	out := make([]func() []gin.HandlerFunc, len(entries))
+	for i, e := range entries {
+		out[i] = e.factory
+	}
+	return out
 }
 
 // Job 定时任务登记项：Name 用于失败落库与日志，Spec 为 cron 表达式。
