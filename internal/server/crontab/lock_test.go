@@ -112,3 +112,27 @@ func TestLockedJobPanicStillReleases(t *testing.T) {
 
 	assert.Equal(t, 1, released, "panic 轮 release 仍应调用（defer 语义）")
 }
+
+// TestLockSkipWarnThrottle 锁占告警限频节奏（audit drops 同款）：首条即报、
+// 2–256 静默、257 再报；key 维度互不干扰。
+func TestLockSkipWarnThrottle(t *testing.T) {
+	// sync.Map 含 noCopy 不可值拷贝重置——改为清理本用例污染的 key
+	//（全局态纪律：恢复原状态）。
+	t.Cleanup(func() {
+		lockSkipCounts.Delete("jobTask:unit.a")
+		lockSkipCounts.Delete("jobTask:unit.b")
+	})
+
+	w1, _ := lockSkipWarn("jobTask:unit.a")
+	assert.True(t, w1, "首条应告警")
+	for i := int64(2); i <= 256; i++ {
+		w, _ := lockSkipWarn("jobTask:unit.a")
+		assert.False(t, w, "第 %d 条应静默", i)
+	}
+	w, count := lockSkipWarn("jobTask:unit.a")
+	assert.True(t, w, "第 257 条应再告警")
+	assert.Equal(t, int64(257), count)
+
+	wB, _ := lockSkipWarn("jobTask:unit.b")
+	assert.True(t, wB, "不同 key 独立计数首条告警")
+}

@@ -656,3 +656,56 @@ func TestMountTickerFlush(t *testing.T) {
 		return err == nil && total == 1
 	}, 3*time.Second, 100*time.Millisecond, "500ms tick 应自动批量落库")
 }
+
+// TestAuditMiddlewareCollectsOnPanic panic 穿透时审计行仍落（采集 defer 化）
+// 且 panic 上抛给 Recovery（职责不夺）；identity 已注入时行仍带身份。
+func TestAuditMiddlewareCollectsOnPanic(t *testing.T) {
+	setAuditEnabled(t, true)
+
+	fake := &fakeSink{}
+	gin.SetMode(gin.TestMode)
+	r := gin.New()
+	r.Use(Middleware("admin", fake.sink))
+	r.POST("/boom", func(c *gin.Context) {
+		c.Set(IdentityKey, Identity{UserID: 7, Account: "panic@t.com", Role: "admin"})
+		panic("unit: boom")
+	})
+
+	require.Panics(t, func() {
+		r.ServeHTTP(httptest.NewRecorder(), httptest.NewRequest(http.MethodPost, "/boom", nil))
+	})
+
+	entries := fake.entries()
+	require.Len(t, entries, 1)
+	e := entries[0]
+	assert.Equal(t, http.StatusInternalServerError, e.Status, "panic 路径行记 500")
+	assert.Equal(t, "/boom", e.Route)
+	assert.Equal(t, uint(7), e.UserID, "panic 路径 identity 仍入行")
+}
+
+// TestAuditMiddlewarePanicUnderRecovery Recovery 组合链：已写 200 后 panic
+// → 响应 500、审计行记 500（对齐 Recovery 终态）、进程不炸。
+func TestAuditMiddlewarePanicUnderRecovery(t *testing.T) {
+	setAuditEnabled(t, true)
+
+	fake := &fakeSink{}
+	gin.SetMode(gin.TestMode)
+	r := gin.New()
+	r.Use(gin.Recovery())
+	r.Use(Middleware("admin", fake.sink))
+	r.POST("/boom2", func(c *gin.Context) {
+		c.JSON(http.StatusOK, gin.H{"ok": true})
+		panic("unit: late boom")
+	})
+
+	w := httptest.NewRecorder()
+	r.ServeHTTP(w, httptest.NewRequest(http.MethodPost, "/boom2", nil))
+
+	// 响应已提交（200 头已发出），Recovery 无法改写——客户端终态 200；
+	// 审计行记 500 是 panic 的语义标记（与未写响应场景的 500 终态一致），
+	// 非 HTTP 响应镜像。
+	assert.Equal(t, http.StatusOK, w.Code, "已写 200 后 panic：响应已提交，Recovery 不改写")
+	entries := fake.entries()
+	require.Len(t, entries, 1)
+	assert.Equal(t, http.StatusInternalServerError, entries[0].Status, "panic 行记 500（语义标记，与响应提交态无关）")
+}

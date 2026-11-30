@@ -7,6 +7,7 @@ import (
 	"strconv"
 	"strings"
 	"testing"
+	"time"
 
 	"server-api/internal/config"
 
@@ -74,10 +75,24 @@ func doLoginRateRequest(t *testing.T, srv *httptest.Server, body string) *http.R
 	return resp
 }
 
+// avoidMinuteBoundary ulule 内存限流器为绝对固定分钟窗：用例恰跨分钟边界
+// （59.9s→0.0s）时计数清零、连续计数断言偶发红（时间边界类 flake，与
+// 跨午夜日期翻转同族）。距下一分钟边界 <2s 时 sleep 跨过（+50ms 余量）。
+// 依赖「连续请求计同窗」前提的用例开头调用；直通/回填类用例无需。
+func avoidMinuteBoundary(t *testing.T) {
+	t.Helper()
+	now := time.Now()
+	remain := time.Minute - now.Sub(now.Truncate(time.Minute))
+	if remain < 2*time.Second {
+		time.Sleep(remain + 50*time.Millisecond)
+	}
+}
+
 // TestLoginRateLimitBoundary 两级边界：限额 3/2（IP/账号）便于触发——
 // 前 2 次同账号 200、第 3 次 429（account 维度先触：IP 计数 3≤3 尚未触顶，
 // 账号计数 3>2 触顶）；429 响应形态即 pkg 形态（验收口径）。
 func TestLoginRateLimitBoundary(t *testing.T) {
+	avoidMinuteBoundary(t)
 	// enabled 缺省（nil=开，安全默认）
 	setLoginRateLimitConfig(t, nil, 3, 2)
 
@@ -150,6 +165,7 @@ func TestLoginRateLimitBodyRestored(t *testing.T) {
 // IP 键（键空间收敛为仅 IP 维度，同 IP 共享计数）：请求仍被限流兜底
 // （fail-safe——缺字段不构成限流旁路）。
 func TestLoginRateLimitFallbackToIP(t *testing.T) {
+	avoidMinuteBoundary(t)
 	setLoginRateLimitConfig(t, nil, 3, 2)
 
 	srv := newLoginRateTestServer(LoginRateLimit("user"))
@@ -170,6 +186,7 @@ func TestLoginRateLimitFallbackToIP(t *testing.T) {
 // 10 个不同账号连发全放行、第 11 次 IP 维度默认 10 触顶；新实例同账号
 // 连发 5 次放行、第 6 次账号维度默认 5 触顶。
 func TestLoginRateLimitDefaultLimits(t *testing.T) {
+	avoidMinuteBoundary(t)                // 双实例两段连续请求，两段各开头一次（第二段见 srv2 前）
 	setLoginRateLimitConfig(t, nil, 0, 0) // 限额 0/0（<=0）→ 默认
 
 	srv := newLoginRateTestServer(LoginRateLimit("user"))
@@ -185,7 +202,10 @@ func TestLoginRateLimitDefaultLimits(t *testing.T) {
 	assert.Equal(t, http.StatusTooManyRequests, resp.StatusCode, "第 11 次请求应被 IP 维度默认限额 10 触顶")
 	assert.Equal(t, "10", resp.Header.Get("X-RateLimit-Limit"), "X-RateLimit-Limit 应为 IP 级默认限额 10")
 
-	// 账号维度默认 5：新中间件实例（IP 计数归零），同账号连发
+	// 账号维度默认 5：新中间件实例（IP 计数归零），同账号连发。
+	// 第二段前再防一次边界：极端慢载下首段（11 个回环请求）可能耗时
+	// 跨过分钟边界，开头一次防御覆盖不到第二段的连续计数前提。
+	avoidMinuteBoundary(t)
 	srv2 := newLoginRateTestServer(LoginRateLimit("user"))
 	t.Cleanup(srv2.Close)
 	body := `{"account":"default-acct@t.com","password":"pass"}`
@@ -205,6 +225,7 @@ func TestLoginRateLimitDefaultLimits(t *testing.T) {
 // 429——若无 1MB 上限，完整 JSON 会被解析出各自账号键，三请求均放行
 // 到 handler（200 回显）。
 func TestLoginRateLimitOversizeBody(t *testing.T) {
+	avoidMinuteBoundary(t)
 	setLoginRateLimitConfig(t, nil, 3, 2)
 
 	srv := newLoginRateTestServer(LoginRateLimit("user"))

@@ -95,6 +95,7 @@ consumerConfig/producerConfig）：
 ./main -mode=cmd -cmd.name=failed:replay -cmd.args=target:listeners,id:12
 ./main -mode=cmd -cmd.name=failed:replay -cmd.args=target:jobs,name:example.simple
 ./main -mode=cmd -cmd.name=failed:mark   -cmd.args=target:listeners,id:12,compensated:true
+./main -mode=cmd -cmd.name=failed:mark   -cmd.args=target:jobs,id:8,compensated:true
 ```
 
 - replay 的生产者**按 `[consumer].engine` 构造**（消费方在哪条总线就投回哪条，

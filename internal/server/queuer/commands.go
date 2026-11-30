@@ -5,6 +5,7 @@
 //	./main -mode=cmd -cmd.name=failed:replay -cmd.args=target:listeners,id:12
 //	./main -mode=cmd -cmd.name=failed:replay -cmd.args=target:jobs,name:example.simple
 //	./main -mode=cmd -cmd.name=failed:mark   -cmd.args=target:listeners,id:12[,compensated:true]
+//	./main -mode=cmd -cmd.name=failed:mark   -cmd.args=target:jobs,id:8[,compensated:true]
 //
 // replay 的生产者按 [consumer].engine 构造（消费方在哪条总线就投回哪条，
 // 与 [producer].engine 独立、两段不一致也不投错）；不做自动重试/自动重放
@@ -145,19 +146,20 @@ func replayJob(ctx context.Context, name string) error {
 	return fmt.Errorf("job %q not found in registry", name)
 }
 
-// runMark 标记 listener 失败记录已处理（compensated=true 记补偿态）。
+// runMark 标记失败记录已处理（compensated=true 记补偿态；target ∈
+// listeners/jobs，默认 listeners）。
 func runMark(ctx context.Context, args map[string]string) error {
 	target := args["target"]
 	if target == "" {
 		target = "listeners"
 	}
-	if target != "listeners" {
-		return fmt.Errorf("mark only supports listeners (got %q)", target)
+	if target != "listeners" && target != "jobs" {
+		return fmt.Errorf("mark only supports listeners/jobs (got %q)", target)
 	}
 
 	id, err := strconv.ParseUint(args["id"], 10, 64)
 	if err != nil || id == 0 {
-		return fmt.Errorf("invalid listener id %q", args["id"])
+		return fmt.Errorf("invalid %s id %q", target, args["id"])
 	}
 	compensated := strings.EqualFold(args["compensated"], "true")
 
@@ -165,10 +167,17 @@ func runMark(ctx context.Context, args map[string]string) error {
 	if err != nil {
 		return err
 	}
-	if err := failedstore.MarkListenerHandled(ctx, db, id, compensated); err != nil {
-		return fmt.Errorf("mark listener #%d: %w", id, err)
+	switch target {
+	case "jobs":
+		if err := failedstore.MarkJobHandled(ctx, db, id, compensated); err != nil {
+			return fmt.Errorf("mark job #%d: %w", id, err)
+		}
+	default:
+		if err := failedstore.MarkListenerHandled(ctx, db, id, compensated); err != nil {
+			return fmt.Errorf("mark listener #%d: %w", id, err)
+		}
 	}
-	slog.InfoContext(ctx, "marked listener failure handled", "id", id, "compensated", compensated)
+	slog.InfoContext(ctx, "marked failure handled", "target", target, "id", id, "compensated", compensated)
 	return nil
 }
 

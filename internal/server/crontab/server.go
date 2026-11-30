@@ -4,6 +4,8 @@ import (
 	"context"
 	"encoding/json"
 	"log/slog"
+	"sync"
+	"sync/atomic"
 
 	"server-api/internal/global"
 	"server-api/internal/registry"
@@ -103,6 +105,23 @@ func (l lockedJob) Run() {
 	l.inner.Run()
 }
 
+// lockSkipWarnStep 锁占跳过告警步长（audit writer drops 同款：首条即报、
+// 此后每 256 条一条——多实例下「锁被他持」是常态轮替信号，逐轮打 Warn
+// 会刷屏）。
+const lockSkipWarnStep = 256
+
+// lockSkipCounts 包级 per-key 锁占跳过计数（key=锁键含任务名；进程重启
+// 归零可接受——drops 同语义）。
+var lockSkipCounts sync.Map
+
+// lockSkipWarn 锁占跳过告警判定：计数自增后按步长取模（n%step==1——
+// 首条即报、此后每 step 条一条）。
+func lockSkipWarn(key string) (warn bool, count int64) {
+	v, _ := lockSkipCounts.LoadOrStore(key, &atomic.Int64{})
+	n := v.(*atomic.Int64).Add(1)
+	return n%lockSkipWarnStep == 1, n
+}
+
 // defaultTryLock tryLock 默认实现：global.Locker() 取锁实例（未启用返回
 // err——照跑分支）；锁键 jobTask:{任务名}。Lock/UnLock 均用
 // context.Background()：注入缝无轮次 ctx 可传，且解锁不得用已取消的
@@ -116,8 +135,11 @@ func defaultTryLock(name string) (func(), bool, error) {
 	key := "jobTask:" + name
 	if err := lk.Lock(context.Background(), key); err != nil {
 		// 拿不到锁（被他持/Redis 故障）：归入「本轮跳过」分支——err 分支
-		// 语义是「locker 不可用=照跑」，真实原因在此记日志不上抛。
-		slog.Warn("cronjob get lock failed, skip this round", "name", name, "key", key, "err", err)
+		// 语义是「locker 不可用=照跑」，真实原因在此记日志不上抛
+		//（Warn 按任务键限频：常态被持逐轮刷屏，见 lockSkipWarn）。
+		if warn, count := lockSkipWarn(key); warn {
+			slog.Warn("cronjob get lock failed, skip this round", "name", name, "key", key, "err", err, "skipped", count)
+		}
 		return nil, false, nil
 	}
 

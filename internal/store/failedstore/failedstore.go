@@ -161,6 +161,21 @@ func MarkListenerHandled(ctx context.Context, db *gorm.DB, id uint64, compensate
 		}).Error
 }
 
+// MarkJobHandled 标记 job 失败记录已处理（compensated=true 记补偿态）——
+// 形态对齐 listener 侧（id 不存在时 RowsAffected 0 静默幂等）。
+func MarkJobHandled(ctx context.Context, db *gorm.DB, id uint64, compensated bool) error {
+	if db == nil {
+		return nil
+	}
+	now := time.Now().Unix()
+	return db.WithContext(ctx).Model(&failedJob{}).Where("id = ?", id).
+		Updates(map[string]any{
+			"handled":     true,
+			"handled_at":  &now,
+			"compensated": compensated,
+		}).Error
+}
+
 // GetListenerFailure replay 按 id 取原始失败记录（不存在返回 nil, nil）。
 func GetListenerFailure(ctx context.Context, db *gorm.DB, id uint64) (*ListenerFailure, error) {
 	if db == nil {

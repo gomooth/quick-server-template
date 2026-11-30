@@ -1,5 +1,7 @@
 // Package audit 管理端操作审计的机制层（平台层职责，production-ready
-// item 8）：请求级采集中间件 + 异步缓冲批量落库（不阻塞请求、不反压业务）。
+// item 8）：请求级采集中间件（采集段 defer 化——panic 请求也落一条
+// Status=500 的审计行后上抛，兜底归外层 Recovery）+ 异步缓冲批量落库
+// （不阻塞请求、不反压业务）。
 //
 // 装配关系（各层解耦键）：
 //   - 消费者在 adminport（Mount：Use + 启动 writer + 释放链登记 flush）
@@ -105,27 +107,40 @@ func Middleware(port string, sink func(Entry)) gin.HandlerFunc {
 
 		start := time.Now()
 		rawQuery, body := snapshotRequest(c)
+		// 采集段 defer 化：panic 穿透时也落一条审计行后再 re-panic（上抛给
+		// 外层 Recovery——Recovery 在 httpserver.Setup 链、本中间件挂其内侧；
+		// 职责不夺，响应终态仍由 Recovery 决定）。panic 行 Status 记 500
+		//（对齐 Recovery 终态；此时 writer 常仍是未写的缺省 200，记实际值
+		// 会失真）。正常路径与原同步采集等价。
+		defer func() {
+			r := recover()
+			e := Entry{
+				Port:       port,
+				Method:     c.Request.Method,
+				Route:      routeOf(c),
+				Status:     c.Writer.Status(),
+				LatencyMs:  time.Since(start).Milliseconds(),
+				IP:         c.ClientIP(),
+				UA:         c.GetHeader("User-Agent"),
+				TraceID:    trace.SpanContextFromContext(c.Request.Context()).TraceID().String(),
+				BodyDigest: digestOf(c, rawQuery, body),
+			}
+			if id, ok := IdentityFrom(c); ok {
+				e.UserID, e.Account, e.Role = id.UserID, id.Account, id.Role
+			} else {
+				// 登录端点（无 guard）：identity 空 → Account 回退 body 的 account 原值
+				//（account 非敏感键，不经脱敏——落行后可按账号检索登录爆破痕迹）
+				e.Account = accountFromBody(body)
+			}
+			if r != nil {
+				e.Status = http.StatusInternalServerError
+			}
+			sink(e)
+			if r != nil {
+				panic(r)
+			}
+		}()
 		c.Next()
-
-		e := Entry{
-			Port:       port,
-			Method:     c.Request.Method,
-			Route:      routeOf(c),
-			Status:     c.Writer.Status(),
-			LatencyMs:  time.Since(start).Milliseconds(),
-			IP:         c.ClientIP(),
-			UA:         c.GetHeader("User-Agent"),
-			TraceID:    trace.SpanContextFromContext(c.Request.Context()).TraceID().String(),
-			BodyDigest: digestOf(c, rawQuery, body),
-		}
-		if id, ok := IdentityFrom(c); ok {
-			e.UserID, e.Account, e.Role = id.UserID, id.Account, id.Role
-		} else {
-			// 登录端点（无 guard）：identity 空 → Account 回退 body 的 account 原值
-			//（account 非敏感键，不经脱敏——落行后可按账号检索登录爆破痕迹）
-			e.Account = accountFromBody(body)
-		}
-		sink(e)
 	}
 }
 

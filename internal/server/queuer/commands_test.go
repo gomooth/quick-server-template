@@ -193,3 +193,37 @@ func TestReplayListenerRealProducer(t *testing.T) {
 	require.NoError(t, err)
 	assert.Equal(t, int64(1), n, "replay 应经真实生产者投回原 topic")
 }
+
+// TestRunMarkJobs job 失败记录 mark 通道：mark 后 list 不再出现、
+// compensated 落库；不存在 id 幂等不报错（对齐 listener 侧）。
+func TestRunMarkJobs(t *testing.T) {
+	db, err := global.Database().Get("platform")
+	require.NoError(t, err)
+	t.Cleanup(func() { db.Exec("DELETE FROM failed_jobs WHERE job_name = 'fl-mark-job'") })
+
+	ctx := context.Background()
+	require.NoError(t, failedstore.SaveJobFailure(ctx, db, failedstore.JobFailure{
+		Name: "fl-mark-job", Args: "[]", Payload: "{}", Errors: "boom",
+	}))
+	recs, _, err := failedstore.ListFailures(ctx, db, "jobs", 0, 50)
+	require.NoError(t, err)
+	var id uint64
+	for _, r := range recs {
+		if r.Name == "fl-mark-job" {
+			id = r.ID
+		}
+	}
+	require.NotZero(t, id)
+
+	require.NoError(t, runMark(ctx, map[string]string{"target": "jobs", "id": itoa(id), "compensated": "true"}))
+
+	recs2, _, err := failedstore.ListFailures(ctx, db, "jobs", 0, 50)
+	require.NoError(t, err)
+	for _, r := range recs2 {
+		assert.NotEqual(t, id, r.ID, "已 mark 的 job 失败记录不应再出现")
+	}
+	var comp bool
+	require.NoError(t, db.Raw("SELECT compensated FROM failed_jobs WHERE id = ?", id).Scan(&comp).Error)
+	assert.True(t, comp, "compensated=true 应落库")
+	require.NoError(t, failedstore.MarkJobHandled(ctx, db, 999999, false), "不存在 id 应幂等不报错")
+}
