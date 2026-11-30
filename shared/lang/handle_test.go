@@ -5,13 +5,19 @@ package lang
 
 import (
 	"context"
+	"encoding/json"
+	"net/http"
+	"net/http/httptest"
 	"strings"
 	"sync"
 	"testing"
 	"time"
 
 	"github.com/eko/gocache/lib/v4/store"
+	"github.com/gin-gonic/gin"
 	pkgtelemetry "github.com/gomooth/framework/telemetry"
+	"github.com/gomooth/xerror"
+	"github.com/gomooth/xerror/xcode"
 	"github.com/redis/go-redis/v9"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -290,4 +296,86 @@ func TestNormalizeTagCanonicalForm(t *testing.T) {
 		"zh-TW 应归一到干净 zh-CN（不得携带 u-rg 扩展形态）")
 	assert.Equal(t, "en-US", normalizeTag(language.MustParse("en-GB")).String(),
 		"en-GB 应归一到干净 en-US（不得携带 u-rg 扩展形态）")
+}
+
+// TestLangNewResponseTranslates i18n 响应装配（lang.NewResponse 共享权威，
+// account helper 薄壳与跨模块消费方共用）：错误消息经 langHandle 翻译，
+// X-Language 的 region-variant 形态（zh-TW）经归一命中干净键。
+func TestLangNewResponseTranslates(t *testing.T) {
+	if testing.Short() {
+		t.Skip("heavy tier：cache/redis 集成用例，-short 单测档跳过")
+	}
+	if err := testhelper.SetupTest(); err != nil {
+		t.Fatalf("SetupTest 失败: %v", err)
+	}
+	config.Current().App.Trace = config.Trace{Enabled: false}
+	if err := global.InitDataBase(); err != nil {
+		if !strings.Contains(err.Error(), "duplicate registration") {
+			t.Fatalf("InitDataBase 失败: %v", err)
+		}
+	}
+
+	cacheManager, err := global.StringCacheManager()
+	require.NoError(t, err)
+	saved := supportedLanguages
+	supportedLanguages = []language.Tag{language.MustParse("zh-CN"), language.MustParse("en-US")}
+	t.Cleanup(func() { supportedLanguages = saved })
+
+	key := getMsgKey(language.MustParse("zh-CN"), 998001)
+	require.NoError(t, cacheManager.Set(context.Background(), key, "翻譯驗證",
+		store.WithTags([]string{"lang", "zh-CN"}), store.WithExpiration(30*time.Second)))
+	t.Cleanup(func() { _ = cacheManager.Delete(context.Background(), key) })
+
+	w := httptest.NewRecorder()
+	c, _ := gin.CreateTestContext(w)
+	req := httptest.NewRequest(http.MethodGet, "/", nil)
+	req.Header.Set("X-Language", "zh-TW")
+	c.Request = req
+
+	NewResponse(c, true).WithError(xerror.NewXCode(xcode.NewWithMessage(998001, "内建文案")))
+
+	var body map[string]string
+	require.NoError(t, json.Unmarshal(w.Body.Bytes(), &body))
+	assert.Equal(t, "翻譯驗證", body["message"],
+		"i18n 响应错误应经归一翻译命中词条（zh-TW → zh-CN 干净键）")
+}
+
+// TestLangEntriesEndToEnd 真实词条值端到端：initForLocal 加载真实
+// shared/lang/langs 与各模块 langs 文件入缓存，langHandle 按码取值——
+// 「JSON 值拼写是否正确进缓存」此前只有手工冒烟背书（静态守护保证
+// 键在、机制测试用直种冷码，均不触及真实文件值）。断言覆盖语义码
+// 三语言与模块码（zh-HK 模块词条）。
+func TestLangEntriesEndToEnd(t *testing.T) {
+	if testing.Short() {
+		t.Skip("heavy tier：cache/redis 集成用例，-short 单测档跳过")
+	}
+	if err := testhelper.SetupTest(); err != nil {
+		t.Fatalf("SetupTest 失败: %v", err)
+	}
+	config.Current().App.Trace = config.Trace{Enabled: false}
+	if err := global.InitDataBase(); err != nil {
+		if !strings.Contains(err.Error(), "duplicate registration") {
+			t.Fatalf("InitDataBase 失败: %v", err)
+		}
+	}
+
+	cacheManager, err := global.StringCacheManager()
+	require.NoError(t, err)
+
+	saved := supportedLanguages
+	supportedLanguages = nil
+	t.Cleanup(func() { supportedLanguages = saved })
+
+	require.NoError(t, initForLocal(context.Background(), cacheManager))
+
+	fn := langHandle()
+	assert.Equal(t, "Incorrect account or password",
+		fn(context.Background(), 4000, language.MustParse("en-US")),
+		"en-US 语义码 4000 应取真实词条值")
+	assert.Equal(t, "请求数据错误或不存在",
+		fn(context.Background(), 3001, language.MustParse("zh-CN")),
+		"zh-CN 语义码 3001 应取真实词条值")
+	assert.Equal(t, "必填參數未設置",
+		fn(context.Background(), 11006, language.MustParse("zh-HK")),
+		"zh-HK 模块码 11006 应取真实词条值（account 模块词条）")
 }

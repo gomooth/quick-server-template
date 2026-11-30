@@ -79,10 +79,8 @@ modules/<模块>/internal/service/<面>/<域>/   # 能力包（镜像；生成�
 - 请求参数校验委托给 `Request` 的 `Validate()` 方法，并使用 `xerror.NewXCode(xcode.RequestParamError, err.Error())` 包装
 - 路径参数用 `github.com/gomooth/utils` 包工具函数，如 `valutil.Int(ctx.Param("id"))` 等
 - 使用 `new(service)` 实例化 `Service`，不用构造函数
-- 推荐使用 `restful.NewResponse(ctx)` 处理响应
-    - 使用 `restful.WithResponseErrorMsgHandler(lang.Handler())` 支持国际化错误提示
+- 面内响应用 `lang.NewResponse(ctx, true)` 处理响应（i18n 错误提示经词条翻译，X-Language 生效；shared/lang 共享权威）；account 模块内等价薄壳 `helper.NewResponse(ctx, true)`（模块私有 helper，跨模块勿 import——一律用 shared/lang 形态）
     - 响应方法：`WithError`(错误) / `WithMessage`(简单消息) / `Retrieve`(单个资源) / `Post`(创建/更新) / `ListWithPagination`(分页列表) / `Delete`(删除) 等
-    - 面内响应使用模块 `internal/helper` 的 `NewResponse` 包装
 - 禁止直接调用 DAO 层
 
 ## Request 规则

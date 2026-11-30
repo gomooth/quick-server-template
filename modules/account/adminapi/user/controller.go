@@ -2,18 +2,18 @@ package user
 
 import (
 	"github.com/gin-gonic/gin"
-	"github.com/gomooth/pkg/http/restful"
 	"github.com/gomooth/utils/valutil"
 	"github.com/gomooth/xerror"
 	"github.com/gomooth/xerror/xcode"
 
+	"server-api/modules/account/internal/helper"
 	svc "server-api/modules/account/internal/service/admin/user"
 )
 
 type Controller struct{}
 
 func (c *Controller) Paginate(ctx *gin.Context) {
-	rru := restful.NewResponse(ctx)
+	rru := helper.NewResponse(ctx, true)
 
 	var in svc.PaginateRequest
 	if err := ctx.ShouldBindQuery(&in); nil != err {
@@ -31,7 +31,7 @@ func (c *Controller) Paginate(ctx *gin.Context) {
 }
 
 func (c *Controller) Create(ctx *gin.Context) {
-	rru := restful.NewResponse(ctx)
+	rru := helper.NewResponse(ctx, true)
 
 	var in svc.CreateRequest
 	if err := ctx.ShouldBindJSON(&in); nil != err {
@@ -54,7 +54,7 @@ func (c *Controller) Create(ctx *gin.Context) {
 }
 
 func (c *Controller) Modify(ctx *gin.Context) {
-	rru := restful.NewResponse(ctx)
+	rru := helper.NewResponse(ctx, true)
 
 	var in svc.ModifyRequest
 	if err := ctx.ShouldBindJSON(&in); nil != err {

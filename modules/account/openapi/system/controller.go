@@ -2,7 +2,6 @@ package system
 
 import (
 	"github.com/gin-gonic/gin"
-	"github.com/gomooth/pkg/http/restful"
 
 	"server-api/modules/account/internal/helper"
 	svc "server-api/modules/account/internal/service/openapi/system"
@@ -11,7 +10,7 @@ import (
 type Controller struct{}
 
 func (c *Controller) CurrentTime(ctx *gin.Context) {
-	rru := restful.NewResponse(ctx)
+	rru := helper.NewResponse(ctx, true)
 	res, err := new(svc.Service).CurrentTime(ctx)
 	if err != nil {
 		rru.WithError(err)
@@ -21,7 +20,7 @@ func (c *Controller) CurrentTime(ctx *gin.Context) {
 }
 
 func (c *Controller) Sign(ctx *gin.Context) {
-	rru := restful.NewResponse(ctx)
+	rru := helper.NewResponse(ctx, true)
 
 	h, err := helper.ParseHeader(ctx)
 	if err != nil {

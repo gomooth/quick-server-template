@@ -34,8 +34,7 @@ paths:
 
 消息码用于国际化，编号从 `100000` 开始，定义在 `shared/lang/msg.go` 的 `// NOTE:` 之后递增。启用方式：
 
-- 通用：`restful.NewResponse(ctx, restful.WithResponseErrorMsgHandler(lang.Handler()))`
-- 模块面内可直接 `helper.NewResponse(ctx, true)`（`modules/<模块>/internal/helper`）
+- 面内响应统一：`lang.NewResponse(ctx, true)`（`shared/lang` 共享权威，i18n 错误翻译）；account 模块内等价薄壳 `helper.NewResponse(ctx, true)`（模块私有，跨模块勿 import）
 
 ## 格式与 import 纪律
 

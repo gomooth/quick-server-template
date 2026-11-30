@@ -132,9 +132,12 @@ func detectLanguage(ctx *gin.Context) language.Tag {
 		return language.Chinese
 	}
 
-	// 匹配支持的语言
+	// 匹配支持的语言。Match 返回的 best 可能携带 region 偏好扩展
+	// （如 zh-TW 匹配出 zh-CN-u-rg-twzzzz）——与 normalizeTag 同款以
+	// 索引回查 supported 干净形态（本函数输出再经 langHandle 入口归一
+	// 双保险，键空间恒写入侧形态）。
 	matcher := language.NewMatcher(supported)
 
-	tag, _, _ := matcher.Match(tags...)
-	return tag
+	_, idx, _ := matcher.Match(tags...)
+	return supported[idx]
 }

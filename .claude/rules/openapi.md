@@ -16,5 +16,5 @@ OpenAPI 服务（端口 :8002）用于三方对接，认证体系与 HTTP 服务
 | 中间件（域鉴权） | `modules/account/internal/middleware/openapi/`（Auth / AuthWithoutSign / SignDebug / Guard 组合单点；域 router 挂载；**跨模块消费一律经 `account.Facade.OpenapiAuth()/OpenapiAuthWithoutSign()/ParseOpenAPP()`**——R2 红线） |
 | 中间件（面级件） | `internal/server/openapiport/middleware.go`（IP 限流 `50-S` / 请求缓存 X-App-Id 维度）——**随端口 setupEngine 装配**（先于一切面路由，Redis 未启用降级直通；模块面壳禁挂面级件） |
 | 错误码 | `11xxx`（定义于 `modules/account/internal/ecode`，新增按分类递增加在 `// NOTE:` 之后） |
-| 响应格式 | 面 controller 直接 `restful.NewResponse`（i18n 与否模块自决）；域鉴权中间件错误出口用 `helper.NewResponse(c, true)`（词条翻译，X-Language 生效） |
+| 响应格式 | 面 controller 与域鉴权中间件统一 `lang.NewResponse(ctx, true)` / account 模块内薄壳 `helper.NewResponse`（词条翻译，X-Language 生效，i18n 统一启用） |
 | 上下文解析 | 跨模块用 `account.Facade.ParseOpenAPP(ctx)`（返回 Brief，无密钥）；模块内 `helper.ParseOpenAPP(ctx)` |
