@@ -117,13 +117,13 @@ func TestLangHandleConcurrentDistinctCodes(t *testing.T) {
 	// seed 两个消息 key（zh:100000 / zh:100001）——幂等
 	cacheManager, err := global.StringCacheManager()
 	require.NoError(t, err)
-	_ = cacheManager.Set(context.Background(), "lang:zh:100000", "msg-a")
-	_ = cacheManager.Set(context.Background(), "lang:zh:100001", "msg-b")
+	_ = cacheManager.Set(context.Background(), "lang:zh-CN:100000", "msg-a")
+	_ = cacheManager.Set(context.Background(), "lang:zh-CN:100001", "msg-b")
 	// 种的键测试后清理：共享 Redis 里永不过期的残留键会误导排查
 	// （生产请求经 Matcher 归一查 zh-CN 键，lang:zh:* 残留查不到但脏）
 	t.Cleanup(func() {
-		_ = cacheManager.Delete(context.Background(), "lang:zh:100000")
-		_ = cacheManager.Delete(context.Background(), "lang:zh:100001")
+		_ = cacheManager.Delete(context.Background(), "lang:zh-CN:100000")
+		_ = cacheManager.Delete(context.Background(), "lang:zh-CN:100001")
 	})
 
 	fn := langHandle()
@@ -136,12 +136,12 @@ func TestLangHandleConcurrentDistinctCodes(t *testing.T) {
 	go func() {
 		defer wg.Done()
 		<-start
-		gotA = fn(context.Background(), 100000, language.Chinese)
+		gotA = fn(context.Background(), 100000, language.MustParse("zh-CN"))
 	}()
 	go func() {
 		defer wg.Done()
 		<-start
-		gotB = fn(context.Background(), 100001, language.Chinese)
+		gotB = fn(context.Background(), 100001, language.MustParse("zh-CN"))
 	}()
 	close(start)
 	wg.Wait()
@@ -206,9 +206,9 @@ func TestLangHandleRenewsTTL(t *testing.T) {
 	cacheManager, err := global.StringCacheManager()
 	require.NoError(t, err)
 	ctx := context.Background()
-	key := getMsgKey(language.Chinese, 998001) // 冷码：与其他用例种子键隔离
+	key := getMsgKey(language.MustParse("zh-CN"), 998001) // 冷码：写入侧精确形态（归一后查询走同形态键空间）
 	require.NoError(t, cacheManager.Set(ctx, key, "续期验证",
-		store.WithTags([]string{"lang", language.Chinese.String()}),
+		store.WithTags([]string{"lang", "zh-CN"}),
 		store.WithExpiration(2*time.Second))) // 模拟临近过期（2s 种子：Set 与探针间卡顿不致种子先过期）
 	t.Cleanup(func() { _ = cacheManager.Delete(ctx, key) })
 
@@ -216,9 +216,78 @@ func TestLangHandleRenewsTTL(t *testing.T) {
 	before := probe.TTL(ctx, key).Val()
 	assert.Less(t, before, 3*time.Second, "前置：种子键 TTL 应临近过期")
 
-	msg := langHandle()(ctx, 998001, language.Chinese)
+	msg := langHandle()(ctx, 998001, language.MustParse("zh-CN"))
 	assert.Equal(t, "续期验证", msg, "命中取值不受续期影响")
 
 	after := probe.TTL(ctx, key).Val()
 	assert.Greater(t, after, time.Hour, "读命中应把键续期回长 TTL")
+}
+
+// TestLangHandleNormalizesTag 入口 tag 归一：零值/und 兜底到 Chinese、
+// 非 supported 精确形态（zh 无 region）经 matcher 归一到写入侧形态
+// （zh-CN）——两条查询链路（restful 闭包与 Content）的默认行为因此
+// 一致，且 singleflight 键按归一后 tag 合并（同码异形态共取一次）。
+func TestLangHandleNormalizesTag(t *testing.T) {
+	if testing.Short() {
+		t.Skip("heavy tier：cache/redis 集成用例，-short 单测档跳过")
+	}
+	if err := testhelper.SetupTest(); err != nil {
+		t.Fatalf("SetupTest 失败: %v", err)
+	}
+	config.Current().App.Trace = config.Trace{Enabled: false}
+	if err := global.InitDataBase(); err != nil {
+		if !strings.Contains(err.Error(), "duplicate registration") {
+			t.Fatalf("InitDataBase 失败: %v", err)
+		}
+	}
+
+	cacheManager, err := global.StringCacheManager()
+	require.NoError(t, err)
+	ctx := context.Background()
+
+	// 显式设置 supported（模拟 Init 后写入侧形态集合；matcher 归一依赖它）
+	saved := supportedLanguages
+	supportedLanguages = []language.Tag{language.MustParse("zh-CN"), language.MustParse("en-US")}
+	t.Cleanup(func() { supportedLanguages = saved })
+
+	// 种子键用写入侧精确形态 zh-CN（与 langs 文件名解析一致）
+	key := getMsgKey(language.MustParse("zh-CN"), 998001)
+	require.NoError(t, cacheManager.Set(ctx, key, "归一验证",
+		store.WithTags([]string{"lang", "zh-CN"}),
+		store.WithExpiration(30*time.Second)))
+	t.Cleanup(func() { _ = cacheManager.Delete(ctx, key) })
+
+	fn := langHandle()
+	assert.Equal(t, "归一验证", fn(ctx, 998001, language.Und),
+		"und（无语言头零值兜底）应归一到 zh-CN 键空间命中")
+	assert.Equal(t, "归一验证", fn(ctx, 998001, language.Chinese),
+		"zh（无 region 形态）应经 matcher 归一到 zh-CN 键空间命中")
+}
+
+// TestNormalizeTagPreInitSupportedEmpty supported 未初始化（Init 前直调）
+// 时归一不得 panic、返回原值（防御：单测档/启动早期调用安全）。
+func TestNormalizeTagPreInitSupportedEmpty(t *testing.T) {
+	saved := supportedLanguages
+	supportedLanguages = nil
+	t.Cleanup(func() { supportedLanguages = saved })
+
+	assert.Equal(t, language.Chinese, normalizeTag(language.Und),
+		"supported 空时 und 仍兜底 Chinese（零依赖行为）")
+	assert.Equal(t, language.English, normalizeTag(language.English),
+		"supported 空时非零 tag 原样返回（无 matcher 可归一）")
+}
+
+// TestNormalizeTagCanonicalForm region-variant 输入必须归一到 supported
+// 的干净形态：matcher.Match 的 best 会携带 region 偏好扩展（如
+// zh-TW → zh-CN-u-rg-twzzzz），getMsgKey 若用扩展形态生成键必然 miss
+// （写入侧只有 langs 文件名形态）——须以 Match 的索引回查 supported 原值。
+func TestNormalizeTagCanonicalForm(t *testing.T) {
+	saved := supportedLanguages
+	supportedLanguages = []language.Tag{language.MustParse("zh-CN"), language.MustParse("en-US")}
+	t.Cleanup(func() { supportedLanguages = saved })
+
+	assert.Equal(t, "zh-CN", normalizeTag(language.MustParse("zh-TW")).String(),
+		"zh-TW 应归一到干净 zh-CN（不得携带 u-rg 扩展形态）")
+	assert.Equal(t, "en-US", normalizeTag(language.MustParse("en-GB")).String(),
+		"en-GB 应归一到干净 en-US（不得携带 u-rg 扩展形态）")
 }

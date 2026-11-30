@@ -6,7 +6,6 @@ import (
 	"time"
 
 	"github.com/gin-gonic/gin"
-	"github.com/gomooth/pkg/http/restful"
 	"github.com/gomooth/utils/valutil"
 	"github.com/gomooth/xerror"
 	"github.com/gomooth/xerror/xcode"
@@ -28,7 +27,8 @@ func AuthWithoutSign() gin.HandlerFunc {
 
 func auth(withoutSign bool) gin.HandlerFunc {
 	return func(c *gin.Context) {
-		rru := restful.NewResponse(c)
+		// 错误出口走模块 helper（i18n：错误消息经 lang 词条翻译，X-Language 生效）
+		rru := helper.NewResponse(c, true)
 
 		h, err := helper.ParseHeader(c)
 		if err != nil {

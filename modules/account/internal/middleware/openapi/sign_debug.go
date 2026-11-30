@@ -2,7 +2,6 @@ package openapi
 
 import (
 	"github.com/gin-gonic/gin"
-	"github.com/gomooth/pkg/http/restful"
 
 	"server-api/internal/global"
 	"server-api/modules/account/internal/helper"
@@ -35,7 +34,9 @@ func SignDebug() gin.HandlerFunc {
 		result.Input = h.Sign
 		result.Success = result.Input == result.Signature
 
-		rru := restful.NewResponse(c)
+		// 结果出口与 auth 错误出口同构接线 helper（本路径 Retrieve 直出 JSON，
+		// 不走翻译——接线为形态一致预留）
+		rru := helper.NewResponse(c, true)
 		rru.Retrieve(result)
 		c.Abort() // 不继续走 auth 和业务逻辑
 	}

@@ -6,6 +6,7 @@ import (
 	"log/slog"
 	"os"
 	"path/filepath"
+	"sort"
 	"time"
 
 	"github.com/eko/gocache/lib/v4/cache"
@@ -48,8 +49,18 @@ func Init(ctx context.Context) error {
 		return err
 	}
 
-	// 去重
+	// 去重 + 确定性排序（map 迭代序随机会使 matcher 无匹配兜底语言随启动
+	// 轮换）；默认语言 zh-CN 置首——无匹配请求的兜底与 und→Chinese 语义一致
 	supportedLanguages = sliceutil.Unique(supportedLanguages)
+	sort.Slice(supportedLanguages, func(i, j int) bool {
+		return supportedLanguages[i].String() < supportedLanguages[j].String()
+	})
+	for i, tag := range supportedLanguages {
+		if tag.String() == "zh-CN" && i != 0 {
+			supportedLanguages[0], supportedLanguages[i] = supportedLanguages[i], supportedLanguages[0]
+			break
+		}
+	}
 
 	return nil
 }

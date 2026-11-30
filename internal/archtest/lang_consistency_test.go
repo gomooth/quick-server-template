@@ -6,6 +6,7 @@ package archtest
 
 import (
 	"encoding/json"
+	"fmt"
 	"os"
 	"path/filepath"
 	"regexp"
@@ -27,16 +28,33 @@ var ecodeNewRe = regexp.MustCompile(`(?:NewWithMessage|NewWithHTTPStatus)\(\s*(\
 // scanEcodeFiles 扫码源文件集的字面量码表（码 → 内建文案行）。模块版与
 // shared 版共用（模块传 internal/ecode/*.go，shared 传 shared/lang/*.go）。
 // _test.go 非码表权威（fixture 字面量码构造不入对拍），跳过。
+// 同码重复出现（文件集合内 ≥2 处）即报错——静默去重会让词条守护漏判
+// 重复码共存（两 var 同词条键，覆盖式无报警）。
 func scanEcodeFiles(t *testing.T, files []string) map[int]bool {
 	t.Helper()
+	codes, dups, err := scanCodeCounts(files)
+	if err != nil {
+		t.Fatalf("%v", err)
+	}
+	for _, d := range dups {
+		t.Errorf("码表重复: %s", d)
+	}
+	return codes
+}
+
+// scanCodeCounts 扫描文件集的字面量码（纯函数，守护用例直调断言）：
+// 返回码集、重复出现描述（「码 N 出现 M 处: a.go / b.go」）、读文件
+// 错误。跨模块同码合法（段隔离），传入文件集合即重复检测边界。
+func scanCodeCounts(files []string) (map[int]bool, []string, error) {
 	codes := map[int]bool{}
+	codeFiles := map[int][]string{}
 	for _, file := range files {
 		if strings.HasSuffix(file, "_test.go") {
 			continue
 		}
 		data, err := os.ReadFile(file)
 		if err != nil {
-			t.Fatalf("读取 %s 失败: %v", file, err)
+			return nil, nil, fmt.Errorf("读取 %s 失败: %w", file, err)
 		}
 		for _, line := range strings.Split(string(data), "\n") {
 			trimmed := strings.TrimSpace(line)
@@ -49,10 +67,17 @@ func scanEcodeFiles(t *testing.T, files []string) map[int]bool {
 					continue
 				}
 				codes[code] = true
+				codeFiles[code] = append(codeFiles[code], filepath.Base(file))
 			}
 		}
 	}
-	return codes
+	var dups []string
+	for code, fs := range codeFiles {
+		if len(fs) >= 2 {
+			dups = append(dups, fmt.Sprintf("码 %d 出现 %d 处: %s", code, len(fs), strings.Join(fs, " / ")))
+		}
+	}
+	return codes, dups, nil
 }
 
 // scanModuleEcodes 扫模块 internal/ecode/*.go 的字面量码表（码 → 内建文案行）。
@@ -295,4 +320,27 @@ var Fixture = xcode.NewWithMessage(600099, "fixture 码不应入表")
 		assert.Contains(t, codes, 600001, "非测试文件的码正常入表")
 		assert.NotContains(t, codes, 600099, "_test.go 的字面量码不入码表")
 	})
+}
+
+// TestScanCodeCountsDetectsDuplicate 重复码检测（守护增强）：同一调用方
+// 文件集合内同码 ≥2 处（同文件两 var 或 ecode.go/vars.go 跨文件）必须
+// 可见——静默去重会让词条守护漏判（重复码两 var 同词条键，覆盖式共存
+// 无报警）。跨模块同码为合法（各模块段隔离），传入集合即检测边界。
+func TestScanCodeCountsDetectsDuplicate(t *testing.T) {
+	dir := t.TempDir()
+	f1 := filepath.Join(dir, "vars.go")
+	f2 := filepath.Join(dir, "ecode.go")
+	require.NoError(t, os.WriteFile(f1, []byte("var A = xcode.NewWithMessage(11001, \"a\")\n"), 0o644))
+	require.NoError(t, os.WriteFile(f2, []byte("var B = xcode.NewWithHTTPStatus(11001, 400, \"b\")\n"), 0o644))
+
+	codes, dups, err := scanCodeCounts([]string{f1, f2})
+	require.NoError(t, err)
+	assert.True(t, codes[11001], "码集应含 11001")
+	assert.NotEmpty(t, dups, "同码两处出现应报重复")
+
+	// 单处出现不报：唯一码形态（跨模块隔离语义由调用方集合边界承担）
+	codes2, dups2, err2 := scanCodeCounts([]string{f1})
+	require.NoError(t, err2)
+	assert.True(t, codes2[11001])
+	assert.Empty(t, dups2, "单处出现不应报重复")
 }
