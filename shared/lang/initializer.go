@@ -6,6 +6,7 @@ import (
 	"log/slog"
 	"os"
 	"path/filepath"
+	"time"
 
 	"github.com/eko/gocache/lib/v4/cache"
 	"github.com/eko/gocache/lib/v4/store"
@@ -17,6 +18,12 @@ import (
 	"server-api/internal/global"
 	"server-api/internal/store/langstore"
 )
+
+// langCacheTTL 词条缓存键 TTL（30 天档）。键卫生机制：读命中续期
+// （handle.go 滑动过期）、起服/重载全量重置——活键保活，孤儿键（权威
+// 源已删、无人续期）TTL 后自然死。冷键（30 天零访问零重载零重启）过期
+// 后 miss 显示码本身，重载或部署即恢复。
+const langCacheTTL = 30 * 24 * time.Hour
 
 func Init(ctx context.Context) error {
 	if !global.Config().Data.Cache.Enabled {
@@ -77,7 +84,7 @@ func initForMysql(ctx context.Context, cacheManager *cache.Cache[string]) error 
 
 		if err := cacheManager.Set(ctx, key, record.Content,
 			store.WithTags([]string{"lang", tag.String()}),
-			store.WithExpiration(0), // 永不过期
+			store.WithExpiration(langCacheTTL),
 		); err != nil {
 			return xerror.Wrapf(err, "lang set failed: lang=%s, code=%d, msg=%s", tag, record.Code, record.Content)
 		}
@@ -120,7 +127,7 @@ func initForLocal(ctx context.Context, cacheManager *cache.Cache[string]) error 
 			key := getMsgKey(tag, code)
 			if err := cacheManager.Set(ctx, key, msg,
 				store.WithTags([]string{"lang", tag.String()}),
-				store.WithExpiration(0), // 永不过期
+				store.WithExpiration(langCacheTTL),
 			); err != nil {
 				//global.Log.Errorf("lang set failed: lang=%s, code=%d, msg=%s", language, k, msg)
 				return xerror.Wrapf(err, "lang set failed: lang=%s, code=%d, msg=%s", tag, code, msg)

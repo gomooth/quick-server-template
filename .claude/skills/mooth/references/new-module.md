@@ -14,12 +14,12 @@ mooth new-module <name> --faces user,admin
 |------|------|
 | `<name>` | 模块名：小写字母数字、字母开头（成为包名与 `modules/<name>/` 目录名） |
 | `--faces, -f` | 面集合（逗号分隔）：`user / admin / openapi / job / consumer`，至少一面 |
-| `--ecode-start` | ecode 号段（千位）：缺省自动扫描分配；显式传 5-9；1/3/4 千位为平台与通用码保留段 |
+| `--ecode-start` | ecode 模块序号（两位）：缺省自动扫描分配；显式传 10-99（模块码五位制 10001-99999；4 位段与 6 位消息码为平台保留） |
 
 ## 行为要点
 
 - 生成物解剖：模块根（`<name>.go` 的私有 `module` 类型——`Register()` 装配路由+迁移+启动钩子、`Release()` 配对释放、`var Module` 出口（`fwmod.IModule`）；`facade.go` 的 `IFacade` 接口 + `var Facade` 单例 + 私有实现（跨模块只读契约）、`migrate.go` 迁移登记）；HTTP 面（`userapi/` 等面壳 `main.go` + `internal/service/<face>/` 能力包；域子包 router+controller 经 gen-api 生成）；job 面与 consumer 面的登记；`internal/{core,model,dao,cache,attr,filter,ecode}`；`langs/{zh-CN,en-US}.json`；`README.md`
-- ecode 号段自动分配：扫描 `modules/*/README.md` 的 `ecode: Nxxx` 声明取下一空段（5-9）。不猜：存在无声明模块、同段重复或号段占满时报错。段号以扫描结果为准（当前占用如 account=5xxx、example=6xxx，勿硬记）
+- ecode 号段自动分配：扫描 `modules/*/README.md` 的 `ecode: NNxxx` 声明取下一空段（两位模块序号 10-99）。不猜：存在无声明模块、同段重复或号段占满时报错。段号以扫描结果为准（当前占用如 example=10xxx、account=11xxx、audit=12xxx，勿硬记）
 - `README.md` 首部写入 `ecode: Nxxx` 号段声明——后续号段扫描依赖它，勿删
 - 产物已自动 gofmt，无需手工补
 - 模块错误码递增登记在 `modules/<m>/internal/ecode/ecode.go` 的 NOTE 后，文案登记 `modules/<m>/langs/*.json`（lang 管线自动发现）

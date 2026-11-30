@@ -8,8 +8,11 @@ import (
 	"strings"
 	"sync"
 	"testing"
+	"time"
 
+	"github.com/eko/gocache/lib/v4/store"
 	pkgtelemetry "github.com/gomooth/framework/telemetry"
+	"github.com/redis/go-redis/v9"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 	"go.opentelemetry.io/otel"
@@ -145,4 +148,77 @@ func TestLangHandleConcurrentDistinctCodes(t *testing.T) {
 
 	assert.Equal(t, "msg-a", gotA, "code 100000 应取回自己的文案")
 	assert.Equal(t, "msg-b", gotB, "code 100001 应取回自己的文案（不串号）")
+}
+
+// probeRedisClient 构造只读 TTL 探针 client（与 cache 同库同实例参数，
+// 直读键的剩余生存时间——gocache 抽象不暴露 TTL）。
+func probeRedisClient(t *testing.T) *redis.Client {
+	t.Helper()
+	cnf := config.Current().Data.Cache.Redis
+	client := redis.NewClient(&redis.Options{Addr: cnf.Addr, Password: cnf.Password, DB: cnf.DB})
+	t.Cleanup(func() { _ = client.Close() })
+	return client
+}
+
+// TestLangInitSetsTTL 预热写入的词条键必须带长 TTL（30 天档）而非永不过期：
+// 孤儿键（权威源已删、Invalidate 清不到的裸键）靠 TTL 自然死，这是键
+// 卫生机制的前提。断言写入侧键（tag 来自文件名解析 zh-CN，非请求侧 zh）。
+func TestLangInitSetsTTL(t *testing.T) {
+	if testing.Short() {
+		t.Skip("heavy tier：cache/redis 集成用例，-short 单测档跳过")
+	}
+	if err := testhelper.SetupTest(); err != nil {
+		t.Fatalf("SetupTest 失败: %v", err)
+	}
+	config.Current().App.Trace = config.Trace{Enabled: false}
+	if err := global.InitDataBase(); err != nil {
+		// 同进程先跑的用例已注册全局单例（DB/Cache 已就绪）——重复注册非错误
+		if !strings.Contains(err.Error(), "duplicate registration") {
+			t.Fatalf("InitDataBase 失败: %v", err)
+		}
+	}
+
+	require.NoError(t, Init(context.Background()))
+
+	probe := probeRedisClient(t)
+	ttl := probe.TTL(context.Background(), "lang:zh-CN:100000").Val()
+	assert.Greater(t, ttl, time.Hour, "预热写入的词条键应带长 TTL（30 天档），不得永不过期")
+}
+
+// TestLangHandleRenewsTTL 读命中即续期（滑动过期）：临近过期的键被读一次
+// 就重置回长 TTL——活键保活、孤儿键（无人读）TTL 后自然死。返回值与
+// 续期解耦：命中文案原样返回。
+func TestLangHandleRenewsTTL(t *testing.T) {
+	if testing.Short() {
+		t.Skip("heavy tier：cache/redis 集成用例，-short 单测档跳过")
+	}
+	if err := testhelper.SetupTest(); err != nil {
+		t.Fatalf("SetupTest 失败: %v", err)
+	}
+	config.Current().App.Trace = config.Trace{Enabled: false}
+	if err := global.InitDataBase(); err != nil {
+		// 同进程先跑的用例已注册全局单例（DB/Cache 已就绪）——重复注册非错误
+		if !strings.Contains(err.Error(), "duplicate registration") {
+			t.Fatalf("InitDataBase 失败: %v", err)
+		}
+	}
+
+	cacheManager, err := global.StringCacheManager()
+	require.NoError(t, err)
+	ctx := context.Background()
+	key := getMsgKey(language.Chinese, 998001) // 冷码：与其他用例种子键隔离
+	require.NoError(t, cacheManager.Set(ctx, key, "续期验证",
+		store.WithTags([]string{"lang", language.Chinese.String()}),
+		store.WithExpiration(2*time.Second))) // 模拟临近过期（2s 种子：Set 与探针间卡顿不致种子先过期）
+	t.Cleanup(func() { _ = cacheManager.Delete(ctx, key) })
+
+	probe := probeRedisClient(t)
+	before := probe.TTL(ctx, key).Val()
+	assert.Less(t, before, 3*time.Second, "前置：种子键 TTL 应临近过期")
+
+	msg := langHandle()(ctx, 998001, language.Chinese)
+	assert.Equal(t, "续期验证", msg, "命中取值不受续期影响")
+
+	after := probe.TTL(ctx, key).Val()
+	assert.Greater(t, after, time.Hour, "读命中应把键续期回长 TTL")
 }

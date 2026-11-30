@@ -168,8 +168,9 @@ cmd 模式：`bootstrap.Command` → `registry.CommandByName` → 执行（cmd.t
 - **新增模块**：`mooth new-module <name> --faces user,admin,job`（独立仓 gomooth/mooth）；
   生成整棵子树 + 重生成 `modules/modules.go` 清单——不改任何手写文件。
 - **新增面**：`mooth add-face <module> --face <f>`。
-- **ecode 号段**：通用 3xxx/4xxx 在 `shared/ecode`；模块业务码按号段递增
-  （account 1xxx 为迁移保留段、example 6xxx……声明在各模块 README 首行；新模块从 5xxx 起）。
+- **ecode 号段**：通用 3xxx/4xxx（4 位语义码）在 `shared/ecode`；模块码五位制
+  10001–99999（模块序号×1000，如 account 11xxx、example 10xxx），声明在各模块 README 首行；
+  新模块由 mooth 扫描递增 13+ 起。
 - **会话隔离**：[server.user].session.db（默认 10）与 [server.admin].session.db（默认 11）——
   同一用户两端登录互不顶号、注销不连坐。
 

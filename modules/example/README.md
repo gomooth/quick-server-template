@@ -1,6 +1,6 @@
 # example 示例模块
 
-ecode: 6xxx
+ecode: 10xxx
 
 示例模块是脚手架（mooth new-module）生成物的范本：演示定时任务、一次性命令、
 redis 单引擎的消费者声明、internal/core 的消息词汇表与生产范本，

@@ -19,13 +19,13 @@ paths:
 
 ## 错误码编号规则
 
-错误码按模块/类型分段，新增错误码在对应文件 `// NOTE:` 之后按分类递增：
+错误码按位数分层：4 位 = shared 语义码、5 位 = 模块码、6 位 = 消息码。新增错误码在对应文件 `// NOTE:` 之后按分类递增：
 
 | 范围 | 定义位置 | 用途 |
 |------|---------|------|
-| `1xxx` | `modules/account/internal/ecode` | OpenAPI 错误（签名/参数/权限） |
-| `3xxx` | `shared/ecode/error_code.go（通用码）与 modules/<模块>/internal/ecode（模块码）` | 请求/数据错误 |
-| `4xxx` | `shared/ecode/error_code.go（通用码）与 modules/<模块>/internal/ecode（模块码）` | 认证/授权错误 |
+| `3xxx` | `shared/ecode/error_code.go` | 请求/数据错误（通用语义） |
+| `4xxx` | `shared/ecode/error_code.go` | 认证/授权错误（通用语义） |
+| `10001–99999` | `modules/<模块>/internal/ecode` | 模块码（五位制，模序号×1000，段声明见模块 README `ecode: Nxxxx`） |
 | `100xxx` | `shared/lang/msg.go` | 语言包消息码 |
 
 ## 语言包与国际化

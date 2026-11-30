@@ -1,0 +1,93 @@
+// 号段结构守护：模块码五位制纪律——全模块码落 10001–99999，且码值
+// 前两位（模序号）与所在模块 README 首部 `ecode: Nxxxx` 声明段对拍。
+// 漏迁旧制式（六位/四位混入）、新码越段、声明漂移（缺声明/多声明/
+// 格式错/段越界）即红。无 internal/ecode 目录的模块不在守护面
+// （与词条守护同口径——持码模块才受段纪律约束）。
+package archtest
+
+import (
+	"os"
+	"path/filepath"
+	"regexp"
+	"strconv"
+	"testing"
+
+	"server-api/testhelper"
+)
+
+// ecodeSegLineRe 模块 README 首部的号段声明行（五位制两位段，如 `ecode: 10xxx`）。
+var ecodeSegLineRe = regexp.MustCompile(`(?m)^\s*ecode:\s*(\d+)xxx\s*$`)
+
+func TestModuleEcodeSegmentConsistency(t *testing.T) {
+	root, err := testhelper.FindProjectRoot()
+	if err != nil {
+		t.Fatalf("find project root failed: %v", err)
+	}
+	mods, err := filepath.Glob(filepath.Join(root, "modules", "*"))
+	if err != nil {
+		t.Fatalf("glob modules failed: %v", err)
+	}
+
+	scanned := 0
+	for _, mod := range mods {
+		info, err := os.Stat(mod)
+		if err != nil || !info.IsDir() {
+			continue
+		}
+		name := filepath.Base(mod)
+		files, err := filepath.Glob(filepath.Join(mod, "internal", "ecode", "*.go"))
+		if err != nil || len(files) == 0 {
+			continue // 守护面 = 持码模块
+		}
+		codes := scanEcodeFiles(t, files)
+		if len(codes) == 0 {
+			t.Errorf("模块 %s 有 internal/ecode 但未扫到字面量码（码表失效或非字面量形态）", name)
+			continue
+		}
+		scanned++
+
+		seg := declaredSegment(t, root, name)
+		for code := range codes {
+			if code < 10001 || code > 99999 {
+				t.Errorf("模块 %s 码 %d 越模块码五位区间 10001–99999", name, code)
+				continue
+			}
+			if code/1000 != seg {
+				t.Errorf("模块 %s 码 %d 前缀与 README 声明段 %d 不符（码值前两位应与声明段一致）", name, code, seg)
+			}
+		}
+	}
+	if scanned < 3 {
+		t.Fatalf("仅扫到 %d 个持码模块（应 ≥3：example/account/audit——fixture 失效防线）", scanned)
+	}
+}
+
+// declaredSegment 解析模块 README 的号段声明段；缺 README、缺声明行、
+// 声明不唯一、段越 10–99 均报错并返回 0（fail loud——段纪律唯一权威是声明行）。
+func declaredSegment(t *testing.T, root, module string) int {
+	t.Helper()
+	data, err := os.ReadFile(filepath.Join(root, "modules", module, "README.md"))
+	if err != nil {
+		t.Errorf("模块 %s 缺 README（号段声明载体）: %v", module, err)
+		return 0
+	}
+	matches := ecodeSegLineRe.FindAllStringSubmatch(string(data), -1)
+	if len(matches) == 0 {
+		t.Errorf("模块 %s README 缺号段声明行（首部 `ecode: Nxxxx`）", module)
+		return 0
+	}
+	if len(matches) > 1 {
+		t.Errorf("模块 %s README 号段声明行不唯一（%d 处）", module, len(matches))
+		return 0
+	}
+	seg, err := strconv.Atoi(matches[0][1])
+	if err != nil {
+		t.Errorf("模块 %s 声明段解析失败: %v", module, err)
+		return 0
+	}
+	if seg < 10 || seg > 99 {
+		t.Errorf("模块 %s 声明段 %d 越模块序号区间 10–99", module, seg)
+		return 0
+	}
+	return seg
+}
