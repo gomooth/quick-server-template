@@ -70,6 +70,32 @@ curl http://localhost:8001/ping       # 管理端
 curl http://localhost:8002/ping       # 三方开放面
 ```
 
+## 端口隔离与 URL 约定
+
+URL 形态 = `[<端口段>/]<模块段>/<资源>`：**模块段恒存在**（模块命名空间是归属与防撞边界）；端口段有无由各端口的**隔离模式**决定（`[server.<port>].isolation`，改后需重启——路由挂载是启动期动作，不参与热重载）：
+
+| 模式 | 取值 | URL 形态 | 部署拓扑 |
+|------|------|---------|---------|
+| 目录隔离 | `path`（admin/user 缺省） | `/admin/account/auth/tokens` | 同域名，反向代理按首段路由三端口 |
+| 域名隔离 | `domain`（openapi 缺省） | `account/systems`（无端口段） | 每端口独立域名（如 `open.example.com`），按 Host 路由 |
+
+目录隔离的反向代理示例（同域名按前缀分流）：
+
+```nginx
+location /admin/    { proxy_pass http://127.0.0.1:8001; }   # 管理端（仅内网暴露）
+location /user/     { proxy_pass http://127.0.0.1:8000; }   # 用户端
+location /openapi/  { proxy_pass http://127.0.0.1:8002; }   # 三方开放面（域名隔离时无需前缀分流）
+```
+
+**模式统一切换**：改 `[server.<port>].isolation` 一个值 + 重启，该端口全部面原子迁移（前缀经 `shared/facepath` 助手求值，生成代码与手写面共用同一实现）。取值非法（非 `path`/`domain`）启动期报错。
+
+**模式切换检查单**（切换前逐项核对）：
+
+- 路径键控的中间件配置（如 HTTP 缓存的路由规则键）以前缀匹配——域名模式下端口无公共前缀，此类配置需随之调整
+- 网关/反向代理的路由规则（前缀分流 ↔ Host 分流）
+- 前端调用方的路径常量
+- 已知过渡例外：account 代挂的审计查询面 `GET /admin/audits` 为手工前缀，不随模式切换（后续波次迁入 audit 模块后统一）
+
 ## 生产环境清单
 
 - [ ] 修改 `app.secret` 为强随机字符串

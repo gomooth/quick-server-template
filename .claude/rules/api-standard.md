@@ -57,6 +57,13 @@ modules/<模块>/internal/service/<面>/<域>/   # 能力包（镜像；生成�
   - `admin` - ToB，管理后台
   - `user`  - ToC，用户端口
 
+### URL 前缀约定（端口隔离模式）
+
+- URL 形态 = `[<端口段>/]<模块段>/<资源>`——**模块段恒存在**；端口段 iff 目录隔离
+- 隔离模式是端口级配置（`[server.<port>].isolation`）：`path`=目录隔离（同域名前缀路由，admin/user 缺省）、`domain`=域名隔离（独立域名，openapi 缺省）；非法取值启动报错；改后需重启
+- **一切前缀经 `shared/facepath` 的 `Prefix(port, module)` 求值**（挂载闭包期 post-Boot；account 面壳与 mooth 生成面壳同构，禁手写字面前缀）——mooth V6 面壳自带公开组 `public`（无 guard）与受保护组 `protected`，gen-api 默认挂 `protected`、`--public` 挂 `public`（公开端点同持模块段，不落端口根）
+- 端口探针（`/ping` `/healthz` `/readyz` `/endpoint`）与静态资源（`/storage/*`）是端口级，无模块段、不随模式变化
+
 ## 分层校验规则
 
 - **简单类型校验**（格式、范围、枚举等纯语法/类型检查）在 `request` 和 `controller` 中完成
@@ -147,7 +154,7 @@ return nil, xerror.WrapWithXCode(err, ecode.ErrorSavedData)
 - 业务域收面壳建好的现成受保护组（不自建安全组合）；认证域（auth）例外：公开+受保护两组域内自建（登录天然公开）
 - 受保护组的安全组合**单实现双出口**：account 模块内用 `helper.XXXGuard()` 单点；**其他模块一律经 `account.Facade.UserGuard()/AdminGuard()`（R2：模块间只准 facade 根包）**——`modules/account/adminapi/main.go` 是面壳建组+域收组的范本；openapi 面经 `account.Facade.OpenapiAuth()/OpenapiAuthWithoutSign()`，三方应用上下文用 `account.Facade.ParseOpenAPP(ctx)`（返回 Brief 无密钥）
 - **模块面壳禁挂面级中间件**（`router.Use` 零容忍，archtest R9 守护）：面级件归端口装配（openapi 面住 `internal/server/openapiport`；user/admin 经 registry 注册——见 [architecture-standard.md](architecture-standard.md) middleware 归属表）。gin `Use` 只覆盖后续注册路由、面挂载序 = modules.go 清单序不可依赖
-- mooth 配套（TEMPLATE_LAYOUT_V5 起）：面壳模板预建受保护组；gen-api 默认挂 `protected`（fail-secure），显式公开端点用 `--public` 旗标挂 `router`；V4 形态面壳跑 gen-api 触发升级门禁（硬报错不静默降级）
+- mooth 配套（TEMPLATE_LAYOUT_V6 起）：面壳前缀经 facepath、预建公开组与受保护组；gen-api 默认挂 `protected`（fail-secure），显式公开端点用 `--public` 旗标挂**公开组 `public`**（同模块命名空间，不挂裸 router）；旧形态面壳（public/protected 双组声明不完整）跑 gen-api 触发升级门禁（硬报错不静默降级）
 - API 端点命名严格遵循 RESTful 资源命名风格：
     - 资源名用复数名词（如：tokens, passwords, users, files）
     - 操作通过 HTTP Method + 资源名表达，不用动词

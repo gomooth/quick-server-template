@@ -13,6 +13,15 @@
 - 用户端/管理端为独立引擎：各自 addr/host/cache/session，可分进程部署（`-mode=user|admin`）。
 - 会话键空间按端口隔离（Redis DB user=10/admin=11）：同一用户两端登录互不顶号、注销不连坐。
 
+## 端口隔离模式
+
+`[server.<port>].isolation`（缺省无需配置：admin/user=`path`、openapi=`domain`；取值仅 `path`/`domain`，非法值启动报错；**改后需重启**，不参与热重载——路由挂载是启动期动作）：
+
+- `path`（目录隔离）：同域名部署，URL 带 `/admin` `/user` `/openapi` 端口段，反向代理按首段路由
+- `domain`（域名隔离）：每端口独立域名（如 `admin.example.com`），URL 无端口段
+
+URL 形态与切换检查单见 `docs/deployment.md`「端口隔离与 URL 约定」；前缀实现经 `shared/facepath`。
+
 ## CORS 跨域白名单
 
 `[server.user].cors` / `[server.admin].cors`（仅 `origins` 一键；openapi 为机器面不走 Setup 链，不涉及）：

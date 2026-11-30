@@ -6,7 +6,7 @@ description: 何时使用：要用 mooth 脚手架在本仓生成代码——新
 # mooth 脚手架使用
 
 mooth 是本模板配套的代码生成 CLI（独立仓 gomooth/mooth，与模板
-`TEMPLATE_LAYOUT_V5` 配套）。本技能回答：选哪条命令、怎么调、生成后必做什么、
+`TEMPLATE_LAYOUT_V6` 配套）。本技能回答：选哪条命令、怎么调、生成后必做什么、
 怎么验证。参数与行为细节按命令读 `references/`。
 
 ## 调用约定（AI/脚本）
@@ -16,7 +16,7 @@ mooth 是本模板配套的代码生成 CLI（独立仓 gomooth/mooth，与模�
 - **上手与排障第一步 `mooth doctor`**（模板仓根执行，只读零写入；`--json` 输出
   稳定 schema 供机器消费）：版本配套 / config 完整性 / 引擎接线 / 编译一次看清，
   fail 时退出码 1。
-- **版本配套权威源 = 仓根 `.mooth-layout`**（`TEMPLATE_LAYOUT_V5`）：mooth 每条
+- **版本配套权威源 = 仓根 `.mooth-layout`**（`TEMPLATE_LAYOUT_V6`）：mooth 每条
   命令前置对拍，漂移在第一秒硬报错并给重装指令；收尾自动 `go build ./...`
   （失败不回滚、指路 doctor）。
 
@@ -46,14 +46,14 @@ mooth 是本模板配套的代码生成 CLI（独立仓 gomooth/mooth，与模�
 - `regen-manifest`：无参数。任何时候可安全重跑；remove 后清单重生成失败时
   （如剩余模块恰为 V3 形态），它就是修复入口——两命令互为救生索。
 
-注：新模块的登录态守卫**开箱即用**：面壳自带受保护组（`protected := router.Group("/<模块>", account.Facade.UserGuard()...)`——admin 面 `AdminGuard()`、openapi 面 `OpenapiAuth()`），gen-api 默认把域挂进 protected；跨模块鉴权一律经 `account.Facade`（R2 正门，仍禁 import account internal）。
+注：新模块的路由前缀与登录态守卫**开箱即用**：面壳前缀经 `facepath.Prefix("<端口>", "<模块>")`（端口隔离模式运行时决定，URL 形态 `[<端口段>/]<模块段>/<资源>`）；面壳自带公开组 `public`（无 guard）与受保护组 `protected := router.Group(facepath.Prefix(...), account.Facade.UserGuard()...)`（admin 面 `AdminGuard()`、openapi 面 `OpenapiAuth()`），gen-api 默认把域挂进 protected、`--public` 挂进 public；跨模块鉴权一律经 `account.Facade`（R2 正门，仍禁 import account internal）。
 
 ## 调用形态
 
 mooth 是标准 CLI，经 go 安装命令装好后直接调用（本技能对安装渠道中立，不绑定 `go run` 等代码渠道）：
 
 ```bash
-go install github.com/gomooth/mooth@latest   # mooth --version 应输出 TEMPLATE_LAYOUT_V5（与模板配套；漂移处置见排障）
+go install github.com/gomooth/mooth@latest   # mooth --version 应输出 TEMPLATE_LAYOUT_V6（与模板配套；漂移处置见排障）
 mooth gen-api -c user -m order -d product -e all
 ```
 
@@ -67,9 +67,9 @@ add-job（`--name` + `--spec` 必填）、add-cmd（`--name` 必填）。
 gen-api / gen-repo 的产物格式化（gofmt 落盘，语法破坏报错不落盘）、面壳路由
 挂载（import + 调用，幂等）、迁移登记（model import 解开 + tables 追加）均已在
 命令内闭环——失败时报错指路（锚缺失 / 模块缺面 / 包名冲突 / migrate.go 缺失 /
-V4 面壳升级门禁），不静默。gen-api 默认把域挂进面壳受保护组 `protected`
+旧形态面壳门禁），不静默。gen-api 默认把域挂进面壳受保护组 `protected`
 （fail-secure：面壳自带 `account.Facade.XXXGuard()` 链）；显式公开用
-`--public`。
+`--public`（挂公开组 `public`，同模块命名空间）。
 
 new-module / add-face / 四追加命令：无必做手工步骤（登记/常量/锚点全自动；
 add-job / add-cmd 模块已有同名登记的孤儿路径除外——按输出提示核验既有登记）

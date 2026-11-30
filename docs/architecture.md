@@ -14,7 +14,7 @@
 ├── modules/                 # ★ 领域模块 = 职责分工一级轴
 │   ├── account/             # 用户·角色·权限（模板自带）
 │   │   ├── userapi/         # 面（public，薄）：面壳 main.go + 域子包（router+controller）（生成基线，生长规则见 .claude/rules/api-standard.md「域生长规则」）
-│   │   ├── adminapi/        # 面向管理端（面壳组合 /admin 受保护组喂业务域）
+│   │   ├── adminapi/        # 面向管理端（面壳组合 facepath 前缀受保护组喂业务域）
 │   │   ├── openapi/         # 三方开放面（面壳 + system/ 域；面级中间件挂载在面壳）
 │   │   ├── internal/        # 模块私有（编译器强制对外不可见）
 │   │   │   ├── service/     # 能力包（嵌套 user/admin/openapi × 域，与 mooth 一致；

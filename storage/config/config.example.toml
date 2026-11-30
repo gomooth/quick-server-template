@@ -10,6 +10,9 @@
     [server.user]
     # 服务监听地址和端口
     addr = "0.0.0.0:8000"
+    # 端口隔离模式：path=目录隔离（同域名，URL 带 /user 端口段；缺省）| domain=域名隔离（独立域名，无端口段）
+    # 改后需重启（不参与热重载）；非法取值启动报错
+    # isolation = "path"
     # 服务域名
     host = ""
         # HTTP 缓存
@@ -33,6 +36,8 @@
     # 管理端端口（:8001，面向管理后台，JWT 鉴权独立）
     [server.admin]
     addr = "0.0.0.0:8001"
+    # 端口隔离模式（语义同 [server.user].isolation；缺省 path）
+    # isolation = "path"
     host = ""
         [server.admin.cache]
         enabled = false
@@ -57,6 +62,8 @@
 
     # OpenAPI 三方开放面（:8002，AppID + 签名）
     [server.openapi]
+    # 端口隔离模式（openapi 缺省 domain：三方开放面按独立域名部署；显式 path 则 URL 带 /openapi 端口段）
+    # isolation = "domain"
     # 服务监听地址和端口
     addr = "0.0.0.0:8002"
     # 服务域名
