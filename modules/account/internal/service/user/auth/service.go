@@ -73,7 +73,6 @@ func (s *Service) makeToken(ctx context.Context, user *model.VWUser, opt *LoginO
 		return nil, err
 	}
 
-	duration := 1 * 24 * time.Hour
 	// 单一登陆
 	store, err := helper.UserStatefulStore()
 	if err != nil {
@@ -88,7 +87,8 @@ func (s *Service) makeToken(ctx context.Context, user *model.VWUser, opt *LoginO
 			Roles:   roles,
 		},
 	).WithIssuer(global.Config().App.ID).
-		WithExpiration(duration).
+		WithExpiration(helper.SessionAbsoluteTTL). // 会话绝对上限（到期强制重登）
+		WithIdleTTL(helper.SessionIdleTTL).        // 空闲窗口（签发侧落库 TTL 封顶）
 		WithStatefulStore(store).
 		Build()
 	if err != nil {
@@ -124,7 +124,7 @@ func (s *Service) makeToken(ctx context.Context, user *model.VWUser, opt *LoginO
 
 	return &TokenEntity{
 		AccessToken: tokenStr,
-		ExpireTime:  int64(duration.Seconds()),
+		ExpireTime:  int64(helper.SessionAbsoluteTTL.Seconds()), // 会话绝对上限；空闲超时见 SessionIdleTTL（命中顺延）
 		Profile: &ProfileEntity{
 			ID:          user.ID,
 			Name:        user.ShowName(),

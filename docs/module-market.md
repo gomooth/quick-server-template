@@ -26,11 +26,15 @@ mooth add-module rbac
 
 ### 鉴权请求头是 Authorization: Bearer
 
-受保护路由的 token 经标准凭证头传递（登录响应也会在同头回发新 token，自动续期同形态）：
+受保护路由的 token 经标准凭证头传递（登录 token 在响应 body 的 accessToken 字段；会话为滑动过期——活跃即顺延空闲窗口，无需客户端换发 token）：
 
 ```bash
 curl -H "Authorization: Bearer <accessToken>" http://127.0.0.1:8001/admin/rbac/profile
 ```
+
+### 会话双窗口（滑动过期）
+
+管理端/用户端会话为有状态 JWT 双窗口：**空闲超时 2h**（受保护路由命中即顺延，无活动到期登出）+ **绝对上限 7d**（到期强制重新登录）。登录响应的 `expire` 字段为绝对上限口径（秒）。窗口常量在 `modules/account/internal/helper/jwt_option.go`，按安全策略调整后重启。
 
 ### 登录需要 redis
 

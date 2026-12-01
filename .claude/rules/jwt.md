@@ -49,8 +49,8 @@ tokenStr, err := tk.ToString(ctx)
 ```
 
 - 密钥来自 `global.Config().App.Secret`（生产环境必须改为强随机值）
-- 凭证头约定：请求侧经 **`Authorization: Bearer <token>`**（标准头，`jwt.AuthorizationValue` 构造）；登录响应与自动续期以同头同形态回发（`restful.SetHeader` 白名单已含 Authorization）
-- 响应头返回：`rru.SetHeader(jwt.AuthorizationHeaderKey, jwt.AuthorizationValue(token.AccessToken))`
+- **会话双窗口（滑动过期）**：`.WithExpiration(helper.SessionAbsoluteTTL)`（绝对上限，到期强制重登）+ `.WithIdleTTL(helper.SessionIdleTTL)`（空闲超时，受保护路由命中即顺延）——两端与 guard 接线配同值（常量在 `helper/jwt_option.go`，克隆者按安全策略调整后重启）
+- 凭证头约定：请求侧经 **`Authorization: Bearer <token>`**（标准头，`jwt.AuthorizationValue` 构造）；登录 token 经**响应 body** 返回（`accessToken` 字段，OAuth token 端点惯例），响应侧不占用 Authorization（RFC 9110 定义其为请求头语义）；有状态会话续期走滑动顺延**零回发**（token 恒不变）
 
 ## 中间件（路由组挂载，见各面路由文件）
 
@@ -77,9 +77,11 @@ protected := router.Group(facepath.Prefix("user", "order"), account.Facade.UserG
 
 ```go
 // modules/account/internal/helper/jwt_option.go
-jwtOpt := helper.JWTOption(refresh) // refresh=true 时 12 小时续期窗口
+jwtOpt := helper.JWTOption(refresh) // refresh=true 时 12 小时续期窗口（复析场景）
 user, err := jwt.ParseJWTUser(c, jwtOpt)
 ```
+
+会话续期形态分两种：**有状态（guard 链主用）= 滑动过期**——`jwt.WithIdleTTL`（guard 单点接线，Check 命中即 `StatefulStore.Touch` 顺延，token 恒不变零回发）；**无状态 = 重签发回写**——`jwt.WithRefreshDuration`（临界窗口内重签发新 token 写 `New-Token` 响应头，裸 token 无 scheme 前缀）。
 
 ## 注销
 

@@ -26,6 +26,7 @@ func AdminGuard() []gin.HandlerFunc {
 			[]byte(global.Config().App.Secret),
 			attr.NewRole,
 			jwtstore.NewMultiRedisStore(global.AdminSessionStoreClient), // 多地登录
+			jwt.WithIdleTTL(SessionIdleTTL),                             // 滑动过期：Check 命中顺延空闲窗口
 		),
 	}
 	if factory, injected := registry.AdminRoleCheck(); injected {
@@ -45,6 +46,7 @@ func UserGuard() []gin.HandlerFunc {
 			[]byte(global.Config().App.Secret),
 			attr.NewRole,
 			jwtstore.NewSingleRedisStore(global.SessionStoreClient), // 单端登录
+			jwt.WithIdleTTL(SessionIdleTTL),                         // 滑动过期：Check 命中顺延空闲窗口
 		),
 		middleware.WithRole(attr.RoleUser),
 		auditIdentitySetter(),
