@@ -95,7 +95,7 @@ func TestAdminGuardFlow(t *testing.T) {
 	// 带 token → 200（RESTFul + JWT + RoleSuper + 有状态 store 全链走通）
 	req, err := http.NewRequest("GET", srv.URL+"/admin/account/users", nil)
 	assert.NoError(t, err)
-	req.Header.Set(jwt.TokenHeaderKey, login.AccessToken)
+	req.Header.Set(jwt.AuthorizationHeaderKey, jwt.AuthorizationValue(login.AccessToken))
 	resp2, err := http.DefaultClient.Do(req)
 	assert.NoError(t, err)
 	defer resp2.Body.Close()
@@ -172,7 +172,7 @@ func TestUserGuardFlow(t *testing.T) {
 	// 带 token 登出 → 200（RESTFul + JWT + RoleUser + 单端 store 全链走通）
 	req2, err := http.NewRequest("DELETE", srv.URL+"/user/account/auth/tokens", nil)
 	require.NoError(t, err)
-	req2.Header.Set(jwt.TokenHeaderKey, login.AccessToken)
+	req2.Header.Set(jwt.AuthorizationHeaderKey, jwt.AuthorizationValue(login.AccessToken))
 	resp2, err := http.DefaultClient.Do(req2)
 	assert.NoError(t, err)
 	defer resp2.Body.Close()

@@ -49,7 +49,8 @@ tokenStr, err := tk.ToString(ctx)
 ```
 
 - 密钥来自 `global.Config().App.Secret`（生产环境必须改为强随机值）
-- 响应头返回：`rru.SetHeader(jwt.TokenHeaderKey, token.AccessToken)`
+- 凭证头约定：请求侧经 **`Authorization: Bearer <token>`**（标准头，`jwt.AuthorizationValue` 构造）；登录响应与自动续期以同头同形态回发（`restful.SetHeader` 白名单已含 Authorization）
+- 响应头返回：`rru.SetHeader(jwt.AuthorizationHeaderKey, jwt.AuthorizationValue(token.AccessToken))`
 
 ## 中间件（路由组挂载，见各面路由文件）
 

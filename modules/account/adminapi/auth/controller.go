@@ -36,7 +36,7 @@ func (c *Controller) Token(ctx *gin.Context) {
 		return
 	}
 
-	rru.SetHeader(jwt.TokenHeaderKey, token.AccessToken)
+	rru.SetHeader(jwt.AuthorizationHeaderKey, jwt.AuthorizationValue(token.AccessToken))
 	rru.Post(token)
 }
 

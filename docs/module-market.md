@@ -24,12 +24,12 @@ mooth add-module rbac
 
 ## 装后须知
 
-### 鉴权请求头是 X-Token
+### 鉴权请求头是 Authorization: Bearer
 
-受保护路由的 token 经 **`X-Token` 头**传递（非 `Authorization: Bearer`）：
+受保护路由的 token 经标准凭证头传递（登录响应也会在同头回发新 token，自动续期同形态）：
 
 ```bash
-curl -H "X-Token: <accessToken>" http://127.0.0.1:8001/admin/rbac/profile
+curl -H "Authorization: Bearer <accessToken>" http://127.0.0.1:8001/admin/rbac/profile
 ```
 
 ### 登录需要 redis
