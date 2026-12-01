@@ -13,12 +13,12 @@ import (
 )
 
 // AdminGuard 管理端口受保护组中间件链（面壳组与 auth 域受保护组共用同一组合，前缀经 facepath）；
-// 改端口安全策略只动这里——spec 见 .ai-docs/superpowers/specs/2026-11-28-followup-guards-service-nesting-design.md）。
+// 改端口安全策略只动这里。
 // 角色段经 registry 注入位反转：未注入=出厂 WithRole 枚举校验（行为与反转前
 // 逐字节等价）；授权模块（如 RBAC）Register 相位注入即替换该段，卸载自动回退
 // （注入位契约见 internal/registry RegisterAdminRoleCheck）。
 // 链尾 identity setter 为审计中间件写入操作者身份（sharedaudit.IdentityKey——模块→模块
-// 的解耦键，平台侧不 import 模块；production-ready item 8）。
+// 的解耦键，平台侧不 import 模块）。
 func AdminGuard() []gin.HandlerFunc {
 	chain := []gin.HandlerFunc{
 		middleware.RESTFul(global.ApiVersionLatest),

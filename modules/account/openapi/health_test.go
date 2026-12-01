@@ -19,10 +19,10 @@ import (
 // 系统资源，未启用组件 skip 不算 fail）——轻档不连 DB，就绪探针无法全绿。
 func TestMain(m *testing.M) { testhelper.RunMain(m, testhelper.SetupTestWithDB) }
 
-// TestOpenAPIHealthProbes 开放面健康探针（K8s/负载均衡就绪探测，spec item 7）：
+// TestOpenAPIHealthProbes 开放面健康探针（K8s/负载均衡就绪探测）：
 // 面壳内联 health 子集挂 /healthz /readyz（复用 shared/health Controller，
 // 不带 /storage 静态）。真实 HTTP 断言：存活恒 200；就绪聚合通过非 503。
-// （面级限流/缓存件已归 openapiport 端口装配——B 波 spec D4，本测试
+// （面级限流/缓存件已归 openapiport 端口装配，本测试
 // 不再覆盖该链；探针行为不变。）
 func TestOpenAPIHealthProbes(t *testing.T) {
 	gin.SetMode(gin.TestMode)

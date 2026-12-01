@@ -226,7 +226,7 @@ func TestSharedLangEcodeConsistency(t *testing.T) {
 	}
 }
 
-// TestConsistencyLogicDetects 守护逻辑自测（Review Focus #5）：漏词条与孤儿
+// TestConsistencyLogicDetects 守护逻辑自测：漏词条与孤儿
 // 词条两个方向都必须能红。TempDir 三 fixture：健康 / 码无词条 / 词条无码。
 func TestConsistencyLogicDetects(t *testing.T) {
 	writeFixture := func(t *testing.T, ecodeSrc string, langJSON string) (map[int]bool, map[string]map[int]bool) {

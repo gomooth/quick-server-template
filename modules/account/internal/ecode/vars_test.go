@@ -8,8 +8,8 @@ import (
 	"github.com/stretchr/testify/assert"
 )
 
-// TestHTTPStatusMapping 模块错误码 HTTP 出口语义表（mq-metrics 收敛线
-// Task 11，11xxx 段）：签名/参数/权限类客户端语义错误按语义出
+// TestHTTPStatusMapping 模块错误码 HTTP 出口语义表（11xxx 段）：
+// 签名/参数/权限类客户端语义错误按语义出
 // 4xx（含 403/405 特例），系统内部错误（11001）维持 500。
 func TestHTTPStatusMapping(t *testing.T) {
 	cases := []struct {

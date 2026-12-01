@@ -11,7 +11,7 @@ import (
 )
 
 // Register 管理端认证域路由分组（面壳 main.go NOTE 锚组合；认证域例外：
-// 公开+受保护两组域内自建，spec 见 .ai-docs/superpowers/specs/2026-11-28-face-router-cohesion-design.md）。
+// 公开+受保护两组域内自建）。
 func Register(router gin.IRouter) {
 	api := Controller{}
 

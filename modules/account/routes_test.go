@@ -50,7 +50,7 @@ func TestAdminAPIRouteTable(t *testing.T) {
 }
 
 // TestOpenAPIRouteTable 开放面路由表（迁移前后不变， 反目标；
-// /healthz /readyz 为生产就绪底座新增探针，spec item 7）。
+// /healthz /readyz 为生产就绪底座新增探针）。
 // /endpoint 经 router.Any 挂载，方法集随 gin 版本，只抽查 GET/POST。
 func TestOpenAPIRouteTable(t *testing.T) {
 	routes := routeTable(t, openapi.Register)

@@ -56,7 +56,7 @@ tokenStr, err := tk.ToString(ctx)
 组合单点在 `modules/account/internal/helper/guard.go`（openapi 面在 `internal/middleware/openapi/guard.go`）——**单实现双出口**：
 
 - **account 模块内**（自有面/域）：用 `helper.AdminGuard()/UserGuard()` 单点
-- **其他模块**（跨模块，R2 只准 facade 根包）：用 `account.Facade.AdminGuard()/UserGuard()`
+- **其他模块**（跨模块，模块间只准 import 对方 facade 根包）：用 `account.Facade.AdminGuard()/UserGuard()`
 
 改端口安全策略只动 guard 单点，勿在路由处内联重复：
 

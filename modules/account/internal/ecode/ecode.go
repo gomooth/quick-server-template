@@ -3,4 +3,4 @@
 // 模块码五位制见 .claude/rules/coding-standard.md。
 package ecode
 
-// NOTE: account 业务错误码（Task 13 面迁移时随服务迁入）
+// NOTE: account 业务错误码

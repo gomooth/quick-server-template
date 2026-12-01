@@ -30,8 +30,8 @@ func TestMain(m *testing.M) {
 
 	// 测试配置内存态开 trace（SampleRatio=1 全采样）：initialize 会重解析
 	// 配置文件（无 [app.trace] 段，Enabled=false），而 Init 遇关闭配置不拆
-	// 既有 provider（Task 4 契约），故此处装配的 provider 贯穿整个测试进程
-	// （Task 4 契约）。provider 的进程生命周期 = TestMain 装配 + 各用例
+	// 既有 provider（Init 契约），故此处装配的 provider 贯穿整个测试进程。
+	// provider 的进程生命周期 = TestMain 装配 + 各用例
 	// Release 链关闭 + 用例 cleanup 重建（TestCommandRegistryAndRelease
 	// 先例）——不再恒活。
 	config.Current().App.Trace = config.Trace{Enabled: true, SampleRatio: 1}

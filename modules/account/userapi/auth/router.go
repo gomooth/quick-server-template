@@ -10,8 +10,7 @@ import (
 	"server-api/shared/facepath"
 )
 
-// Register 用户端认证域路由分组（面壳 main.go NOTE 锚组合；
-// spec 见 .ai-docs/superpowers/specs/2026-11-28-face-router-cohesion-design.md）。
+// Register 用户端认证域路由分组（面壳 main.go NOTE 锚组合）。
 func Register(router gin.IRouter) {
 	api := Controller{}
 

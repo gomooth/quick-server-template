@@ -25,8 +25,8 @@ type module struct{}
 
 // Register 装配入口：登记三面路由、面级件、启动钩子（由 modules/modules.go 清单调用）。
 func (m *module) Register() {
-	// 面级件注册（B 波 spec D4）：HTTPCache 实现带模块依赖（JWTOption→
-	// attr.NewRole，R1 挡平台层直挂），经 registry 注册、端口装配取挂——
+	// 面级件注册：HTTPCache 实现带模块依赖（JWTOption→
+	// attr.NewRole，平台零模块 import 守护挡直挂），经 registry 注册、端口装配取挂——
 	// 先于一切面路由注册，根除 gin Use 顺序脆弱性（挂载原在面壳，字母序
 	// 先于本模块的面会静默丢缓存）
 	registry.RegisterPortMiddleware(registry.PortUser, registry.OrderFeature, userFaceMiddleware)
