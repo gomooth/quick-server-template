@@ -136,3 +136,47 @@ func TestValidateCoversAllRegisteredPorts(t *testing.T) {
 		t.Fatalf("登记端口非法取值必须被 validate 拒绝并点名端口, got: %v", err)
 	}
 }
+
+// TestModuleConfigExtras 模块私有配置通用载体（catch-all）：[modules.<name>]
+// 段内未被显式字段（db_connect）消费的键收进 Extras——市场模块私有配置的
+// 通用通道（模块侧自行断言解析、平台不感知键集）；显式字段不受影响。
+func TestModuleConfigExtras(t *testing.T) {
+	raw := `
+[modules.rbac]
+db_connect = "platform"
+strict = true
+max_cache_seconds = 300
+
+[modules.account]
+db_connect = "account-db"
+`
+	cfg, err := ParseConfig([]byte(raw))
+	if err != nil {
+		t.Fatalf("ParseConfig 解析失败: %v", err)
+	}
+
+	rbac, ok := cfg.Modules["rbac"]
+	if !ok {
+		t.Fatal("modules.rbac 段应存在")
+	}
+	if rbac.DBConnect != "platform" {
+		t.Errorf("显式字段 db_connect 不应被 catch-all 吞掉: got %q", rbac.DBConnect)
+	}
+	if got, ok := rbac.Extras["strict"].(bool); !ok || !got {
+		t.Errorf("Extras[\"strict\"] 应为 true: got %#v", rbac.Extras["strict"])
+	}
+	if got, ok := rbac.Extras["max_cache_seconds"].(int64); !ok || got != 300 {
+		t.Errorf("Extras[\"max_cache_seconds\"] 应为 300: got %#v", rbac.Extras["max_cache_seconds"])
+	}
+
+	account, ok := cfg.Modules["account"]
+	if !ok {
+		t.Fatal("modules.account 段应存在")
+	}
+	if account.DBConnect != "account-db" {
+		t.Errorf("account.db_connect = %q", account.DBConnect)
+	}
+	if _, exists := account.Extras["strict"]; exists {
+		t.Error("account 段不应吸收其他段的键")
+	}
+}

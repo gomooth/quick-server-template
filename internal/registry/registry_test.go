@@ -2,6 +2,7 @@ package registry
 
 import (
 	"context"
+	"net/http/httptest"
 	"testing"
 
 	"github.com/gin-gonic/gin"
@@ -155,5 +156,89 @@ func TestPortMiddlewareOrder(t *testing.T) {
 		if seq[i] != want[i] {
 			t.Fatalf("工厂调用序 want %v got %v", want, seq)
 		}
+	}
+}
+
+// TestAdminRoleCheckInjectRoundTrip 管理端守卫角色段注入位：默认态未注入、
+// 注册后可取回、重复注册后注册者胜、Reset 后回默认（出厂回退语义）。
+func TestAdminRoleCheckInjectRoundTrip(t *testing.T) {
+	// 注册即挂清理：消除复跑迭代间的跑序耦合（残留注册靠别用例互救）
+	t.Cleanup(ResetForTest)
+
+	_, injected := AdminRoleCheck()
+	assert.False(t, injected, "默认态不应注入（出厂走 WithRole 枚举校验）")
+
+	first := func() gin.HandlerFunc { return func(c *gin.Context) {} }
+	RegisterAdminRoleCheck(first)
+	got, injected := AdminRoleCheck()
+	assert.True(t, injected, "注入后应可取回")
+	require.NotNil(t, got, "注入后工厂非 nil")
+
+	// 重复注册：后注册者胜（单值位，覆盖语义）——经行为标记断言（函数值不可比较）
+	var firstHit, secondHit bool
+	RegisterAdminRoleCheck(func() gin.HandlerFunc {
+		return func(c *gin.Context) { firstHit = true }
+	})
+	RegisterAdminRoleCheck(func() gin.HandlerFunc {
+		return func(c *gin.Context) { secondHit = true }
+	})
+	factory, _ := AdminRoleCheck()
+	require.NotNil(t, factory)
+	gin.SetMode(gin.TestMode)
+	w := httptest.NewRecorder()
+	c, _ := gin.CreateTestContext(w)
+	factory()(c)
+	assert.False(t, firstHit, "后注册者胜：先注册工厂不应生效")
+	assert.True(t, secondHit, "后注册者胜：后注册工厂生效")
+
+	ResetForTest()
+	_, injected = AdminRoleCheck()
+	assert.False(t, injected, "复位后应回默认")
+}
+
+// TestAdminLoginGateInjectRoundTrip 管理端登录资格闸注入位：默认态未注入、
+// 注册后可取回、Reset 后回默认。返回值契约：true=准许签发 admin JWT，
+// false=拒绝（fail-secure：实现方查库失败按 false 折叠——契约注释见
+// RegisterAdminLoginGate）。
+func TestAdminLoginGateInjectRoundTrip(t *testing.T) {
+	// 注册即挂清理：消除复跑迭代间的跑序耦合（残留注册靠别用例互救）
+	t.Cleanup(ResetForTest)
+
+	_, injected := AdminLoginGate()
+	assert.False(t, injected, "默认态不应注入（出厂走 genre 超管判定）")
+
+	gate := func(ctx context.Context, userID uint) bool { return true }
+	RegisterAdminLoginGate(gate)
+	got, injected := AdminLoginGate()
+	assert.True(t, injected, "注入后应可取回")
+	require.NotNil(t, got)
+
+	// 注入件可调用且返回注入语义
+	assert.True(t, got(context.Background(), 1), "注入闸按自身语义返回")
+
+	ResetForTest()
+	_, injected = AdminLoginGate()
+	assert.False(t, injected, "复位后应回默认")
+}
+
+// TestAdminSectionResetAcrossIterations 单值注入位的复跑形态：连续
+// Reset+注册两轮，取回值互不累积（count=2 守护的包内对拍形态）。
+func TestAdminSectionResetAcrossIterations(t *testing.T) {
+	t.Cleanup(ResetForTest)
+
+	for i := 0; i < 2; i++ {
+		ResetForTest()
+		_, roleInjected := AdminRoleCheck()
+		_, gateInjected := AdminLoginGate()
+		assert.False(t, roleInjected, "第 %d 轮复位后角色段应回默认", i+1)
+		assert.False(t, gateInjected, "第 %d 轮复位后登录闸应回默认", i+1)
+
+		RegisterAdminRoleCheck(func() gin.HandlerFunc { return func(c *gin.Context) {} })
+		RegisterAdminLoginGate(func(ctx context.Context, userID uint) bool { return false })
+
+		_, roleInjected = AdminRoleCheck()
+		_, gateInjected = AdminLoginGate()
+		assert.True(t, roleInjected, "第 %d 轮注册后角色段可取回", i+1)
+		assert.True(t, gateInjected, "第 %d 轮注册后登录闸可取回", i+1)
 	}
 }

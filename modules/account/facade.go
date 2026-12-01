@@ -21,7 +21,7 @@ type IFacade interface {
 
 	// —— 鉴权组合件工厂（跨模块受保护路由开箱即用，spec D1）——
 	UserGuard() []gin.HandlerFunc                           // 用户端链：RESTFul+JWT(单端,DB10)+RoleUser+审计身份
-	AdminGuard() []gin.HandlerFunc                          // 管理端链：RESTFul+JWT(多地,DB11)+RoleSuper+审计身份
+	AdminGuard() []gin.HandlerFunc                          // 管理端链：RESTFul+JWT(多地,DB11)+角色段(默认 RoleSuper，可经 registry 注入反转)+审计身份
 	OpenapiAuth() []gin.HandlerFunc                         // 开放面完整链：SignDebug+AppID+时间窗+状态+签名
 	OpenapiAuthWithoutSign() []gin.HandlerFunc              // 开放面轻链：SignDebug+AppID+状态（凭证类端点）
 	ParseOpenAPP(ctx context.Context) (OpenAPPBrief, error) // 上下文解析三方应用（剥密钥）

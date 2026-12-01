@@ -11,6 +11,7 @@ import (
 	"github.com/gomooth/xerror/xcode"
 
 	"server-api/internal/global"
+	"server-api/internal/registry"
 	"server-api/modules/account/internal/attr"
 	"server-api/modules/account/internal/dao"
 	"server-api/modules/account/internal/helper"
@@ -55,7 +56,7 @@ func (s *Service) Login(ctx context.Context, in *CreateTokenRequest, opts ...Log
 		return nil, xerror.NewXCode(ecode.ErrorAuthParams)
 	}
 
-	if user.CurrentRole() != attr.RoleSuper {
+	if !adminLoginAllowed(ctx, user) {
 		return nil, xerror.NewXCode(ecode.ErrorAuthParams)
 	}
 
@@ -64,6 +65,18 @@ func (s *Service) Login(ctx context.Context, in *CreateTokenRequest, opts ...Log
 	}
 
 	return s.makeToken(ctx, user, opt)
+}
+
+// adminLoginAllowed 管理端登录资格闸：经 registry 注入位反转——未注入=出厂
+// genre 超管判定（行为与反转前逐字节等价）；授权模块（如 RBAC）注入后 gate
+// 是登录资格的唯一裁决（genre 不再参与，细粒度授权由守卫角色段负责——两层
+// 职责分离）。gate 契约见 registry.RegisterAdminLoginGate：fail-secure
+// （查库失败按 false 折叠、不得 panic）。
+func adminLoginAllowed(ctx context.Context, user *model.VWUser) bool {
+	if gate, injected := registry.AdminLoginGate(); injected {
+		return gate(ctx, user.ID)
+	}
+	return user.CurrentRole() == attr.RoleSuper
 }
 
 func (s *Service) makeToken(ctx context.Context, user *model.VWUser, opt *LoginOptions) (*TokenEntity, error) {

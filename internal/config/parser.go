@@ -11,12 +11,61 @@ import (
 	"github.com/gomooth/xerror"
 )
 
+// collectModuleExtras 模块私有配置 catch-all 收集：BurntSushi 的 map 字段
+// 不吸收未匹配键（实测：无 tag 字段静默丢弃），故经 MetaData.Undecoded()
+// 找出 modules.<name>.<key> 形态的未消费键、值经原始树二次解析取得，填入
+// ModuleConfig.Extras。语义自演进：ModuleConfig 后续为某键加显式字段（转正）
+// 后，该键离开 Undecoded、自动退出 Extras。
+func collectModuleExtras(content []byte, md toml.MetaData, cfg *ProjectConfig) {
+	// 未消费键索引：module -> key -> true
+	extraKeys := make(map[string]map[string]bool)
+	for _, key := range md.Undecoded() {
+		if len(key) == 3 && key[0] == "modules" {
+			module, k := key[1], key[2]
+			if extraKeys[module] == nil {
+				extraKeys[module] = make(map[string]bool)
+			}
+			extraKeys[module][k] = true
+		}
+	}
+	if len(extraKeys) == 0 {
+		return
+	}
+
+	// 值经原始树二次解析取得（结构已通过首次 Decode 验证，此处仅取值）
+	var tree map[string]interface{}
+	if _, err := toml.Decode(string(content), &tree); err != nil {
+		return
+	}
+	mods, _ := tree["modules"].(map[string]interface{})
+
+	for module, keys := range extraKeys {
+		mc, ok := cfg.Modules[module]
+		if !ok {
+			continue
+		}
+		tbl, _ := mods[module].(map[string]interface{})
+		for k := range keys {
+			if val, exists := tbl[k]; exists {
+				if mc.Extras == nil {
+					mc.Extras = make(map[string]interface{})
+				}
+				mc.Extras[k] = val
+			}
+		}
+		cfg.Modules[module] = mc
+	}
+}
+
 // ParseConfig 解析配置
 func ParseConfig(content []byte) (*ProjectConfig, error) {
 	var cfg ProjectConfig
-	if _, err := toml.Decode(string(content), &cfg); nil != err {
+	md, err := toml.Decode(string(content), &cfg)
+	if nil != err {
 		return nil, err
 	}
+
+	collectModuleExtras(content, md, &cfg)
 
 	if err := cfg.validate(); nil != err {
 		return nil, err

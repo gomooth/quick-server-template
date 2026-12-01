@@ -30,6 +30,11 @@ var (
 	mqList            []Consumer
 	bootHooks         []func(ctx context.Context) error
 	migrations        []func(ctx context.Context) error
+
+	// adminRoleCheckFactory 管理端守卫角色段注入位（单值，后注册覆盖）。
+	adminRoleCheckFactory func() gin.HandlerFunc
+	// adminLoginGate 管理端登录资格闸注入位（单值，后注册覆盖）。
+	adminLoginGate func(ctx context.Context, userID uint) bool
 )
 
 // ResetForTest 清空全部注册表（测试专用：进程内复跑重置——
@@ -45,6 +50,56 @@ func ResetForTest() {
 	mqList = nil
 	bootHooks = nil
 	migrations = nil
+	adminRoleCheckFactory = nil
+	adminLoginGate = nil
+}
+
+// RegisterAdminRoleCheck 登记管理端守卫的角色校验段实现（模块 Register 相位
+// 注入，如 RBAC 的权限校验件；重复注册后注册者胜）。未注入时调用方
+// （account 守卫组合单点）用出厂默认（WithRole 枚举校验）——注入即替换、
+// 卸载自动回退的段反转契约位。
+func RegisterAdminRoleCheck(factory func() gin.HandlerFunc) {
+	if factory == nil {
+		return
+	}
+	mu.Lock()
+	defer mu.Unlock()
+	adminRoleCheckFactory = factory
+}
+
+// AdminRoleCheck 取管理端守卫角色段工厂；injected=false 表示未注入，
+// 调用方走出厂默认。
+func AdminRoleCheck() (factory func() gin.HandlerFunc, injected bool) {
+	mu.Lock()
+	defer mu.Unlock()
+	if adminRoleCheckFactory == nil {
+		return nil, false
+	}
+	return adminRoleCheckFactory, true
+}
+
+// RegisterAdminLoginGate 登记管理端登录资格闸（模块 Register 相位注入；
+// 重复注册后注册者胜）。返回值契约：true=准许签发 admin JWT、false=拒绝。
+// 实现方必须 fail-secure：查库失败按 false 折叠、不得 panic、不得慢查询
+// 拖垮登录链路（gate 挂在登录同步路径上）。
+func RegisterAdminLoginGate(fn func(ctx context.Context, userID uint) bool) {
+	if fn == nil {
+		return
+	}
+	mu.Lock()
+	defer mu.Unlock()
+	adminLoginGate = fn
+}
+
+// AdminLoginGate 取管理端登录资格闸；injected=false 表示未注入，
+// 调用方走出厂默认（genre 超管判定）。
+func AdminLoginGate() (fn func(ctx context.Context, userID uint) bool, injected bool) {
+	mu.Lock()
+	defer mu.Unlock()
+	if adminLoginGate == nil {
+		return nil, false
+	}
+	return adminLoginGate, true
 }
 
 // RegisterBootHook 登记启动钩子：在基础设施初始化与迁移完成后执行

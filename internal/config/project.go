@@ -230,6 +230,12 @@ type corsConfig struct {
 // ModuleConfig 模块私有配置。
 type ModuleConfig struct {
 	DBConnect string `toml:"db_connect"` // 数据库连接名（默认 platform）
+	// Extras 段内未被显式字段消费的键——经 parser.go 的 collectModuleExtras
+	// 收集（BurntSushi 裸 map 字段不吸收未匹配键——实测证伪，故走
+	// MetaData.Undecoded+原始树二次解析；键加显式字段转正后自动退出
+	// Extras）。市场模块私有配置的通用通道：模块侧自行类型断言解析
+	//（如 Extras["strict"].(bool)），平台不感知键集。不配置私有键时为 nil。
+	Extras map[string]interface{}
 }
 
 type sessionConfig struct {
