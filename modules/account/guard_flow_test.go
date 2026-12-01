@@ -15,6 +15,7 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
+	"server-api/internal/config"
 	"server-api/internal/global"
 	"server-api/modules/account/adminapi"
 	"server-api/modules/account/internal/attr"
@@ -29,6 +30,12 @@ import (
 // 后 RoleSuper 不再被单列唯一锁死），用后清理。
 func TestAdminGuardFlow(t *testing.T) {
 	ctx := context.Background()
+	// fresh-clone sqlite 开箱形态 redis 未启用：JWT 有状态 store 不可用
+	//（登录→带 token 受保护链路的核心行为无法测，组件未启用是生产语义），
+	// 该形态 skip——组件启用环境跑真断言
+	if !config.Current().Data.Redis.Enabled {
+		t.Skip("redis 未启用（sqlite 开箱形态）——本用例需有状态会话 store")
+	}
 	require.NoError(t, migrate(ctx)) // 保证组合索引与遗留单列索引清理已应用
 
 	loginAccount := "admin-guard-flow-test@t.com"
@@ -100,6 +107,12 @@ func TestAdminGuardFlow(t *testing.T) {
 // 验证全链。
 func TestUserGuardFlow(t *testing.T) {
 	ctx := context.Background()
+	// fresh-clone sqlite 开箱形态 redis 未启用：JWT 有状态 store 不可用
+	//（登录→带 token 受保护链路的核心行为无法测，组件未启用是生产语义），
+	// 该形态 skip——组件启用环境跑真断言
+	if !config.Current().Data.Redis.Enabled {
+		t.Skip("redis 未启用（sqlite 开箱形态）——本用例需有状态会话 store")
+	}
 	loginAccount := "user-guard-flow-test@t.com"
 
 	db, _ := global.Database().Get("platform")

@@ -440,3 +440,50 @@ func mustGlob(t *testing.T, pattern string) []string {
 	}
 	return matches
 }
+
+// TestModuleLangsCoverSharedLanguages 模块强制语言集守护：有 langs/ 的模块，
+// 其语言文件集必须 ⊇ 强制语言集 {zh-CN, en-US}（zh-HK 非强制、默认不提供
+// ——模块可自带扩展，超出最低要求合法）。整语言文件缺失对码-词条对拍
+// 不可见（对拍按「模块内存在的语言」展开）——缺失语言静默降级成内建文案
+// 且守护零报警。模块内建文案（xerror 中文）非翻译词条，不构成豁免：
+// 目录存在即意图=词条化，语言集须齐。
+func TestModuleLangsCoverSharedLanguages(t *testing.T) {
+	root, err := testhelper.FindProjectRoot()
+	if err != nil {
+		t.Fatalf("find project root failed: %v", err)
+	}
+
+	// 强制语言集固定（不从 shared/langs 推导——shared 侧的 zh-HK 存在
+	// 不构成模块级强制）
+	want := map[string]bool{"zh-CN": true, "en-US": true}
+
+	modsDir := filepath.Join(root, "modules")
+	entries, err := os.ReadDir(modsDir)
+	if err != nil {
+		t.Fatalf("read modules dir failed: %v", err)
+	}
+
+	checked := 0
+	for _, e := range entries {
+		if !e.IsDir() {
+			continue
+		}
+		modLangs, _ := filepath.Glob(filepath.Join(modsDir, e.Name(), "langs", "*.json"))
+		if len(modLangs) == 0 {
+			continue // 无 langs 目录 = 不走 lang 管线，豁免（与码-词条对拍同口径）
+		}
+		checked++
+		got := make(map[string]bool)
+		for _, f := range modLangs {
+			got[strings.TrimSuffix(filepath.Base(f), ".json")] = true
+		}
+		for lang := range want {
+			if !got[lang] {
+				t.Errorf("模块 %s 缺 %s 语言词条文件（langs/%s.json——该语言码全部静默降级，补建并登记词条）", e.Name(), lang, lang)
+			}
+		}
+	}
+	if checked == 0 {
+		t.Fatal("未扫到任何含 langs/ 的模块——守护失效（fixture 级问题，检查扫描逻辑）")
+	}
+}

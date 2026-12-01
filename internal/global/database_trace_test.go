@@ -77,6 +77,12 @@ func TestCacheAndLockerProduceRedisSpan(t *testing.T) {
 	if err := testhelper.SetupTest(); err != nil {
 		t.Fatalf("SetupTest 失败: %v", err)
 	}
+	// fresh-clone sqlite 开箱形态（example 配置）cache/locker 未启用：
+	// 本用例需 Redis 组件，该形态 skip（组件启用环境跑真断言；
+	// 组件未启用返回错误是生产语义，本 skip 不掩盖它）
+	if !config.Current().Data.Cache.Enabled || !config.Current().Data.Locker.Enabled {
+		t.Skip("cache/locker 未启用（sqlite 开箱形态）——本用例需 Redis 组件")
+	}
 	recorder := setupRecorder(t)
 
 	config.Current().App.Trace = config.Trace{Enabled: true, RedisSpan: true}

@@ -99,22 +99,9 @@ func SetupTestWithOptions(opts SetupOptions) error {
 	configPath := opts.ConfigPath
 	if configPath == "" {
 		var err error
-		configPath, err = findConfigFile()
+		configPath, err = ConfigPathOrExample()
 		if err != nil {
-			// fresh clone（尚无 config.toml）：直接锚定 example 模板
-			//（sqlite 开箱配置，CWD 无关），而非静默跳过整包 DB 用例（误导性绿灯）
-			if !errors.Is(err, os.ErrNotExist) {
-				return err
-			}
-			root, rerr := FindProjectRoot()
-			if rerr != nil {
-				return err
-			}
-			example := filepath.Join(root, "storage", "config", "config.example.toml")
-			if _, serr := os.Stat(example); serr != nil {
-				return err
-			}
-			configPath = example
+			return err
 		}
 	}
 
@@ -154,6 +141,30 @@ func SetupTestWithOptions(opts SetupOptions) error {
 	}
 
 	return nil
+}
+
+// ConfigPathOrExample 返回可用的测试配置路径：优先本地 config.toml
+// （git-ignored 开发者态），fresh clone（尚无 config.toml）锚定 example
+// 模板（sqlite 开箱配置，CWD 无关）——而非静默跳过整包 DB 用例（误导性
+// 绿灯）。setup 的自动发现与用例级显式取路径（bootstrap command_test）
+// 共用此回退语义。
+func ConfigPathOrExample() (string, error) {
+	path, err := findConfigFile()
+	if err == nil {
+		return path, nil
+	}
+	if !errors.Is(err, os.ErrNotExist) {
+		return "", err
+	}
+	root, rerr := FindProjectRoot()
+	if rerr != nil {
+		return "", err
+	}
+	example := filepath.Join(root, "storage", "config", "config.example.toml")
+	if _, serr := os.Stat(example); serr != nil {
+		return "", err
+	}
+	return example, nil
 }
 
 // FindProjectRoot 通过定位go.mod文件查找项目根目录

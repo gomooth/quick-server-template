@@ -75,6 +75,11 @@ func TestLangHandlePropagatesSpan(t *testing.T) {
 	if err := testhelper.SetupTest(); err != nil {
 		t.Fatalf("SetupTest 失败: %v", err)
 	}
+	// fresh-clone sqlite 开箱形态 cache 未启用：词条缓存走 Cache 组件
+	//（组件未启用是生产语义），该形态 skip
+	if !config.Current().Data.Cache.Enabled {
+		t.Skip("cache 未启用（sqlite 开箱形态）——本用例需词条缓存")
+	}
 	recorder := setupRecorder(t)
 
 	config.Current().App.Trace = config.Trace{Enabled: true, RedisSpan: true}
@@ -116,6 +121,11 @@ func TestLangHandleConcurrentDistinctCodes(t *testing.T) {
 	}
 	if err := testhelper.SetupTest(); err != nil {
 		t.Fatalf("SetupTest 失败: %v", err)
+	}
+	// fresh-clone sqlite 开箱形态 cache 未启用：词条缓存走 Cache 组件
+	//（组件未启用是生产语义），该形态 skip
+	if !config.Current().Data.Cache.Enabled {
+		t.Skip("cache 未启用（sqlite 开箱形态）——本用例需词条缓存")
 	}
 	config.Current().App.Trace = config.Trace{Enabled: false}
 
@@ -181,6 +191,11 @@ func TestLangInitSetsTTL(t *testing.T) {
 	if err := testhelper.SetupTest(); err != nil {
 		t.Fatalf("SetupTest 失败: %v", err)
 	}
+	// fresh-clone sqlite 开箱形态 cache 未启用：词条缓存走 Cache 组件
+	//（组件未启用是生产语义），该形态 skip
+	if !config.Current().Data.Cache.Enabled {
+		t.Skip("cache 未启用（sqlite 开箱形态）——本用例需词条缓存")
+	}
 	config.Current().App.Trace = config.Trace{Enabled: false}
 	if err := global.InitDataBase(); err != nil {
 		// 同进程先跑的用例已注册全局单例（DB/Cache 已就绪）——重复注册非错误
@@ -205,6 +220,11 @@ func TestLangHandleRenewsTTL(t *testing.T) {
 	}
 	if err := testhelper.SetupTest(); err != nil {
 		t.Fatalf("SetupTest 失败: %v", err)
+	}
+	// fresh-clone sqlite 开箱形态 cache 未启用：词条缓存走 Cache 组件
+	//（组件未启用是生产语义），该形态 skip
+	if !config.Current().Data.Cache.Enabled {
+		t.Skip("cache 未启用（sqlite 开箱形态）——本用例需词条缓存")
 	}
 	config.Current().App.Trace = config.Trace{Enabled: false}
 	if err := global.InitDataBase(); err != nil {
@@ -244,6 +264,11 @@ func TestLangHandleNormalizesTag(t *testing.T) {
 	}
 	if err := testhelper.SetupTest(); err != nil {
 		t.Fatalf("SetupTest 失败: %v", err)
+	}
+	// fresh-clone sqlite 开箱形态 cache 未启用：词条缓存走 Cache 组件
+	//（组件未启用是生产语义），该形态 skip
+	if !config.Current().Data.Cache.Enabled {
+		t.Skip("cache 未启用（sqlite 开箱形态）——本用例需词条缓存")
 	}
 	config.Current().App.Trace = config.Trace{Enabled: false}
 	if err := global.InitDataBase(); err != nil {
@@ -313,6 +338,11 @@ func TestLangNewResponseTranslates(t *testing.T) {
 	if err := testhelper.SetupTest(); err != nil {
 		t.Fatalf("SetupTest 失败: %v", err)
 	}
+	// fresh-clone sqlite 开箱形态 cache 未启用：词条缓存走 Cache 组件
+	//（组件未启用是生产语义），该形态 skip
+	if !config.Current().Data.Cache.Enabled {
+		t.Skip("cache 未启用（sqlite 开箱形态）——本用例需词条缓存")
+	}
 	config.Current().App.Trace = config.Trace{Enabled: false}
 	if err := global.InitDataBase(); err != nil {
 		if !errors.Is(err, database.ErrDuplicateRegistration) {
@@ -356,6 +386,11 @@ func TestLangEntriesEndToEnd(t *testing.T) {
 	}
 	if err := testhelper.SetupTest(); err != nil {
 		t.Fatalf("SetupTest 失败: %v", err)
+	}
+	// fresh-clone sqlite 开箱形态 cache 未启用：词条缓存走 Cache 组件
+	//（组件未启用是生产语义），该形态 skip
+	if !config.Current().Data.Cache.Enabled {
+		t.Skip("cache 未启用（sqlite 开箱形态）——本用例需词条缓存")
 	}
 	config.Current().App.Trace = config.Trace{Enabled: false}
 	if err := global.InitDataBase(); err != nil {

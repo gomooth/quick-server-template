@@ -14,6 +14,7 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
+	"server-api/internal/config"
 	"server-api/internal/global"
 	"server-api/modules/account/internal/attr"
 	"server-api/modules/account/internal/dao"
@@ -28,6 +29,12 @@ import (
 // （NewServer + HttpContext 前提链）。
 func TestLoginAuthErrorExitStatus(t *testing.T) {
 	ctx := context.Background()
+	// fresh-clone sqlite 开箱形态 redis 未启用：JWT 有状态 store 不可用
+	//（登录→带 token 受保护链路的核心行为无法测，组件未启用是生产语义），
+	// 该形态 skip——组件启用环境跑真断言
+	if !config.Current().Data.Redis.Enabled {
+		t.Skip("redis 未启用（sqlite 开箱形态）——本用例需有状态会话 store")
+	}
 	require.NoError(t, migrate(ctx))
 
 	loginAccount := "login-exit-status-test@t.com"

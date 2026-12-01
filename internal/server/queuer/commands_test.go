@@ -54,6 +54,11 @@ func (p *replayProducer) ProduceBatch(ctx context.Context, dest string, messages
 // TestReplayListenerUsesConsumerEngine Review Focus 2 锚：replay 的生产者按
 // [consumer].engine 构造（消费方在哪条总线就投回哪条），与 [producer].engine 独立。
 func TestReplayListenerUsesConsumerEngine(t *testing.T) {
+	// fresh-clone sqlite 开箱形态 locker 未启用：replay 走分布式锁
+	// （组件未启用报错是生产语义），该形态 skip
+	if !config.Current().Data.Locker.Enabled {
+		t.Skip("locker 未启用（sqlite 开箱形态）——replay 需分布式锁")
+	}
 	db, err := global.Database().Get("platform")
 	require.NoError(t, err)
 	require.NoError(t, db.AutoMigrate(failedstore.MigrateModels()...))
@@ -100,6 +105,11 @@ func TestReplayListenerUsesConsumerEngine(t *testing.T) {
 
 // TestReplayJobTriggersByName job 重放：按 JobName 取当前 Run 闭包重触发一次。
 func TestReplayJobTriggersByName(t *testing.T) {
+	// fresh-clone sqlite 开箱形态 locker 未启用：replay 走分布式锁
+	// （组件未启用报错是生产语义），该形态 skip
+	if !config.Current().Data.Locker.Enabled {
+		t.Skip("locker 未启用（sqlite 开箱形态）——replay 需分布式锁")
+	}
 	// registry 表复位：复跑第二迭代 job 注册被查重 skip、Run 闭包
 	// 滞留第一迭代计数器——断言自己迭代的计数恒 0
 	t.Cleanup(registry.ResetForTest)
@@ -163,6 +173,12 @@ func itoa(v uint64) string {
 // TestReplayListenerRealProducer C-1 回归：真实 redis 生产者经 replay 全链路
 // （EngineProducer→Start→Produce 落队列——Start 缺失即败）。
 func TestReplayListenerRealProducer(t *testing.T) {
+	// fresh-clone sqlite 开箱形态 locker 未启用：replay 走分布式锁
+	// （组件未启用报错是生产语义），该形态 skip（本测试自起 miniredis
+	// 但 locker 仍读全局配置组件开关）
+	if !config.Current().Data.Locker.Enabled {
+		t.Skip("locker 未启用（sqlite 开箱形态）——replay 需分布式锁")
+	}
 	mr := miniredis.RunT(t)
 
 	db, err := global.Database().Get("platform")

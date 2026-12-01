@@ -84,7 +84,7 @@ func TestCommandRegistryAndRelease(t *testing.T) {
 		return nil
 	})
 
-	confPath, err := testhelper.GetTestConfigPath()
+	confPath, err := testhelper.ConfigPathOrExample()
 	require.NoError(t, err)
 
 	require.NoError(t, Command(Param{
