@@ -22,6 +22,7 @@ func Register(router gin.IRouter) {
 	ra.Use(accountmw.LoginRateLimit("user")...)
 	{
 		ra.POST("/tokens", api.Token)
+		ra.POST("/tokens/refresh", api.RefreshToken) // 刷新凭证（凭 refresh token 本身认证）
 	}
 
 	// 认证：登出 + 改密（组合单点 helper.UserGuard）

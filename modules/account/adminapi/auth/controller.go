@@ -68,3 +68,25 @@ func (c *Controller) ChangePwd(ctx *gin.Context) {
 
 	rru.WithMessage("success")
 }
+
+// RefreshToken 刷新访问凭证（公开端点：凭 refresh token 本身认证）
+func (c *Controller) RefreshToken(ctx *gin.Context) {
+	rru := helper.NewResponse(ctx, true)
+
+	var in svc.CreateTokenRefreshRequest
+	if err := ctx.ShouldBindJSON(&in); nil != err {
+		rru.WithError(xerror.NewXCode(xcode.RequestParamError, err.Error()))
+		return
+	}
+	if err := in.Validate(); nil != err {
+		rru.WithError(xerror.NewXCode(xcode.RequestParamError, err.Error()))
+		return
+	}
+
+	entity, err := new(svc.Service).RefreshToken(ctx, &in)
+	if err != nil {
+		rru.WithError(err)
+		return
+	}
+	rru.Post(entity)
+}

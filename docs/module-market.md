@@ -26,15 +26,17 @@ mooth add-module rbac
 
 ### 鉴权请求头是 Authorization: Bearer
 
-受保护路由的 token 经标准凭证头传递（登录 token 在响应 body 的 accessToken 字段；会话为滑动过期——活跃即顺延空闲窗口，无需客户端换发 token）：
+受保护路由的 token 经标准凭证头传递（登录 token 在响应 body 的 accessToken 字段；默认为无状态双轨——access 30 分钟短寿命，过期后凭 refreshToken 调 `POST /tokens/refresh` 换新（一次性轮换）；`[app].session_mode = "stateful"` 可切回有状态滑动过期）：
 
 ```bash
 curl -H "Authorization: Bearer <accessToken>" http://127.0.0.1:8001/admin/rbac/profile
 ```
 
-### 会话双窗口（滑动过期）
+### 会话形态与升级注意
 
-管理端/用户端会话为有状态 JWT 双窗口：**空闲超时 2h**（受保护路由命中即顺延，无活动到期登出）+ **绝对上限 7d**（到期强制重新登录）。登录响应的 `expire` 字段为绝对上限口径（秒）。窗口常量在 `modules/account/internal/helper/jwt_option.go`，按安全策略调整后重启。
+- **stateless（默认）**：access 30 分钟短寿命 + refresh token 7d（一次性轮换，重放触发族吊销）；登录响应含 accessToken/expire（30 分钟口径）与 refreshToken/refreshExpire（7 天口径）
+- **stateful**（`[app].session_mode` 切换，改后需重启）：滑动过期双窗口——空闲 2h 顺延 + 绝对上限 7d
+- **从 v0.9.x 升级**：缺省形态翻转为 stateless 且无状态 guard 拒有状态 token——升级部署即全员强制重登；窗口常量在 `modules/account/internal/helper/jwt_option.go`
 
 ### 登录需要 redis
 
