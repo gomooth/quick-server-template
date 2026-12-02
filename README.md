@@ -41,7 +41,7 @@ make build:linux        # Linux 发行版（upx 压缩，产物入 .dist）
 
 ## 登录与 Redis
 
-登录（两端会话与刷新令牌）依赖 Redis：默认 example 配置关闭，登录会返回明确指引。
+登录（两端会话与刷新令牌）依赖 Redis：默认 example 配置关闭，登录会返回明确指引（守护测试：`TestStatefulStoresRedisDisabled`）。
 最快路径——仓库自带开发 compose（仅 Redis，服务本体仍本地跑 sqlite）：
 
 ```shell
@@ -66,14 +66,14 @@ mooth add-cmd order --name order:export
 
 生成整棵 `modules/order/` 子树并重生成 `modules/modules.go` 装配清单——不改任何手写文件。
 模块内追加（消费者/生产者/任务/命令）按 topic/任务/命令粒度落既有模块，`--engine`
-非 redis 时自动连带启用引擎接线（go get + engines.go 注册块 + tidy + 配置段）。
-架构红线（import 白名单）由 `internal/archtest` 守护测试在 CI 强制。
+非 redis 时自动连带启用引擎接线（go get + engines.go 注册块 + tidy + 配置段）（未守护——mooth 仓域行为，守护面只对拍本仓测试树）。
+架构红线（import 白名单）由 `internal/archtest` 守护测试在 CI 强制（守护测试：`TestPlatformNoModuleImport`、`TestCrossModuleOnlyFacade`、`TestBusinessNoFaceImport`）。
 
 **所需 mooth 版本**：本模板的模块结构版本为 `TEMPLATE_LAYOUT_V6`（权威源：仓根
 `.mooth-layout` 机器可读标记，配套
 [mooth](https://github.com/gomooth/mooth) `TEMPLATE_LAYOUT_V6`）。mooth 每条生成
 命令执行前自动对拍该标记——版本漂移会在**第一秒硬报错**并给出重装指令，无需人工
-比对，也不必等守护测试红才发现；`mooth doctor` 可随时一键体检（版本配套 / config
+比对，也不必等守护测试红才发现（未守护——mooth 仓域行为）；`mooth doctor` 可随时一键体检（版本配套 / config
 完整性 / 引擎接线 / 编译）。模板结构升级时两仓同步发版（改 `.mooth-layout` 一行即
 配套发布纪律的物化）。
 
@@ -81,7 +81,7 @@ mooth add-cmd order --name order:export
 
 仓库自带两套 AI 约定资产，clone 即得：
 
-- `.claude/rules/` —— 编码约定（分层聚合 / 命名 / 错误码与词条 / 测试分档等），编辑匹配路径的代码时自动注入上下文；其他工具用户可直接阅读作约定参考
+- `.claude/rules/` —— 编码约定（分层聚合 / 命名 / 错误码与词条 / 测试分档等），编辑匹配路径的代码时自动注入上下文（工具行为本体未守护；规则文件的 frontmatter 合法性与路径匹配（守护测试：`TestRulesFrontmatterValid`、`TestRulesPathMatch`））；其他工具用户可直接阅读作约定参考
 - `.claude/skills/mooth/` —— mooth 脚手架全量用法（命令族、生成后收尾、验证闭环）
 
 Claude Code 使用者开箱即得上述注入；mooth 命令细节见 [mooth 文档](https://github.com/gomooth/mooth/tree/main/docs)。
