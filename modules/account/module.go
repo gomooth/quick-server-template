@@ -17,7 +17,6 @@ import (
 	accountmw "server-api/modules/account/internal/middleware"
 	"server-api/modules/account/openapi"
 	"server-api/modules/account/userapi"
-	healthapi "server-api/shared/health/api"
 )
 
 // module 模块生命周期协议实现（私有；装配清单经 Module 消费其两个相位）。
@@ -32,12 +31,10 @@ func (m *module) Register() {
 	registry.RegisterPortMiddleware(registry.PortUser, registry.OrderFeature, userFaceMiddleware)
 	registry.RegisterPortMiddleware(registry.PortAdmin, registry.OrderFeature, adminFaceMiddleware)
 
-	// 用户端端口：健康检查 + 用户端路由
-	registry.RegisterRoutes(registry.PortUser, healthapi.Register)
+	// 用户端端口路由（端口探针归装配层注册，cmd/server 统一登记三端口）
 	registry.RegisterRoutes(registry.PortUser, userapi.Register)
 
-	// 管理端端口：健康检查 + 管理端路由（两端口为独立引擎，各自挂载健康检查）
-	registry.RegisterRoutes(registry.PortAdmin, healthapi.Register)
+	// 管理端端口路由
 	registry.RegisterRoutes(registry.PortAdmin, adminapi.Register)
 
 	// 三方开放面

@@ -77,7 +77,7 @@ URL 形态 = `[<端口段>/]<模块段>/<资源>`：**模块段恒存在**（模
 | 模式 | 取值 | URL 形态 | 部署拓扑 |
 |------|------|---------|---------|
 | 目录隔离 | `path`（admin/user 缺省） | `/admin/account/auth/tokens` | 同域名，反向代理按首段路由三端口 |
-| 域名隔离 | `domain`（openapi 缺省） | `account/systems`（无端口段） | 每端口独立域名（如 `open.example.com`），按 Host 路由 |
+| 域名隔离 | `domain`（openapi 缺省） | `system/times/current`（无端口段） | 每端口独立域名（如 `open.example.com`），按 Host 路由 |
 
 目录隔离的反向代理示例（同域名按前缀分流）：
 

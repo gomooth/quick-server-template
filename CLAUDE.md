@@ -60,6 +60,7 @@ modules/           → 领域模块（职责分工一级轴）
   audit/           → 操作审计（模块化范本：平台能力长成域——机制经 registry 面级件反转挂载，身份契约在 shared/audit）
     adminapi/                       → 查询面（GET /admin/audit/audits，启动态门控）
     internal/{middleware,model,dao,filter,service} → 采集+异步落库/DDL 权威/查询
+  system/          → 系统域（时间/版本等开放面与管理端系统能力；无表纯查询，无码零词条）
   example/         → 示例模块（脚手架范本）
   modules.go       → fwmod.IModule（framework/module 包）切片循环装配，Register + Release 双向闭环（mooth 独占维护，无人手工编辑）
 internal/          → 平台层（零模块 import，守护测试强制；otel SDK 只进 internal/telemetry）
