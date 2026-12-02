@@ -1,6 +1,6 @@
 # 配置说明
 
-配置字段清单及注释见 `storage/config/config.example.toml`（不存在时会自动复制为 `config.toml`）。本文只记录 toml 表达不出的行为特性。
+配置字段清单及注释见 `storage/config/config.example.toml`；`config.toml` 不存在时启动会自动复制一份自 example（`-conf` 走缺省流程时）。本文只记录 toml 表达不出的行为特性。
 
 ## 端口与形态
 

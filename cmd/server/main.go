@@ -33,7 +33,7 @@ var (
 func step() {
 	flag.BoolVar(&flagVersion, "version", false, "show version")
 
-	flag.StringVar(&flagConf, "conf", "storage/config/config.toml", "config path, support remote url")
+	flag.StringVar(&flagConf, "conf", "", "config path, support remote url; empty = default storage/config/config.toml, auto-copy from example when missing")
 	flag.StringVar(&flagMode, "mode", "all", "server mode: all, user, admin, openapi, cronjob/cron/job, consumer, cmd/command")
 
 	// cmd 参数解析

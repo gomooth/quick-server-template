@@ -39,6 +39,17 @@ make build:linux        # Linux 发行版（upx 压缩，产物入 .dist）
 ./main -mode=cmd -cmd.name=example-simple -cmd.args=key1:value1   # 一次性命令
 ```
 
+## 登录与 Redis
+
+登录（两端会话与刷新令牌）依赖 Redis：默认 example 配置关闭，登录会返回明确指引。
+最快路径——仓库自带开发 compose（仅 Redis，服务本体仍本地跑 sqlite）：
+
+```shell
+docker compose up -d      # 起伴生 Redis（127.0.0.1:6379，数据落命名卷）
+# storage/config/config.toml 中 [data.redis] enabled = true
+./main -mode=all          # :8001 管理端登录 admin（初始密码见 [app.admin]）
+```
+
 ## 新增业务模块（脚手架）
 
 ```shell
@@ -65,3 +76,12 @@ mooth add-cmd order --name order:export
 比对，也不必等守护测试红才发现；`mooth doctor` 可随时一键体检（版本配套 / config
 完整性 / 引擎接线 / 编译）。模板结构升级时两仓同步发版（改 `.mooth-layout` 一行即
 配套发布纪律的物化）。
+
+## AI 辅助开发（随仓出厂）
+
+仓库自带两套 AI 约定资产，clone 即得：
+
+- `.claude/rules/` —— 编码约定（分层聚合 / 命名 / 错误码与词条 / 测试分档等），编辑匹配路径的代码时自动注入上下文；其他工具用户可直接阅读作约定参考
+- `.claude/skills/mooth/` —— mooth 脚手架全量用法（命令族、生成后收尾、验证闭环）
+
+Claude Code 使用者开箱即得上述注入；mooth 命令细节见 [mooth 文档](https://github.com/gomooth/mooth/tree/main/docs)。

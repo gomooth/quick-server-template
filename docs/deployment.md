@@ -38,27 +38,24 @@ ExecStart=/opt/server-api/main -mode=openapi  # 三方开放面实例
 
 ## Docker 部署
 
-```dockerfile
-FROM alpine:latest
-RUN apk add --no-cache ca-certificates tzdata
-WORKDIR /app
-COPY .dist/main .
-COPY storage/config/config.toml ./storage/config/
-RUN mkdir -p storage/logs && \
-    addgroup -g 1000 app && adduser -u 1000 -G app -s /bin/sh -D app
-USER app
-EXPOSE 8000 8001 8002
-CMD ["./main", "-mode=all"]
-```
+主形态：仓库根自带 `Dockerfile`（多阶段构建——builder 装 gcc/musl-dev 以 CGO 构建，默认 sqlite 可用；内置 GOPROXY 镜像加速国内拉取；产物 upx 压缩）：
 
 ```bash
 docker build -t server-api:latest .
+
 docker run -d --name server-api \
   -p 8000:8000 -p 8001:8001 -p 8002:8002 \
-  -v ./storage/config:/app/storage/config \
-  -v ./storage/logs:/app/storage/logs \
+  -v $(pwd)/storage/config:/app/config \
+  -v $(pwd)/storage/logs:/app/storage/logs \
   server-api:latest
 ```
+
+- **首次运行前先 `cp storage/config/config.example.toml storage/config/config.toml`**——容器内 `-conf` 为显式路径，不触发缺省时的自动复制
+- 配置文件挂载点为 `/app/config`（容器内 `ENV CONF=config/config.toml`；`ENV MODE` 可覆盖运行形态，如 `-e MODE=user`）
+- 容器以非 root 用户（uid 65530）运行：挂载目录需对该用户可读；写 sqlite/日志的目录需可写
+- 默认 sqlite 落容器内 `/app/storage/db`——需持久化则挂卷，或生产切 MySQL/PostgreSQL
+
+**简变体警告**：若使用「`COPY .dist/main`」形态的自写 Dockerfile（复制 `make build:linux` 产物），该产物为 **CGO_ENABLED=0** 构建——默认 sqlite 配置运行期报错（mattn 驱动 !cgo stub），仅在生产已切 MySQL/PostgreSQL 时可用；详见 `docs/notes.md`「make build:linux 产物 sqlite 不可用」。
 
 ## 健康检查
 
@@ -150,6 +147,7 @@ server {
 - [ ] 设置 `app.clear_example_file=true`
 - [ ] 日志级别设为 `info`
 - [ ] 通过反向代理配置 HTTPS
+- [ ] 数据库：sqlite 仅开发联调；生产使用 MySQL/PostgreSQL（或 CGO=1 自建镜像）
 - [ ] 只开放必要端口（8000/8001/8002；管理端仅内网）
 - [ ] 使用非 root 用户运行应用
 
