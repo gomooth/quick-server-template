@@ -12,7 +12,7 @@
 ## 常见陷阱
 
 - **Cache 禁用但代码使用**：DAO/Service 调用 `global.StringCacheManager()` 前未检查错误，导致运行时 panic（守护测试：`TestAccessorsDisabledReturnError`）
-- **stateful 会话需 Redis**：`session_mode=stateful` 而 Redis 未启用时，登录/刷新/验签链返回明确错误（错误码 4001，指引启用 `[data.redis]` 后重启），无内存降级（守护测试：`TestStatefulStoresRedisDisabled`）
+- **stateful 会话需 Redis**：`session_mode=stateful` 而 Redis 未启用时，登录/刷新/验签链返回明确错误（错误码 11011，指引启用 `[data.redis]` 后重启），无内存降级（守护测试：`TestStatefulStoresRedisDisabled`）
 - **模式别名**：`cron`/`job`/`cronjob` 等效；`cmd`/`command` 等效（未守护）
 - **配置文件删除**：`clear_config_file=true` 会删除本地配置文件，Docker 挂载卷时需注意（未守护）
 - **热重载**：watch 配置目录，配置原子整体替换（并发安全）（守护测试：`TestSwapAtomicity`、`TestConcurrentSwapAndRead`、`TestFileServerWatchAfterRemoveRecreate`、`TestFileServerWatchAfterRenameReplace`）；DB/Redis 连接与 `[app.trace]`/`[app.metrics]`（provider 装配期固化）仍需重启生效（未守护）。限流/审计的 `enabled` 开关与 CORS 白名单热更生效（未守护）（审计建表随启动态，**启用审计需重启**（守护测试：`TestMigrateEnabledGate`））；限流**限额**挂载期定值，改动需重启（未守护）
@@ -61,3 +61,32 @@ client.OnBeforeRequest(func(c *resty.Client, r *resty.Request) error {
     return nil
 })
 ```
+
+## 错误码新旧映射（号段归一迁移参考）
+
+通用语义码与框架域码已迁入 5 位 10 段（10000-10999）族平台段；前端按
+下表对码即可。**窗口期纪律**：只升依赖不重生成树的项目，模板内的
+example 模块码（10001 → 14001）须同步迁移或删除——新平台码 10001 与
+老 example 10001 数值同段重叠，不处理会出现同码双义。
+
+| 符号 | 旧码 | 新码 | 归属 |
+|---|---|---|---|
+| ErrorBadRequest 等 3xxx 十码 | 3001-3010 | 10001-10010 | `shared/ecode` |
+| ErrorAuthParams 等 4xxx 五码 | 4000-4004 | 10100-10104 | `shared/ecode` |
+| ErrJWTSecretNotSet | 11001 | 10201 | pkg `http/jwt` |
+| ErrJWTTokenInvalid | 11002 | 10202 | pkg `http/jwt` |
+| ErrJWTTokenExpired | 11003 | 10203 | pkg `http/jwt` |
+| ErrJWTTokenRevoked | 11004 | 10204 | pkg `http/jwt` |
+| ErrMQPublish | 14001 | 10301 | mq 本体 |
+| ErrMQConsume | 14002 | 10302 | mq 本体 |
+| ErrCacheMiss | 13001 | 10401 | framework `cache` |
+| ErrCacheReadFailed | 13003 | 10402 | framework `cache` |
+| ErrCacheNotInitialized | 13004 | 10403 | framework `cache` |
+| ErrDBConnect → DBConnectFailed | 12001 | 1007 | xerror 上游 DB 族 |
+| ErrStoragePathInvalid | 15001 | 10501 | pkg `storage` |
+| ExampleInternalError | 10001 | 14001 | example 模块 |
+| SessionRedisDisabled | 4001 | 11011 | account `internal/ecode`（原定义在 helper 包） |
+
+集中定义包（framework/xcode）已随迁移退役；account 会话依赖码 4001 补
+迁 11011；其余 8 个无消费码（10000/10005/13002/14003/15002/
+16001-16003）直接消亡，无映射。

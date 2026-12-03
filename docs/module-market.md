@@ -74,7 +74,7 @@ if !sc.Unrestricted() {
 ### 错误码段
 
 市场模块错误码为 **6 位**（rbac：101000–101999）。自建模块为 5 位
-（mooth 自动分配 10–99 段×1000）——位数即命名空间，天然不冲突（守护测试：`TestEcodeSegmentSynthetic`、`TestModuleEcodeSegmentConsistency`）——位数分区与安装标记绑定对拍。
+（mooth 自动分配 11–99 段×1000；10 段为族平台码）——位数即命名空间，天然不冲突（守护测试：`TestEcodeSegmentSynthetic`、`TestModuleEcodeSegmentConsistency`）——位数分区与安装标记绑定对拍。
 
 ## 模块升级
 
@@ -107,6 +107,48 @@ mooth upgrade-module rbac --dry-run    # 预演：只看会改什么，不写盘
 升级后三步：重启服务（补列）→ 跑 `rbac:sync-permissions`（新路由入库
 权限点）→ 建议提交一次（git 是你的合并底座）。完整契约与旗标见
 [mooth 文档](https://github.com/gomooth/mooth/blob/main/docs/upgrade-module.md)。
+
+## 多模块共存
+
+市场模块可以多模块并存安装（`add-module` 逐个执行即可），互不感知——
+每模块独立占位三处：`modules/<name>/` 树、`[modules.<name>]` 配置段、
+模块清单条目。
+
+### 发现市场目录
+
+```bash
+mooth list-modules                 # 人读：名称/版本/号段/出厂标记/描述/依赖面
+mooth list-modules --json          # 机器读（AI/脚本消费，字段稳定）
+mooth list-modules --source /path/to/modules-clone   # 离线/网络不稳
+```
+
+数据源是市场仓根的 `.mooth-index.toml` 目录索引，并与 `modules/` 树
+双向对拍：树有目录而索引无条目（漏登记）或索引有条目而树无目录
+（索引幻觉）都会红（退出码 1）——发现漂移时去市场仓补索引，别绕过。
+
+### 号段分配
+
+市场模块错误码是 6 位（位数即命名空间，完整规则见
+`.claude/rules/ecode-lang-standard.md`）：前三位是模块段号，从 **101**
+起逐模块递增，每模块占满后三位共 999 个码（如 rbac 为
+101000–101999）。第二个市场模块领 102 段（102000–102999），依此类推
+——安装不校验号段（模块码是模块内部事实），上架市场前自查不撞段。
+
+### 依赖面声明
+
+每个市场模块的 `modules/<name>/.mooth-module` 声明它对模板仓能力的
+依赖（`requires`——「路径:特征串」形态的特征锚）。安装器安装时对拍：
+目标模板仓缺特征（通常是模板版本旧于模块要求）即拒绝安装并给出
+升级模板指引。模块之间互不依赖（架构规则：模块间只准 facade 只读
+查询），所以多模块安装无顺序要求。
+
+### 安装标记并存
+
+每模块根下有自己的 `.mooth-install` 装时基线（安装器落的版本戳记），
+`upgrade-module` 按模块独立判脏与升级——升级 A 模块时兄弟模块 B 的
+树、基线、配置段零变化（端到端测试守护此契约）。出厂模块
+（account/audit/example/system）随模板仓演进，不适用 remove+add
+重装（升级模板仓即获得其演进）。
 
 ## 模块退役
 

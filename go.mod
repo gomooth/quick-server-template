@@ -11,13 +11,13 @@ require (
 	github.com/eko/gocache/store/redis/v4 v4.2.13
 	github.com/fsnotify/fsnotify v1.9.0
 	github.com/gin-gonic/gin v1.12.0
-	github.com/gomooth/framework v0.3.0
+	github.com/gomooth/framework v0.5.0
 	github.com/gomooth/locker v0.2.0
-	github.com/gomooth/mq v0.4.0
-	github.com/gomooth/mq-redis v0.4.0
-	github.com/gomooth/pkg v0.10.0
+	github.com/gomooth/mq v0.6.0
+	github.com/gomooth/mq-redis v0.6.0
+	github.com/gomooth/pkg v0.11.0
 	github.com/gomooth/utils v0.2.0
-	github.com/gomooth/xerror v0.1.0
+	github.com/gomooth/xerror v0.2.0
 	github.com/prometheus/client_golang v1.24.1
 	github.com/redis/go-redis/v9 v9.24.1
 	github.com/robfig/cron/v3 v3.0.1

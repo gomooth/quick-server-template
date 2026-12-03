@@ -18,4 +18,6 @@ var (
 	BusinessError      = xcode.NewWithHTTPStatus(11009, http.StatusBadRequest, "业务系统错误")
 	// NOTE: 11010 刷新凭证（[account] auth 域 tokens/refresh）
 	RefreshTokenInvalid = xcode.NewWithHTTPStatus(11010, http.StatusUnauthorized, "刷新凭证无效或已失效")
+	// NOTE: 11011 会话存储依赖未启用（[account] helper 域 session_store/stateful）
+	SessionRedisDisabled = xcode.NewWithMessage(11011, "会话存储需启用 redis（[data.redis] enabled=true 后重启）")
 )

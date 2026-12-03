@@ -216,8 +216,15 @@ func TestSharedLangEcodeConsistency(t *testing.T) {
 	if len(codes) == 0 {
 		t.Fatal("未扫到 shared 码表——守护失效（fixture 级问题，检查扫描逻辑）")
 	}
-	if _, ok := codes[3001]; !ok {
-		t.Fatal("未扫到 shared/ecode 语义码——扩源失效（码源不含 3xxx/4xxx）")
+	if _, ok := codes[10001]; !ok {
+		t.Fatal("未扫到 shared/ecode 语义码——扩源失效（码源不含 100xx/101xx）")
+	}
+	// shared 语义码恒属族平台 10 段（10000-10999）：<10000 已归还中立
+	// 库、≥11000 属模块段——越界即段域漂移。
+	for code := range codes {
+		if code < 10000 || code >= 11000 {
+			t.Errorf("shared/ecode 码 %d 越族平台 10 段（10000-10999）", code)
+		}
 	}
 	langs := scanModuleLangs(t, filepath.Join(root, "shared", "lang"))
 	errs := consistencyErrors("shared/lang+ecode", codes, langs)

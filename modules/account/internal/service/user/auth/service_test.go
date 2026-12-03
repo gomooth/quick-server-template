@@ -77,7 +77,7 @@ func TestLoginSuccessAndWrongPassword(t *testing.T) {
 	require.NotNil(t, tok)
 	assert.NotEmpty(t, tok.AccessToken)
 
-	// 错误密码 → 认证错误（ecode 4000 语义）
+	// 错误密码 → 认证错误（ecode 10100 语义）
 	_, err = svc.Login(newGinCtx(), &CreateTokenRequest{
 		Account:  accountName,
 		Password: "wrong-pass",

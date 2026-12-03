@@ -71,14 +71,14 @@ Service 层**必须包装 DAO 层错误**，不对外暴露数据库细节，对
 ```go
 // shared/ecode/error_code.go（通用码）与 modules/<模块>/internal/ecode（模块码）
 var (
-    // 请求相关 (3xxx)：客户端语义错 → NewWithHTTPStatus + 4xx
-    ErrorBadRequest   = xcode.NewWithHTTPStatus(3001, http.StatusBadRequest, "请求数据错误或不存在")
-    ErrorRecordExist  = xcode.NewWithHTTPStatus(3005, http.StatusBadRequest, "数据已存在")
-    // 认证相关 (4xxx)
-    ErrorAuthParams   = xcode.NewWithHTTPStatus(4000, http.StatusUnauthorized, "账号或密码错误")
+    // 请求相关 (100xx)：客户端语义错 → NewWithHTTPStatus + 4xx
+    ErrorBadRequest   = xcode.NewWithHTTPStatus(10001, http.StatusBadRequest, "请求数据错误或不存在")
+    ErrorRecordExist  = xcode.NewWithHTTPStatus(10005, http.StatusBadRequest, "数据已存在")
+    // 认证相关 (101xx)
+    ErrorAuthParams   = xcode.NewWithHTTPStatus(10100, http.StatusUnauthorized, "账号或密码错误")
 
     // 服务端内部错 → NewWithMessage
-    ErrorSavedData    = xcode.NewWithMessage(3004, "数据保存失败")
+    ErrorSavedData    = xcode.NewWithMessage(10004, "数据保存失败")
 )
 ```
 

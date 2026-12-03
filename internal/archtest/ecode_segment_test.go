@@ -1,9 +1,11 @@
-// 号段结构守护：模块码位数分区纪律——5 位=自建模块（模序 10-99），
+// 号段结构守护：模块码位数分区纪律——5 位=自建模块（模序 11-99），
 // 6 位=市场安装模块（前 3 位模序 100-999，.mooth-module 安装标记为凭）。
 // 模序=码/1000 两种位数统一，且与所在模块 README 首部 `ecode: Nxxxx`
 // 声明段对拍。位数混入（自建用六位/市场用五位）、新码越段、声明漂移
-// （缺声明/多声明/格式错/段越界）即红。无 internal/ecode 目录的模块
-// 不在守护面（与词条守护同口径——持码模块才受段纪律约束）。
+// （缺声明/多声明/格式错/段越界）即红。10 段（10000-10999）是族平台
+// 码专用段（shared 语义码 100xx/101xx 与框架域码），模块段从 11 起
+// ——声明 10xxx 即红。无 internal/ecode 目录的模块不在守护面（与词
+// 条守护同口径——持码模块才受段纪律约束）。
 package archtest
 
 import (
@@ -122,13 +124,14 @@ func declaredSegmentOf(root, module string, market bool) (int, []string) {
 	if err != nil {
 		return 0, []string{fmt.Sprintf("模块 %s 声明段解析失败: %v", module, err)}
 	}
-	// 声明段=模序：自建 10-99（5 位码）；市场 100-999（6 位码）
-	lo, hi := 10, 99
+	// 声明段=模序：自建 11-99（5 位码，10 段属族平台码不开放模块）；
+	// 市场 100-999（6 位码）
+	lo, hi := 11, 99
 	if market {
 		lo, hi = 100, 999
 	}
 	if seg < lo || seg > hi {
-		return 0, []string{fmt.Sprintf("模块 %s 声明段 %d 越模序区间（自建 10-99 / 市场 100-999）", module, seg)}
+		return 0, []string{fmt.Sprintf("模块 %s 声明段 %d 越模序区间（自建 11-99 / 市场 100-999；10 段属族平台码）", module, seg)}
 	}
 	return seg, nil
 }
@@ -146,11 +149,12 @@ func TestEcodeSegmentSynthetic(t *testing.T) {
 		withMarker bool   // 是否放 .mooth-module 安装标记
 		want       int    // 期望违例数
 	}{
-		{name: "自建模块五位码即合法", segLine: "ecode: 10xxx", code: 10001, want: 0},
+		{name: "自建模块五位码即合法", segLine: "ecode: 11xxx", code: 11001, want: 0},
+		{name: "自建模块声明退役十段即红（段越界+前缀对拍双违例）", segLine: "ecode: 10xxx", code: 10001, want: 2},
 		{name: "自建模块（无标记）六位市场码即红（声明段+位数双违例）", segLine: "ecode: 101xxx", code: 101001, want: 2},
 		{name: "市场模块（带标记）六位码即合法", segLine: "ecode: 101xxx", code: 101001, withMarker: true, want: 0},
-		{name: "市场模块（带标记）五位自建码即红（声明段+位数双违例）", segLine: "ecode: 10xxx", code: 10001, withMarker: true, want: 2},
-		{name: "自建模块声明市场段（101xxx）即红", segLine: "ecode: 101xxx", code: 10001, want: 2},
+		{name: "市场模块（带标记）五位码即红（声明段+位数双违例）", segLine: "ecode: 12xxx", code: 12001, withMarker: true, want: 2},
+		{name: "自建模块声明市场段（101xxx）即红", segLine: "ecode: 101xxx", code: 11001, want: 2},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
