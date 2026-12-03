@@ -9,7 +9,7 @@
 ```bash
 # 1. 安装（在模板仓根目录执行；默认拉市场仓最新）
 mooth add-module rbac
-#   指定版本：mooth add-module rbac --version v0.4.0
+#   指定版本：mooth add-module rbac --version <tag>（可用 tag 见市场仓 tag 列表）
 #   离线/网络不稳：mooth add-module rbac --source /path/to/modules-clone
 
 # 2. 重启服务（装配新模块；首次启动自动建表+超管种子）
@@ -76,10 +76,43 @@ if !sc.Unrestricted() {
 市场模块错误码为 **6 位**（rbac：101000–101999）。自建模块为 5 位
 （mooth 自动分配 10–99 段×1000）——位数即命名空间，天然不冲突（守护测试：`TestEcodeSegmentSynthetic`、`TestModuleEcodeSegmentConsistency`）——位数分区与安装标记绑定对拍。
 
+## 模块升级
+
+```bash
+mooth upgrade-module rbac              # 升级到市场仓默认分支 HEAD
+mooth upgrade-module rbac --version v0.5.0
+mooth upgrade-module rbac --dry-run    # 预演：只看会改什么，不写盘
+```
+
+受守护升级（未守护——mooth 仓域行为）：
+
+- **装时基线对拍**：安装时 mooth 落基线（模块根 `.mooth-install`），
+  升级先本地判脏——树干净才自动执行，任一步失败**恢复升级前状态**
+  （不会留下半装态）
+- **破坏性变更拒绝**：新版本删除/改名模型字段、或改变既有字段类型与
+  tag（含 gorm 列名变更）时拒绝升级——须 remove+重装+自行迁移数据
+- **配置值保留**：`[modules.rbac]` 已设键（如 `strict = false`）回放
+  新版；新版未声明的旧键警告列出、不写回
+- **数据保全**：升级链不碰数据库文件——表数据天然保留，重启服务即
+  AutoMigrate 幂等补列（旧行落零值）
+
+本地修改的出路（工具永不静默动你的代码）：
+
+| 场景 | 出路 |
+|---|---|
+| 保留修改且升级 | `--merge`：git stash 桥接（冲突标记留工作区，用你自己的 git 解决；成功后 mooth 会暂存模块树与清单——`git restore --staged` 可撤销） |
+| 只要新版 | `--force` 显式放弃（已提交的修改在 git 历史里可 cherry-pick 捞回） |
+| 只要自己的 | 不升级——装完即归你 |
+
+升级后三步：重启服务（补列）→ 跑 `rbac:sync-permissions`（新路由入库
+权限点）→ 建议提交一次（git 是你的合并底座）。完整契约与旗标见
+[mooth 文档](https://github.com/gomooth/mooth/blob/main/docs/upgrade-module.md)。
+
 ## 模块退役
 
 ```bash
 mooth remove-module rbac    # 删模块树+重生成清单+清配置段
 ```
 
+退役不碰数据库：已建表留存（重装同名模块可续用旧数据）。
 守卫/登录闸随模块卸载自动回退出厂形态（超管枚举校验）（未守护——mooth 仓域行为）。

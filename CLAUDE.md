@@ -39,6 +39,8 @@ mooth add-job <name> --name <module.action> --spec "*/10 * * * *"
 mooth add-cmd <name> --name <module:action>
 # 模块退役/清单修复（remove 依赖非零会拒绝并列调用方；数据面不碰库）
 mooth remove-module <name>            # 删整树+重生成清单（--dry-run 预演）
+mooth add-module rbac                 # 从市场仓装成品模块（详见 docs/module-market.md）
+mooth upgrade-module rbac             # 升级已装市场模块（判脏+失败恢复；脏树出路 --merge/--force）
 mooth regen-manifest                  # 清单损坏/漂移修复（幂等可重跑）
 # mooth 全量用法（十命令、生成后收尾、验证闭环）见 .claude/skills/mooth/，AI 自动触发或 /mooth
 # 配置
