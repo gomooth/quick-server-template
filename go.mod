@@ -13,8 +13,8 @@ require (
 	github.com/gin-gonic/gin v1.12.0
 	github.com/gomooth/framework v0.5.0
 	github.com/gomooth/locker v0.2.0
-	github.com/gomooth/mq v0.6.0
-	github.com/gomooth/mq-redis v0.6.0
+	github.com/gomooth/mq v0.7.0
+	github.com/gomooth/mq-redis v0.7.0
 	github.com/gomooth/pkg v0.11.0
 	github.com/gomooth/utils v0.2.0
 	github.com/gomooth/xerror v0.2.0

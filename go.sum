@@ -74,10 +74,10 @@ github.com/gomooth/framework v0.5.0 h1:LTbWWkw8exEw6WicazXKGmAYGv7OCU2lexar3lbeq
 github.com/gomooth/framework v0.5.0/go.mod h1:c3ZAN5SfQdhz6N17bowtuoeMHgiOGAJneypIU9xS4/Q=
 github.com/gomooth/locker v0.2.0 h1:dGRd68ybdBfX6wFQ2gDrmwqrHEl9TbsdOJmNkm1/s6Q=
 github.com/gomooth/locker v0.2.0/go.mod h1:uJhFtEKKCwbcGyH2mXpwo8tQHI/ihu54z0Ojf2MTTaI=
-github.com/gomooth/mq v0.6.0 h1:xiqUGPwGG2B95dwoCV9ib/6QbmOZiwonka08unlaB6A=
-github.com/gomooth/mq v0.6.0/go.mod h1:jlwbvHhD2LymzKuUnXl9GXmqTzMTKgDe+u9ibgiUmS8=
-github.com/gomooth/mq-redis v0.6.0 h1:66+4hLQcp8Xn/jVAyDpe3t14GBfcOO5RZyX3qvB7UlY=
-github.com/gomooth/mq-redis v0.6.0/go.mod h1:xgSoWTog7eZdkBKIsMNkDa3wYBHjnFQrmwtUIMgB8XU=
+github.com/gomooth/mq v0.7.0 h1:XO6riRuPLGeqVZ1hQLcNgYOClrk72nPZ/jHFvwVI0Ho=
+github.com/gomooth/mq v0.7.0/go.mod h1:jlwbvHhD2LymzKuUnXl9GXmqTzMTKgDe+u9ibgiUmS8=
+github.com/gomooth/mq-redis v0.7.0 h1:r8BbxUoE6LvNnWNVd0crb+Lmn/d/iBjG09yhTUSX810=
+github.com/gomooth/mq-redis v0.7.0/go.mod h1:oOHWhHfiLgrmO7PIy5nAr+UrJJEQHauNTUhgpW7HFTM=
 github.com/gomooth/pkg v0.11.0 h1:BqNWim+LHoODiBohl5hRnBpKs4P7OIQbiUUNzx1VUzQ=
 github.com/gomooth/pkg v0.11.0/go.mod h1:WGEHAbkbZFuZoDzidLEU3dlT4oz/D08h4gVzGEhg2II=
 github.com/gomooth/utils v0.2.0 h1:Lw9p3TtkKLqpU9UWaPUMVsujI08WUGEbyy3qHHELLks=
