@@ -19,7 +19,6 @@ func TestHTTPStatusMapping(t *testing.T) {
 	}{
 		// 100xx 请求/数据错误 → 400（客户端语义）
 		{"10001 ErrorBadRequest", ErrorBadRequest, http.StatusBadRequest},
-		{"10002 ErrorVOConverted", ErrorVOConverted, http.StatusBadRequest},
 		{"10003 ErrorRequestData", ErrorRequestData, http.StatusBadRequest},
 		{"10005 ErrorRecordExist", ErrorRecordExist, http.StatusBadRequest},
 		{"10009 ErrorFileInvalid", ErrorFileInvalid, http.StatusBadRequest},
@@ -53,7 +52,6 @@ func TestEcodeValues(t *testing.T) {
 		want int
 	}{
 		{"ErrorBadRequest", ErrorBadRequest, 10001},
-		{"ErrorVOConverted", ErrorVOConverted, 10002},
 		{"ErrorRequestData", ErrorRequestData, 10003},
 		{"ErrorSavedData", ErrorSavedData, 10004},
 		{"ErrorRecordExist", ErrorRecordExist, 10005},
@@ -80,7 +78,7 @@ func TestEcodeValues(t *testing.T) {
 // 登记后跨仓撞号由注册表机器闸兜底。
 func TestEcodeRegistered(t *testing.T) {
 	codes := []xcode.XCode{
-		ErrorBadRequest, ErrorVOConverted, ErrorRequestData, ErrorSavedData, ErrorRecordExist,
+		ErrorBadRequest, ErrorRequestData, ErrorSavedData, ErrorRecordExist,
 		ErrorHandleFailed, ErrorFileUpload, ErrorFileSave, ErrorFileInvalid, ErrorPasswordFailed,
 		ErrorAuthParams, ErrorAuthFailed, ErrorAuthUse2FA, ErrorAuthCodeInvalid, ErrorAuthCodeExpired,
 	}

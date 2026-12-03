@@ -1,6 +1,5 @@
 {
   "10001": "Invalid request data or not found",
-  "10002": "Data conversion failed",
   "10003": "Invalid request data",
   "10004": "Failed to save data",
   "10005": "Record already exists",

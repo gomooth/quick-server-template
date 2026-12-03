@@ -10,7 +10,6 @@ import (
 // 原 4xxx → 101xx）。<10000 段归还中立库（仅上游保留码）。
 var (
 	ErrorBadRequest     = xcode.NewWithHTTPStatus(10001, http.StatusBadRequest, "请求数据错误或不存在")
-	ErrorVOConverted    = xcode.NewWithHTTPStatus(10002, http.StatusBadRequest, "数据转换失败")
 	ErrorRequestData    = xcode.NewWithHTTPStatus(10003, http.StatusBadRequest, "请求数据错误")
 	ErrorSavedData      = xcode.NewWithMessage(10004, "数据保存失败")
 	ErrorRecordExist    = xcode.NewWithHTTPStatus(10005, http.StatusBadRequest, "数据已存在")
@@ -32,7 +31,7 @@ var (
 
 func init() {
 	xcode.Register(
-		ErrorBadRequest, ErrorVOConverted, ErrorRequestData, ErrorSavedData, ErrorRecordExist,
+		ErrorBadRequest, ErrorRequestData, ErrorSavedData, ErrorRecordExist,
 		ErrorHandleFailed, ErrorFileUpload, ErrorFileSave, ErrorFileInvalid, ErrorPasswordFailed,
 		ErrorAuthParams, ErrorAuthFailed, ErrorAuthUse2FA, ErrorAuthCodeInvalid, ErrorAuthCodeExpired,
 	)

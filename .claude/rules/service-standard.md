@@ -45,9 +45,8 @@ modules/<模块>/internal/service/<面段>/<域>/   # 能力包三件套（生�
 ## Response 规则
 
 - Response Entity 结构体**导出**，域内统一 `Entity` 或 `函数名 + Entity` 形态（如 `Entity`、`TokenEntity`）
-- 可通过嵌入 `httpmodel.ResponseModel` 提供 ID、CreatedAt 等通用字段
+- 可通过嵌入 `httpmodel.ResponseModel` 提供 ID、CreatedTime/UpdatedTime 等通用字段
 - `json` tag 用小驼峰命名（avatarUrl、currentRole）
-- `copy` tag 对应 model 字段名，支持 `.String` 等方法调用形式
 - `omitempty` 只用于可能为空的字段（如 profile）
 
 ## Service 规则
@@ -60,7 +59,7 @@ modules/<模块>/internal/service/<面段>/<域>/   # 能力包三件套（生�
 - DAO 通过工厂函数获取：`dao.NewUser()`、`dao.NewVWUser()`
 - DAO 错误必须用 `xerror.WrapWithXCode` 包装成业务错误码，禁止泄漏数据库细节
 - 使用 `dbquery.NewQuery(filter, options...)` 构建查询选项
-- `Model → Response Entity` 转换用 `xcopy.Copy`
+- `Model → Response Entity` 转换写包级私有显式函数 `toEntity`（字段来源可见、编译期类型检查，方法调用直接写 `m.StateText()`），禁止引入反射复制库
 
 ### Service 错误处理
 

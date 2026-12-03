@@ -84,4 +84,8 @@ func TestToEntityNilLoginAt(t *testing.T) {
 	if e.LastLoginTime != "" {
 		t.Errorf("LastLoginTime = %q, want empty", e.LastLoginTime)
 	}
+	// 零值时间不判零（保持转换基线行为：零值格式化为零元时间串）
+	if e.CreatedTime != "0001-01-01 00:00:00" {
+		t.Errorf("CreatedTime = %q, want 0001-01-01 00:00:00", e.CreatedTime)
+	}
 }

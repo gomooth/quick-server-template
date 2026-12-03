@@ -91,8 +91,8 @@ func TestPlatformSegmentRegistryWhitelist(t *testing.T) {
 
 	want := map[int]bool{}
 	for _, c := range []int{
-		// shared 通用语义码（100xx / 101xx）
-		10001, 10002, 10003, 10004, 10005, 10006, 10007, 10008, 10009, 10010,
+		// shared 通用语义码（100xx / 101xx；10002 随实体转换显式化退役）
+		10001, 10003, 10004, 10005, 10006, 10007, 10008, 10009, 10010,
 		10100, 10101, 10102, 10103, 10104,
 		// 框架域码（102xx JWT / 103xx MQ / 104xx Cache / 105xx Storage）
 		10201, 10202, 10203, 10204,
