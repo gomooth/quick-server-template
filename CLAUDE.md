@@ -41,6 +41,7 @@ mooth add-cmd <name> --name <module:action>
 mooth remove-module <name>            # 删整树+重生成清单（--dry-run 预演）
 mooth add-module rbac                 # 从市场仓装成品模块（详见 docs/module-market.md）
 mooth upgrade-module rbac             # 升级已装市场模块（判脏+失败恢复；脏树出路 --merge/--force）
+mooth upgrade-template                # 升级模板平台（三方合并护本地修改；首跑自举建基线，详见 docs/upgrade-template.md）
 mooth regen-manifest                  # 清单损坏/漂移修复（幂等可重跑）
 # mooth 全量用法（十命令、生成后收尾、验证闭环）见 .claude/skills/mooth/，AI 自动触发或 /mooth
 # 配置
