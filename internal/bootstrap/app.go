@@ -33,6 +33,12 @@ func initialize(cnf Param) error {
 		return fmt.Errorf("init logger failed: %w", err)
 	}
 
+	// 初始化 ID 生成器（配置越界启动即报；多实例部署须各配不同
+	// idgen_worker_id——见 docs/configuration.md）
+	if err := global.InitIDGen(global.Config().App.IDGenWorkerID); err != nil {
+		return fmt.Errorf("init idgen failed: %w", err)
+	}
+
 	// 初始化链路追踪（DB 之前：gorm/redis 的 span 插件需 provider 先就位；
 	// 配置未开时零副作用）
 	if err := telemetry.Init(); err != nil {

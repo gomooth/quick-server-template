@@ -3,13 +3,10 @@ package file
 import (
 	"bytes"
 	"context"
-	"crypto/md5"
 	"encoding/base64"
-	"encoding/hex"
 	"fmt"
 	"image"
 	"image/jpeg"
-	"math/rand/v2"
 	"os"
 	"path"
 	"strconv"
@@ -33,7 +30,7 @@ func (s *Service) UploadPublic(ctx context.Context, in *UploadRequest) (string, 
 	}
 
 	ext := strings.ToLower(path.Ext(in.File.Filename))
-	name := strings.ToLower(fmt.Sprintf("%s%s", s.makeFilename(in.Genre), ext))
+	name := strings.ToLower(fmt.Sprintf("%s%s", s.makeFilename(), ext))
 
 	now := time.Now()
 	store := storage.Public()
@@ -73,7 +70,7 @@ func (s *Service) UploadPublicBase64(ctx context.Context, in *Base64Request) (st
 	}
 
 	ext := strings.ToLower(path.Ext(in.Filename))
-	name := strings.ToLower(fmt.Sprintf("%s%s", s.makeFilename(in.Genre), ext))
+	name := strings.ToLower(fmt.Sprintf("%s%s", s.makeFilename(), ext))
 
 	now := time.Now()
 	store := storage.Public()
@@ -174,7 +171,7 @@ func (s *Service) FinalizeChunk(ctx context.Context, in *ChunkRequest) (*ChunkRe
 	}
 
 	ext := strings.ToLower(path.Ext(in.File.Filename))
-	name := strings.ToLower(fmt.Sprintf("%s%s", s.makeFilename(in.Genre), ext))
+	name := strings.ToLower(fmt.Sprintf("%s%s", s.makeFilename(), ext))
 
 	now := time.Now()
 	store := storage.Public()
@@ -240,17 +237,8 @@ func (s *Service) FinalizeChunk(ctx context.Context, in *ChunkRequest) (*ChunkRe
 	return res, nil
 }
 
-func (s *Service) makeFilename(secret string) string {
-	h := md5.New()
-	h.Write([]byte(strconv.FormatInt(int64(rand.Int32()), 10)))
-	h.Write([]byte("-"))
-	h.Write([]byte(strconv.FormatInt(time.Now().UnixNano(), 10)))
-	h.Write([]byte("-"))
-	h.Write([]byte(strconv.FormatInt(rand.Int64(), 10)))
-
-	name := hex.EncodeToString(h.Sum([]byte(secret)))
-
-	r := strconv.FormatInt(rand.Int64(), 10)[0:6]
-
-	return fmt.Sprintf("%s_%s", name, r)
+func (s *Service) makeFilename() string {
+	// idgen 十六进制形态（全局进程单例，保证唯一——替代 md5+rand 的
+	// 概率唯一）
+	return fmt.Sprintf("%x", global.IDGen().Next())
 }
