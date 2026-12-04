@@ -39,6 +39,14 @@ type ProjectConfig struct {
 			// 域名部署，URL 无端口段；显式 path 则带 /openapi 前缀）。
 			// 合法值与语义同 httpServerConfig.Isolation。
 			Isolation string `toml:"isolation"`
+
+			// Idempotency 幂等键（[server.openapi].idempotency；enabled 缺省
+			// 关、显式开。仅 Redis 启用环境生效；window 挂载期定值、enabled
+			// 每请求读热更）
+			Idempotency struct {
+				Enabled       bool `toml:"enabled"`
+				WindowSeconds int  `toml:"window_seconds"` // 判重窗口（秒），<=0 取 86400
+			} `toml:"idempotency"`
 		} `toml:"openapi"`
 	} `toml:"server"`
 
@@ -54,13 +62,6 @@ type ProjectConfig struct {
 
 		// redis 配置
 		Redis redisConfig
-
-		// es 配置
-		ElasticSearch struct {
-			URLs         []string `toml:"urls"`
-			SniffEnabled bool     `toml:"sniff_enabled"`
-			DebugEnabled bool     `toml:"debug_enabled"`
-		} `toml:"elasticsearch"`
 
 		// locker 配置
 		Locker struct {
@@ -104,6 +105,11 @@ type ProjectConfig struct {
 		// pprof 调试服务（默认关闭；启用后仅本机可达，goroutineleak 等运行期诊断）
 		PProfEnabled bool   `toml:"pprof_enabled"`
 		PProfAddr    string `toml:"pprof_addr"` // 默认 127.0.0.1:6060
+
+		// IDGenWorkerID 分布式 ID 生成器机器 ID（0-1023；缺省 0=单进程形态
+		// 合法值。多实例部署须各配不同值——同 ID 双实例序列独立必撞 ID；
+		// 越界启动报错）
+		IDGenWorkerID int64 `toml:"idgen_worker_id"`
 
 		// 日志配置
 		Log logger.LogConfig `toml:"log"`

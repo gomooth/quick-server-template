@@ -14,10 +14,10 @@ require (
 	github.com/go-sql-driver/mysql v1.11.0
 	github.com/gomooth/framework v0.5.0
 	github.com/gomooth/locker v0.2.0
-	github.com/gomooth/mq v0.8.0
+	github.com/gomooth/mq v0.9.0
 	github.com/gomooth/mq-redis v0.8.0
-	github.com/gomooth/pkg v0.13.0
-	github.com/gomooth/utils v0.2.0
+	github.com/gomooth/pkg v0.14.1
+	github.com/gomooth/utils v0.3.1
 	github.com/gomooth/xerror v0.2.0
 	github.com/prometheus/client_golang v1.24.1
 	github.com/redis/go-redis/v9 v9.24.1

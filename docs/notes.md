@@ -7,7 +7,7 @@
 - **JWT 密钥**：`app.secret` 必须改为强随机字符串，不要用默认值 `go-quick-server-template`
 - **示例文件**：生产环境设置 `app.clear_example_file=true` 清理示例代码（未守护）
 - **角色名称**：超级管理员角色为 `RoleSuper`（非 RoleAdmin）（守护测试：`TestAdminGuardFlow`）
-- **OpenAPI 签名**：`appSecret` 存于 `open_apps` 表不可泄露；`sign-debugger` AppID 仅用于调试，生产环境确保不存在此记录；签名算法不加密传输内容，生产必须走 HTTPS（守护测试：`TestGuardChainShape`、`TestOpenAPPFirstByAppID`）
+- **OpenAPI 签名**：`appSecret` 存于 `open_apps` 表不可泄露；`sign-debugger` AppID 仅用于调试，生产环境确保不存在此记录；签名算法不加密传输内容，生产必须走 HTTPS（守护测试：`TestGuardChainShape`、`TestOpenAPPFirstByAppID`）；`Nonce` 必填+验签后查重已封 5 分钟时间窗内原样重放（守护测试：`TestAuthNonceReplayRejected`）——Redis 故障窗内保护归零（fail-open）
 
 ## 常见陷阱
 
@@ -32,7 +32,8 @@
 - 避免 N+1 查询，使用 GORM Preload
 - 热点数据用模块 `internal/cache` 层缓存，设置合理过期时间（默认 15 分钟，防止缓存永存）（未守护）
 - Job 防并发默认由 crontab 运行器自动加分布式锁（键 `jobTask:{任务名}`，需启用 locker）（守护测试：`TestLockedJobRunsAndReleases`、`TestLockedJobRunsWhenLockerUnavailable`、`TestLockedJobPanicStillReleases`）；仅特殊键语义（跨任务互斥、与命令共键）才在任务体内用 `global.Locker()` 自理（键 `jobTask:{业务域}:{动作}`）
-- OpenAPI 限流随端口装配（`internal/server/openapiport` 的 `ipRateLimit()`，IP 50 次/秒；Redis 未启用自动降级直通）保护后端（守护测试：`TestFaceMiddlewarePassthroughWhenRedisDisabled`）
+- OpenAPI 限流随端口装配（`internal/server/openapiport` 的 `ipRateLimit()`，IP 50 次/秒；Redis 未启用自动降级直通，运行期故障 fail-open 放行）保护后端（守护测试：`TestFaceMiddlewarePassthroughWhenRedisDisabled`、`TestIPRateLimitStoreErrFailOpen`）
+- **idgen 多实例部署须各配不同 `[app].idgen_worker_id`**：同 ID 双实例序列独立必撞 ID（越界启动报错有守护，同值多实例无运行期检测——部署纪律，未守护）
 
 ## 扩展点
 
@@ -61,11 +62,20 @@
 - **业务自建 goroutine** 的 panic 不在任何恢复层内，会直接终止进程（stderr + 非零退出）。需要自愈时参照 MQ 引擎的自愈 goroutine 模式（`gomooth/mq/engine` 的 `GoRestart`）。
 - 配置加载（`InitLogger`）之前的启动 panic 结构上无法落文件日志，仅 stderr——部署侧兜底建议见 `docs/deployment.md`「日志采集兜底」。
 
-## 出站 HTTP 传播
+## 出站 HTTP 调用
 
-服务间 HTTP 调用应把当前链路注入 `traceparent` 请求头（W3C TraceContext），下游服务即可接续同一链路。入站提取与响应头回写由 HTTP 端口中间件自动完成（见 `docs/configuration.md`「链路追踪」），**出站需业务代码自理**：统一走 `internal/telemetry.InjectTraceHeader(ctx, h)`——当前 ctx 无有效 span 时不注入（no-op），trace 关闭时同理零副作用（守护测试：`TestInjectTraceHeaderNoSpan`、`TestInjectTraceHeaderWithSpan`）。
+**统一走 `xclient`（`github.com/gomooth/pkg/http/xclient`，resty 预接线工厂）**：W3C traceparent 链路注入、出站指标（`http.client.requests`：方法/主机/状态码）、错误路径日志内置；超时缺省 10s、重试/BaseURL/固定头可配；三方证书非正式场景有 TLS 选项（`WithTLSInsecureSkipVerify` 跳过校验——中间人风险自担；`WithTLSRootCAs(pool)`+`LoadCertPool(pem...)` 自定义受信 CA，校验保持开启，优先用后者）。入站提取与响应头回写由 HTTP 端口中间件自动完成（见 `docs/configuration.md`「链路追踪」）：
 
-标准库直用：
+```go
+client := xclient.New()                                  // 基础形态
+client := xclient.New(xclient.WithTimeout(5 * time.Second),
+    xclient.WithRetry(3, 100*time.Millisecond, 2*time.Second,
+        func(r *resty.Response, err error) bool { return err != nil || r.StatusCode() >= 500 }),
+)                                                        // 超时与重试
+resp, err := client.R().SetContext(ctx).Get(url)         // 携链路 ctx 即自动注入
+```
+
+标准库直用（无 xclient 的场景）仍走 `internal/telemetry.InjectTraceHeader(ctx, h)`——当前 ctx 无有效 span 时不注入（no-op）（守护测试：`TestInjectTraceHeaderNoSpan`、`TestInjectTraceHeaderWithSpan`）：
 
 ```go
 req, err := http.NewRequestWithContext(ctx, http.MethodGet, url, nil)
@@ -75,14 +85,7 @@ if err != nil {
 telemetry.InjectTraceHeader(ctx, req.Header)
 ```
 
-resty 客户端统一接线（钩子对所有请求生效；resty v2 为 `OnBeforeRequest`，v3 同功能钩子为 `OnRequest`）：
-
-```go
-client.OnBeforeRequest(func(c *resty.Client, r *resty.Request) error {
-    telemetry.InjectTraceHeader(r.Context(), r.Header)
-    return nil
-})
-```
+**Redis 运行期故障的降级口径**（登录限流/开放面 nonce 查重/幂等键统一）：放行+告警（fail-open）——Redis 是可选组件、上述均为软保护，不连坐可用性；故障窗内对应保护归零，恢复即自愈。
 
 ## 错误码新旧映射（号段归一迁移参考）
 
