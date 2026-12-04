@@ -6,14 +6,19 @@ package account
 import (
 	"context"
 	"fmt"
+	"log/slog"
+	"net/http"
+	"time"
 
 	"github.com/gin-gonic/gin"
 	fwmod "github.com/gomooth/framework/module"
+	pkgmw "github.com/gomooth/pkg/http/middleware"
 
 	"server-api/internal/config"
 	"server-api/internal/global"
 	"server-api/internal/registry"
 	"server-api/modules/account/adminapi"
+	"server-api/modules/account/internal/helper"
 	accountmw "server-api/modules/account/internal/middleware"
 	"server-api/modules/account/openapi"
 	"server-api/modules/account/userapi"
@@ -30,6 +35,10 @@ func (m *module) Register() {
 	// 先于本模块的面会静默丢缓存）
 	registry.RegisterPortMiddleware(registry.PortUser, registry.OrderFeature, userFaceMiddleware)
 	registry.RegisterPortMiddleware(registry.PortAdmin, registry.OrderFeature, adminFaceMiddleware)
+
+	// 开放面幂等键面级件（渲染经模块 helper 词条翻译——平台端口不得
+	// import shared/lang，带依赖件走 registry 通道）
+	registry.RegisterPortMiddleware(registry.PortOpenAPI, registry.OrderFeature, openapiFaceMiddleware)
 
 	// 用户端端口路由（端口探针归装配层注册，cmd/server 统一登记三端口）
 	registry.RegisterRoutes(registry.PortUser, userapi.Register)
@@ -68,6 +77,45 @@ func adminFaceMiddleware() []gin.HandlerFunc {
 		return []gin.HandlerFunc{accountmw.HTTPCache(cnf.Addr, cnf.Password, cnf.DB)}
 	}
 	return nil
+}
+
+// openapiFaceMiddleware 开放面幂等键面级中间件工厂（[server.openapi].idempotency
+// 门控）。机制件来自 pkg（判重/回放/指纹冲突），渲染经模块 helper（词条翻译——
+// 平台端口不得 import shared/lang，故带依赖件走 registry 注册通道）。
+// Redis 未启用 → nil 不挂载（组件降级先例 userFaceMiddleware）；
+// enabled 每请求读（热更关停即直通）；window 挂载期定值（<=0 取 24h）。
+func openapiFaceMiddleware() []gin.HandlerFunc {
+	client, err := global.RedisClient()
+	if err != nil {
+		slog.Warn("openapi idempotency middleware disabled: redis unavailable", "err", err)
+		return nil
+	}
+
+	cnf := config.Current().Server.OpenAPI.Idempotency
+	window := time.Duration(cnf.WindowSeconds) * time.Second
+	if window <= 0 {
+		window = 24 * time.Hour
+	}
+
+	idem := pkgmw.Idempotency(client,
+		pkgmw.WithIdempotencyWindow(window),
+		// 跳过集：鉴权失败（401）+ 瞬时服务端错误（5xx 常见码）——
+		// 瞬时 500 不入缓存，同键重试可重新执行业务而非回放错误整窗
+		pkgmw.WithIdempotencySkipStatus(http.StatusUnauthorized,
+			http.StatusInternalServerError, http.StatusBadGateway,
+			http.StatusServiceUnavailable, http.StatusGatewayTimeout),
+		pkgmw.WithIdempotencyResponder(func(c *gin.Context, err error) {
+			helper.NewResponse(c, true).WithError(err)
+		}),
+	)
+
+	return []gin.HandlerFunc{func(c *gin.Context) {
+		if !config.Current().Server.OpenAPI.Idempotency.Enabled {
+			c.Next()
+			return
+		}
+		idem(c)
+	}}
 }
 
 // dbPrecheck 启动期校验模块数据库连接可用（DAO 工厂不返回 error 的补偿防线）。

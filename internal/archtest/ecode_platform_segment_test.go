@@ -20,6 +20,7 @@ import (
 	"github.com/gomooth/framework/cache"
 	"github.com/gomooth/mq"
 	gomoothjwt "github.com/gomooth/pkg/http/jwt"
+	gomoothmw "github.com/gomooth/pkg/http/middleware"
 	"github.com/gomooth/pkg/storage"
 
 	"server-api/shared/ecode"
@@ -87,6 +88,7 @@ func TestPlatformSegmentRegistryWhitelist(t *testing.T) {
 	_ = cache.ErrCacheMiss
 	_ = mq.ErrMQPublish
 	_ = gomoothjwt.ErrJWTSecretNotSet
+	_ = gomoothmw.ErrIdempotencyFingerprintMismatch
 	_ = storage.ErrStoragePathInvalid
 
 	want := map[int]bool{}
@@ -94,11 +96,13 @@ func TestPlatformSegmentRegistryWhitelist(t *testing.T) {
 		// shared 通用语义码（100xx / 101xx；10002 随实体转换显式化退役）
 		10001, 10003, 10004, 10005, 10006, 10007, 10008, 10009, 10010,
 		10100, 10101, 10102, 10103, 10104,
-		// 框架域码（102xx JWT / 103xx MQ / 104xx Cache / 105xx Storage）
+		// 框架域码（102xx JWT / 103xx MQ / 104xx Cache / 105xx Storage /
+		// 106xx 幂等件）
 		10201, 10202, 10203, 10204,
 		10301, 10302,
 		10401, 10402, 10403,
 		10501,
+		10601, 10602, 10603,
 	} {
 		want[c] = true
 	}

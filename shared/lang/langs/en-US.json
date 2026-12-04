@@ -12,5 +12,8 @@
   "10101": "Authorization login failed",
   "10102": "Please enter the 2FA code",
   "10103": "Invalid verification code",
-  "10104": "Verification code expired, please refresh"
+  "10104": "Verification code expired, please refresh",
+  "10601": "Idempotency key conflict: request content mismatch",
+  "10602": "Idempotent request in progress, retry later",
+  "10603": "Idempotent request completed; first response too large to replay"
 }

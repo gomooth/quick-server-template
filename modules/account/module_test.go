@@ -6,6 +6,7 @@ import (
 	"testing"
 
 	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
 
 	"server-api/internal/registry"
 	"server-api/modules"
@@ -23,4 +24,15 @@ func TestModuleRegisteredViaManifest(t *testing.T) {
 	modules.RegisterAll() // 幂等：重复登记不 panic
 
 	assert.NotNil(t, account.Facade)
+}
+
+// TestOpenapiFaceMiddlewareRegistered 装配清单注册验证：RegisterAll 后
+// openapi 端口面级件工厂在册（幂等键接线；注册态清理防泄漏）。
+func TestOpenapiFaceMiddlewareRegistered(t *testing.T) {
+	t.Cleanup(registry.ResetForTest)
+
+	modules.RegisterAll()
+
+	factories := registry.PortMiddlewares(registry.PortOpenAPI)
+	require.NotEmpty(t, factories, "openapi 端口面级件工厂应在册（account 幂等件注册）")
 }
