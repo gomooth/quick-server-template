@@ -330,7 +330,7 @@ func TestNormalizeTagCanonicalForm(t *testing.T) {
 
 // TestLangNewResponseTranslates i18n 响应装配（lang.NewResponse 共享权威，
 // account helper 薄壳与跨模块消费方共用）：错误消息经 langHandle 翻译，
-// X-Language 的 region-variant 形态（zh-TW）经归一命中干净键。
+// Accept-Language 的 region-variant 形态（zh-TW）经归一命中干净键。
 func TestLangNewResponseTranslates(t *testing.T) {
 	if testing.Short() {
 		t.Skip("heavy tier：cache/redis 集成用例，-short 单测档跳过")
@@ -364,12 +364,12 @@ func TestLangNewResponseTranslates(t *testing.T) {
 	w := httptest.NewRecorder()
 	c, _ := gin.CreateTestContext(w)
 	req := httptest.NewRequest(http.MethodGet, "/", nil)
-	req.Header.Set("X-Language", "zh-TW")
+	req.Header.Set("Accept-Language", "zh-TW")
 	c.Request = req
 
 	NewResponse(c, true).WithError(xerror.NewXCode(xcode.NewWithMessage(998001, "内建文案")))
 
-	var body map[string]string
+	var body map[string]any
 	require.NoError(t, json.Unmarshal(w.Body.Bytes(), &body))
 	assert.Equal(t, "翻譯驗證", body["message"],
 		"i18n 响应错误应经归一翻译命中词条（zh-TW → zh-CN 干净键）")
