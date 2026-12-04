@@ -67,6 +67,7 @@ func createGuardFlowUser(t *testing.T, account, password, nickname string, role 
 // → 无 token 拒 → 带 token 全链。自建一次性管理员（user_roles 组合索引修复
 // 后 RoleSuper 不再被单列唯一锁死），用后清理。
 func TestAdminGuardFlow(t *testing.T) {
+	flushLoginRateLimitKeys(t)
 	// fresh-clone sqlite 开箱形态 redis 未启用：JWT 会话 store 不可用
 	//（登录→带 token 受保护链路的核心行为无法测，组件未启用是生产语义），
 	// 该形态 skip——组件启用环境跑真断言
@@ -117,6 +118,7 @@ func TestAdminGuardFlow(t *testing.T) {
 // HTTP 登录，再以登出（DELETE /user/auth/tokens，挂 UserGuard 的受保护组）
 // 验证全链。
 func TestUserGuardFlow(t *testing.T) {
+	flushLoginRateLimitKeys(t)
 	// fresh-clone sqlite 开箱形态 redis 未启用：JWT 会话 store 不可用
 	//（登录→带 token 受保护链路的核心行为无法测，组件未启用是生产语义），
 	// 该形态 skip——组件启用环境跑真断言
@@ -167,6 +169,7 @@ func TestUserGuardFlow(t *testing.T) {
 // 登录双 token → access 过 guard → 刷新一次性轮换 → 旧 refresh 重放 401；
 // 复位缓存切 stateful：登录响应无 refreshToken 字段、access 过滑动 guard。
 func TestSessionModeFlow(t *testing.T) {
+	flushLoginRateLimitKeys(t)
 	if !config.Current().Data.Redis.Enabled {
 		t.Skip("redis 未启用（sqlite 开箱形态）——本用例需会话/refresh store")
 	}
@@ -256,6 +259,7 @@ func TestSessionModeFlow(t *testing.T) {
 // 曾可经 refresh 无限续命缺陷的回归护栏）：登录 → 封禁 → 刷新 401 → refresh
 // store 该用户族清空（键/成员存在性断言，不碰 TTL/score 域）。
 func TestRefreshBannedUserRejected(t *testing.T) {
+	flushLoginRateLimitKeys(t)
 	ctx := context.Background()
 	if !config.Current().Data.Redis.Enabled {
 		t.Skip("redis 未启用（sqlite 开箱形态）——本用例需 refresh store")
@@ -312,6 +316,7 @@ func TestRefreshBannedUserRejected(t *testing.T) {
 // （防误伤对端）：user 面签发的 refresh 打 admin 面刷新端点 → 401 → user 面
 // refresh store 该用户键仍存在（存在性断言）。
 func TestRefreshCrossFaceRejected(t *testing.T) {
+	flushLoginRateLimitKeys(t)
 	ctx := context.Background()
 	if !config.Current().Data.Redis.Enabled {
 		t.Skip("redis 未启用（sqlite 开箱形态）——本用例需 refresh store")
@@ -373,6 +378,7 @@ func TestRefreshCrossFaceRejected(t *testing.T) {
 // TestLogoutRevokesRefresh 登出应连带吊销 refresh（防登出后凭残留 refresh
 // 续命）：登录双 token → 登出 → 旧 refresh 刷新 401 + store 键已清。
 func TestLogoutRevokesRefresh(t *testing.T) {
+	flushLoginRateLimitKeys(t)
 	ctx := context.Background()
 	if !config.Current().Data.Redis.Enabled {
 		t.Skip("redis 未启用（sqlite 开箱形态）——本用例需 refresh store")

@@ -28,6 +28,7 @@ import (
 // 污染 5xx 监控。真实 HTTP 形态对照 guard_flow/login_rate_limit 先例
 // （NewServer + HttpContext 前提链）。
 func TestLoginAuthErrorExitStatus(t *testing.T) {
+	flushLoginRateLimitKeys(t)
 	ctx := context.Background()
 	// fresh-clone sqlite 开箱形态 redis 未启用：JWT 有状态 store 不可用
 	//（登录→带 token 受保护链路的核心行为无法测，组件未启用是生产语义），
