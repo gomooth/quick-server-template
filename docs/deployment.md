@@ -152,6 +152,16 @@ server {
 - [ ] 数据库：sqlite 仅开发联调；生产使用 MySQL/PostgreSQL（或 CGO=1 自建镜像）
 - [ ] 只开放必要端口（8000/8001/8002；管理端仅内网）
 - [ ] 使用非 root 用户运行应用
+- [ ] 日志采集兜底：容器/systemd 部署时同时采集 stderr（`docker logs` / journald）——配置加载之前的启动 panic 仅落 stderr（详见下节）
+
+## 日志采集兜底
+
+服务 panic 与运行期错误按 `docs/notes.md`「panic 日志采集与错误感知」落文件日志（`storage/logs/`），文件日志是采集主通道。**stderr 仍需兜底采集**，覆盖两类仅 stderr 可见的场景：
+
+- **配置加载之前的启动失败**：panic 与致命错误发生在日志器初始化前，结构上无法落文件（`main` 顶层兜底会尝试经 slog 落一条，但仅对日志器就绪后的 panic 生效）。
+- **进程裸崩溃**：业务自建 goroutine 的 panic、Go 运行时致命错误（如并发 map 写）直接终止进程，输出只有 stderr 与非零退出码。
+
+Docker 部署 `docker logs` 默认合并 stdout/stderr，无需额外配置；systemd 部署 `StandardError=journal`（或 `inherit`）后经 journald 采集。容器重启策略（`restart: unless-stopped` / `Restart=on-failure`）配合非零退出码可对裸崩溃形态自愈重启。
 
 ## CI 接入
 

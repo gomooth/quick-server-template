@@ -39,6 +39,28 @@
 - **新增数据库连接**：在 `data.persistent.connects` 加配置 → 在 `modules/<模块>/internal/` 下建 model/dao/cache/filter/attr 子目录→ `global.Database().Get("连接名")` 取连接
 - **新增缓存/锁引擎**：配置引擎 → 在平台层实现适配器（锁现于 `internal/global/internal/locker`）
 
+## panic 日志采集与错误感知
+
+服务各运行形态发生 panic 时的留痕与自愈行为（含堆栈、可经 `trace_id` 关联链路，均落 `storage/logs/<形态>/` 文件日志）：
+
+| 场景 | 进程 | 行为 |
+|---|---|---|
+| HTTP handler panic（三端口） | 存活，返回 500 | `httpserver.Recovery` 落 Error 日志（method/path/ip/panic/stack/trace_id）；断连（EPIPE/ECONNRESET）与哨兵（`http.ErrAbortHandler`）降级 Warn 短行不打堆栈 |
+| 定时任务 panic | 存活 | 日志带堆栈与轮次 trace_id，span 标记 Error；指标 `job.run.total{result=panic}` 计数 |
+| MQ 消费 handler panic（redis/httpsqs） | 存活 | 消息级日志（trace_id+堆栈）+ 消费循环退避自愈重启（指数退避封顶 30s、停机不重启），消息不确认留待重投 |
+| MQ 消费 handler panic（kafka） | 存活 | 消息级就地消化（不提交、分区重投），重试 worker 同自愈；退避压毒消息回流频率 |
+| MQ 消费 handler panic（rabbit） | 存活 | 消息级消化 + `Nack(requeue=true)` 重回队列，循环继续；停机窗口不确认不拒绝（unacked 由 broker 断连重投） |
+| 一次性命令 panic | 受控退出 | 转失败上抛（非零退出码）+ 日志带堆栈 |
+| 启动期 panic（配置加载后） | 受控退出 | 尽量落一条文件日志后非零退出 |
+
+注意事项：
+
+- **HTTP panic 的 trace_id 为显式提取**：panic 展开时 span 已结束，框架 logger 的自动注入（门为 span 是否在录）不再生效，`Recovery` 内直取 SpanContext 拼入日志属性——两种机制并存是结构使然，非冗余。
+- **毒消息（poison message）风险**：同一条消息因自身内容反复触发 panic 时，kafka/rabbit 会持续重投。现有缓解为消息级退避（约 1s）+ panic 日志限频（每 256 条报一条），根因死信化（计数超阈送失败落库/死信）未实现；发现单消息循环 panic 时应人工介入。
+- **panic 请求的访问日志与指标缺口**：`HttpLogger`/`Metrics` 中间件在 panic 展开时跳过（无 defer），该请求无访问日志行、无 `http.server.requests` 打点——Recovery 日志已含 method/path，感知不缺角；如需补齐另行评估。
+- **业务自建 goroutine** 的 panic 不在任何恢复层内，会直接终止进程（stderr + 非零退出）。需要自愈时参照 MQ 引擎的自愈 goroutine 模式（`gomooth/mq/engine` 的 `GoRestart`）。
+- 配置加载（`InitLogger`）之前的启动 panic 结构上无法落文件日志，仅 stderr——部署侧兜底建议见 `docs/deployment.md`「日志采集兜底」。
+
 ## 出站 HTTP 传播
 
 服务间 HTTP 调用应把当前链路注入 `traceparent` 请求头（W3C TraceContext），下游服务即可接续同一链路。入站提取与响应头回写由 HTTP 端口中间件自动完成（见 `docs/configuration.md`「链路追踪」），**出站需业务代码自理**：统一走 `internal/telemetry.InjectTraceHeader(ctx, h)`——当前 ctx 无有效 span 时不注入（no-op），trace 关闭时同理零副作用（守护测试：`TestInjectTraceHeaderNoSpan`、`TestInjectTraceHeaderWithSpan`）。

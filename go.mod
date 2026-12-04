@@ -11,11 +11,12 @@ require (
 	github.com/eko/gocache/store/redis/v4 v4.2.13
 	github.com/fsnotify/fsnotify v1.9.0
 	github.com/gin-gonic/gin v1.12.0
+	github.com/go-sql-driver/mysql v1.11.0
 	github.com/gomooth/framework v0.5.0
 	github.com/gomooth/locker v0.2.0
-	github.com/gomooth/mq v0.7.0
-	github.com/gomooth/mq-redis v0.7.0
-	github.com/gomooth/pkg v0.11.0
+	github.com/gomooth/mq v0.8.0
+	github.com/gomooth/mq-redis v0.8.0
+	github.com/gomooth/pkg v0.13.0
 	github.com/gomooth/utils v0.2.0
 	github.com/gomooth/xerror v0.2.0
 	github.com/prometheus/client_golang v1.24.1
@@ -59,7 +60,6 @@ require (
 	github.com/go-playground/universal-translator v0.18.2 // indirect
 	github.com/go-playground/validator/v10 v10.30.6 // indirect
 	github.com/go-resty/resty/v2 v2.17.2 // indirect
-	github.com/go-sql-driver/mysql v1.11.0 // indirect
 	github.com/goccy/go-json v0.10.6 // indirect
 	github.com/goccy/go-yaml v1.19.2 // indirect
 	github.com/golang-jwt/jwt/v5 v5.3.1 // indirect
