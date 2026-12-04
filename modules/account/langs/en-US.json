@@ -9,5 +9,7 @@
   "11008": "Signature verification failed",
   "11009": "Business system error",
   "11010": "Refresh token invalid or expired",
-  "11011": "Session store requires redis (enable [data.redis] and restart)"
+  "11011": "Session store requires redis (enable [data.redis] and restart)",
+  "11012": "Missing nonce (Nonce header)",
+  "11013": "Replayed request (nonce already used)"
 }

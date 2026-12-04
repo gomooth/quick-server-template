@@ -20,4 +20,8 @@ var (
 	RefreshTokenInvalid = xcode.NewWithHTTPStatus(11010, http.StatusUnauthorized, "刷新凭证无效或已失效")
 	// NOTE: 11011 会话存储依赖未启用（[account] helper 域 session_store/stateful）
 	SessionRedisDisabled = xcode.NewWithMessage(11011, "会话存储需启用 redis（[data.redis] enabled=true 后重启）")
+	// NOTE: 11012 开放面签名随机数缺失（[account] openapi 域 auth 全签路径）
+	NonceMissing = xcode.NewWithHTTPStatus(11012, http.StatusUnauthorized, "缺少随机数（Nonce 请求头）")
+	// NOTE: 11013 开放面请求重放（[account] openapi 域 nonce 查重）
+	NonceReused = xcode.NewWithHTTPStatus(11013, http.StatusUnauthorized, "请求重复（nonce 已使用）")
 )

@@ -20,7 +20,7 @@ func (s *Service) Sign(ctx context.Context, h *helper.Header) (*helper.SignResul
 
 	path := helper.GetRequestPath(ctx)
 	qs, body := helper.ExtractRequestParams(ctx)
-	result := helper.Sign(h.AppID, app.AppSecret, h.Timestamp, path, qs, body)
+	result := helper.Sign(h.AppID, app.AppSecret, h.Timestamp, h.Nonce, path, qs, body)
 	result.Input = h.Sign
 	result.Success = result.Input == result.Signature
 	return result, nil

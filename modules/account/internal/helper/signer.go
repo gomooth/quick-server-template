@@ -23,7 +23,9 @@ type SignResult struct {
 	Success     bool              `json:"success"`    // 是否正确
 }
 
-func Sign(appID, appSecret, ts string, path string, qs map[string]string, body string) *SignResult {
+// Sign 计算开放面请求签名。nonce 参与规范串（防重放：同一签名请求的
+// 原样重放会被 nonce 查重拒绝，见 openapi 中间件）。
+func Sign(appID, appSecret, ts, nonce string, path string, qs map[string]string, body string) *SignResult {
 	//ts := fmt.Sprintf("%d", time.Now().Unix())
 
 	result := &SignResult{
@@ -33,6 +35,7 @@ func Sign(appID, appSecret, ts string, path string, qs map[string]string, body s
 			"apiVersion": Version,
 			"signType":   SignType,
 			"timestamp":  ts,
+			"nonce":      nonce,
 		},
 		Path:        path,
 		QueryString: qs,

@@ -82,7 +82,7 @@ func TestAdminLoginGateInjection(t *testing.T) {
 		w := httptest.NewRecorder()
 		gtx, _ := gin.CreateTestContext(w)
 		gtx.Request = httptest.NewRequest("POST", "/admin/account/auth/tokens", nil)
-		gtx.Request.Header.Set("X-Language", "zh-CN")
+		gtx.Request.Header.Set("Accept-Language", "zh-CN")
 		return gtx
 	}
 	login := func(account string) (*TokenEntity, error) {
