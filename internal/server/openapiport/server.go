@@ -41,8 +41,9 @@ func New(_ context.Context) app.IApp {
 // Recovery → TraceContext → Metrics → HttpContext → [HttpLogger] →
 // ipRateLimit → httpCache（面级件——先于一切面路由注册挂载，gin Use
 // 只覆盖后续路由，归位端口装配根除顺序脆弱性）。
+// Recovery 为 httpserver 自研件（panic 落文件日志+trace_id，替代 gin.Recovery）。
 func setupEngine(r *gin.Engine) {
-	r.Use(gin.Recovery())
+	r.Use(httpserver.Recovery())
 	r.Use(httpserver.TraceContext())
 	r.Use(httpserver.Metrics("openapi"))
 	r.Use(middleware.HttpContext())
