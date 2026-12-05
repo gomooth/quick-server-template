@@ -193,5 +193,6 @@ cmd 模式：`bootstrap.Command` → `registry.CommandByName` → 执行（cmd.t
 | Redis | `global.RedisClient()` | 返回 error（守护测试：`TestAccessorsDisabledReturnError`） |
 | 分布式锁 | `global.Locker()` | 返回 error（守护测试：`TestAccessorsDisabledReturnError`） |
 | 缓存 | `global.StringCacheManager()` | 返回 error（守护测试：`TestAccessorsDisabledReturnError`） |
+| 缓存存储 Redis | `global.CacheRedisClient()`（缓存库专用连接，键空间对齐 `[data.cache].redis`，与主 Redis 可分库——需与缓存键空间对齐的消费者用此而非 `RedisClient()`） | 返回 error（守护测试：`TestAccessorsDisabledReturnError`） |
 | 会话客户端 | `global.SessionStoreClient`（user DB10）/ `global.AdminSessionStoreClient`（DB11） | nil——stateful 链对 nil 的明确错误见 `docs/notes.md`（守护测试：`TestStatefulStoresRedisDisabled`） |
 | 释放钩子 | `global.RegisterRelease(fn)` / `global.Release(ctx)`（幂等，LIFO） | Release 后注册 panic（守护测试：`TestRelease_Idempotent`、`TestRelease_LIFOOrder`、`TestRegisterRelease_AfterReleasePanics`） |

@@ -19,6 +19,7 @@ import (
 	"server-api/modules/account/internal/dao"
 	moecode "server-api/modules/account/internal/ecode"
 	"server-api/modules/account/internal/helper"
+	"server-api/modules/account/internal/helper/apptypes"
 	"server-api/modules/account/internal/model"
 	"server-api/shared/ecode"
 )
@@ -163,6 +164,11 @@ func (s *Service) makeToken(ctx context.Context, sess *Session, user *model.VWUs
 	}
 
 	header := helper.APPHeaderFromContext(ctx)
+	// 非 gin ctx 或请求头解析失败时上者为 nil：登录日志 UTM 属审计辅助字段，
+	// 无 UTM 走零值兜底（生产请求链由 HttpContext 中间件保证），不 panic
+	if header == nil {
+		header = &apptypes.APPHeader{}
+	}
 	if err := dao.NewUserLoginLog().Create(ctx, &model.UserLoginLog{
 		UserID:    user.ID,
 		UserAgent: opt.userAgent,

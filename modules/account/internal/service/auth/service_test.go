@@ -147,6 +147,26 @@ func stubSaveSess(sess *Session, saveErr error) *Session {
 	return &stubbed
 }
 
+// TestLoginNonGinCtxNilHeaderNoPanic 空 APP 头兜底：非 gin 上下文时
+// APPHeaderFromContext 返回 nil（生产请求链由中间件保证 gin ctx，此处
+// 防御服务被请求链外复用的形态），登录日志 UTM 字段解引用须零值兜底，
+// 不得 panic 登录主流程。
+func TestLoginNonGinCtxNilHeaderNoPanic(t *testing.T) {
+	helper.ResetSessionModeForTest()
+	t.Cleanup(func() { helper.ResetSessionModeForTest() })
+
+	loginAccount := "login-plainctx-t@t.com"
+	createTestUser(t, loginAccount, "plainctx-pass-123", int8(attr.RoleUser))
+
+	svc := &Service{}
+	sess, _ := miniUserSess(t)
+	entity, err := svc.Login(context.Background(), sess, &CreateTokenRequest{
+		Account: loginAccount, Password: "plainctx-pass-123",
+	})
+	require.NoError(t, err)
+	assert.NotEmpty(t, entity.AccessToken)
+}
+
 // TestRefreshRotationBuildFailureKeepsOld 轮换原子性：写新失败（Save 桩
 // 注入错误）时旧凭证必须保留（用户可重试）——替代旧序「先删后建，失败
 // 双失效强制重登」。
