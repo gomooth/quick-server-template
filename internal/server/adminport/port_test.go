@@ -22,6 +22,11 @@ import (
 // MountPortMiddlewares 被消费（先于一切面路由）。参照 openapiport
 // setup_test 的消费验证形态，adminport 增加真实起停（薄壳端口的全部
 // 职责即此组合）。
+//
+// 端口竞窗定性：testhelper.FreePort 是探测-释放-再绑定形态（TOCTOU）——
+// 全量并发跑多测试二进制时，释放到再绑定之间端口可被其他进程抢占，本
+// 用例端口绑定会瞬态红（1/2 次）；单包隔离跑恒绿，非产品缺陷。处置
+// 指引：重跑或隔离该包（go test ./internal/server/adminport/）。
 func TestAdminPortServesRoutesAndFaceMiddleware(t *testing.T) {
 	require.NoError(t, testhelper.SetupTest(), "测试配置装载失败")
 	t.Cleanup(registry.ResetForTest)

@@ -22,6 +22,9 @@ mooth add-module rbac
 配置段追加。若模板仓版本过旧（缺少所需能力特征），安装会被**拒绝并给
 出升级指引**——不会装出一个编译不过的工程（未守护——mooth 仓域行为）。
 
+装模块后需把 `modules/modules_test.go` 装配计数守护的期望值随实装模块数
+对齐（守护注释有指引；跑测试红即提示对数，更新期望值即维护动作）。
+
 ## 装后须知
 
 ### 鉴权请求头是 Authorization: Bearer
@@ -86,7 +89,7 @@ mooth upgrade-module rbac --dry-run    # 预演：只看会改什么，不写盘
 
 受守护升级（未守护——mooth 仓域行为）：
 
-- **装时基线对拍**：安装时 mooth 落基线（模块根 `.mooth-install`），
+- **装时基线对拍**：安装时 mooth 落基线（模块根 `.mooth-install.toml`），
   升级先本地判脏——树干净才自动执行，任一步失败**恢复升级前状态**
   （不会留下半装态）
 - **破坏性变更拒绝**：新版本删除/改名模型字段、或改变既有字段类型与
@@ -136,7 +139,7 @@ mooth list-modules --source /path/to/modules-clone   # 离线/网络不稳
 
 ### 依赖面声明
 
-每个市场模块的 `modules/<name>/.mooth-module` 声明它对模板仓能力的
+每个市场模块的 `modules/<name>/.mooth-module.toml` 声明它对模板仓能力的
 依赖（`requires`——「路径:特征串」形态的特征锚）。安装器安装时对拍：
 目标模板仓缺特征（通常是模板版本旧于模块要求）即拒绝安装并给出
 升级模板指引。模块之间互不依赖（架构规则：模块间只准 facade 只读
@@ -144,7 +147,7 @@ mooth list-modules --source /path/to/modules-clone   # 离线/网络不稳
 
 ### 安装标记并存
 
-每模块根下有自己的 `.mooth-install` 装时基线（安装器落的版本戳记），
+每模块根下有自己的 `.mooth-install.toml` 装时基线（安装器落的版本戳记），
 `upgrade-module` 按模块独立判脏与升级——升级 A 模块时兄弟模块 B 的
 树、基线、配置段零变化（端到端测试守护此契约）。出厂模块
 （account/audit/example/system）随模板仓演进，不适用 remove+add
