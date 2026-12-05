@@ -20,7 +20,7 @@ retry/metrics/trace 等公开内核包——公共契约，变更需根仓发版
   kafka 部署静默切引擎）（守护测试：`TestGetProducerNoEngine`、`TestGetProducerWithoutAddrs`）；
 - 引擎 wiring 全仓唯一集中地：`internal/server/queuer/engines.go`（消费与生产
   的注册表都在此）；
-- 失败落库（failed_listener）四引擎统一注入（平台 failedstore），模块消费
+- 失败落库（failed_listeners/failed_jobs 表）四引擎统一注入（平台 failedstore），模块消费
   失败可查可重放（见下「失败闭环」）（守护测试：`TestFailedSaverForBindsJobName`、`TestSaveListenerFailureRoundtrip`、`TestSaveJobFailureRoundtrip`）。
 
 ### 引擎启用主路径：mooth 连带启用
