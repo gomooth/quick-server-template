@@ -1,6 +1,7 @@
 package config
 
 import (
+	"log/slog"
 	"os"
 	"path"
 	"strings"
@@ -81,6 +82,12 @@ func (cnf *ProjectConfig) validate() error {
 	case "", "stateless", "stateful":
 	default:
 		return xerror.Errorf("[app].session_mode 非法取值 %q（合法：stateless=无状态+refresh token / stateful=有状态滑动过期；缺省 stateless，改后需重启）", cnf.App.SessionMode)
+	}
+
+	// 链路采样率缺省零值显式告警（sample_ratio 缺省 0.0=全丢弃——enabled
+	// 漏配 ratio 即静默无 span，排障盲区；不报错：保留理论上有意全丢的场景）
+	if cnf.App.Trace.Enabled && cnf.App.Trace.SampleRatio <= 0 {
+		slog.Warn("[app.trace] enabled but sample_ratio unset (0.0) — all spans dropped; set sample_ratio = 1.0 to sample all")
 	}
 
 	// 端口隔离模式取值校验（遍历 serverIsolation 登记表——新端口随登记自动

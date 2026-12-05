@@ -156,6 +156,16 @@ db_connect = "platform"
 - **本段不支持热重载，改动需重启**：MeterProvider 装配期固化（与 `[app.trace]` 同口径）（未守护）。
 - 指标族并存：平台打点（HTTP `http.server.requests`/`http.server.request.duration`，route 标签按路由模板取值（守护测试：`TestMetricsRouteLabel`））与外部仓打点（`job.run.total{job_name,result}`（pkg，result 值域 success/error/panic）、`job.run.duration`/`job.run.retry`（pkg）、`<prefix>.consumer.messages{topic,group,outcome}` / `<prefix>.consumer.retries` / `<prefix>.consumer.dead_letters`（mq 仓，prefix=引擎名））经同一 otel 全局 MeterProvider 导出——Prometheus `/metrics` 同时渲染各族，OTLP 同理齐报（未守护——外部仓打点族与同渲染语义归驱动仓域）。
 
+## 热重载边界
+
+`watch_config_enabled` 的重载是原子整体替换：**可热段**（CORS 白名单、限流/幂等/审计开关、静态资源段——每请求读当前配置的件消费）改后即时生效；**不可热段**（构造期/装配期定型）改后须重启，重载时日志告警「fields requiring restart」列出变更字段（守护测试：`TestConfigReloadEnvChangeWarns`）。新配置段漏登记两表即红（守护测试：`TestHotReloadBoundaryCoversAllSections`）：
+
+- `[app.log]` **整段**（日志级别在 logger 构造期烤进 handler——热改不生效，须重启）
+- `app.env`、`app.id`、`app.secret`、`app.session_mode`、`app.idgen_worker_id`、`app.pprof_*`、`[app.trace]`、`[app.metrics]`、`[app.admin]`
+- `server.<port>.addr` / `isolation` / `[server.<port>].session` / `[server.<port>].cache`（连接挂载期构造）/ 限流限额 / 幂等窗口
+- `[data.persistent]`、`[data.redis]`、`[data.locker]`、`[data.cache]`（连接构造期）
+- `[consumer]` / `[producer]` 的 engine 与各引擎段（运行器接线期）
+
 ## 多源配置
 
 - **本地文件**：`storage/config/config.toml`

@@ -145,6 +145,8 @@ type Metrics struct {
 	PromAddr     string `toml:"prom_addr"`     // Prometheus 出口地址（enabled 且非空才监听；默认 127.0.0.1:6061 仅本机）
 }
 
+// httpServerConfig user/admin 端口共用结构：[server.user] 段的 audit 字段
+// 不生效（审计中间件仅挂 admin 端口装配）——共用是结构冗余而非双端行为。
 type httpServerConfig struct {
 	Addr string `toml:"addr"`
 	Host string `toml:"host"`

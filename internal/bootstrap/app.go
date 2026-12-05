@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"log/slog"
+	"strings"
 	"time"
 
 	"github.com/fsnotify/fsnotify"
@@ -11,6 +12,7 @@ import (
 	"github.com/gomooth/xerror"
 
 	"server-api/internal/bootstrap/internal/watcher"
+	"server-api/internal/config"
 	"server-api/internal/global"
 	"server-api/internal/registry"
 	"server-api/internal/server/adminport"
@@ -92,15 +94,21 @@ func Boot(cnf Param) error {
 	// 注册 配置文件监听器
 	if global.Config().App.WatchConfigEnabled {
 		slog.Debug("watch config file charge enabled")
-		localname, _ := global.GetConfigFilename(cnf.ConfigFilename)
-		apps.Register(watcher.NewFileServer(ctx, localname, func(ev fsnotify.Event) error {
-			// 配置文件被修改/替换，则更新全局配置。
-			// 原子保存表现为 Write 或 Create（rename 落位），两者都触发重载
-			if ev.Op.Has(fsnotify.Write) || ev.Op.Has(fsnotify.Create) {
-				return global.ParseConfig(cnf.ConfigFilename)
-			}
-			return nil
-		}))
+		localname, lerr := global.GetConfigFilename(cnf.ConfigFilename)
+		if lerr != nil {
+			// 文件名解析失败：不挂监听（吞错会让 Start 的「filename is empty」
+			// 报错远在启动之后才浮现，语义漂移）
+			slog.Warn("config watcher disabled: resolve filename failed", "err", lerr)
+		} else {
+			apps.Register(watcher.NewFileServer(ctx, localname, func(ev fsnotify.Event) error {
+				// 配置文件被修改/替换，则更新全局配置。
+				// 原子保存表现为 Write 或 Create（rename 落位），两者都触发重载
+				if ev.Op.Has(fsnotify.Write) || ev.Op.Has(fsnotify.Create) {
+					return reloadConfig(cnf.ConfigFilename)
+				}
+				return nil
+			}))
+		}
 	}
 
 	// pprof 调试服务（[app].pprof_enabled 控制；默认 127.0.0.1:6060）
@@ -143,4 +151,20 @@ func Boot(cnf Param) error {
 		slog.Error("global release failed", "err", err)
 	}
 	return runErr
+}
+
+// reloadConfig 重解析并 Swap：不可热重载段（构造期定型——端口监听/
+// isolation 前缀/会话键空间/链路装配/基础设施连接，清单见
+// config.DiffUnhotReloadable）变更时告警「需重启」——半新半旧形态无
+// 告警是最险的：看似生效实则旧值仍在跑（app.env 翻转实时改变
+// Env().IsProd() 判定而 gin mode 已定型）。
+func reloadConfig(filename string) error {
+	old := config.Current()
+	if err := global.ParseConfig(filename); err != nil {
+		return err
+	}
+	if changed := config.DiffUnhotReloadable(old, config.Current()); len(changed) > 0 {
+		slog.Warn("config reloaded with fields requiring restart", "fields", strings.Join(changed, ", "))
+	}
+	return nil
 }
