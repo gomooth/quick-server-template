@@ -2,9 +2,15 @@ package dao
 
 import (
 	"context"
+
+	"github.com/gomooth/framework/dbquery"
+	"github.com/gomooth/utils/userutil"
+
 	"log"
 	"os"
 	"testing"
+
+	"server-api/modules/account/internal/filter"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -129,4 +135,38 @@ func TestCreateAndBindThirdUser_CreateNewWhenAbsent(t *testing.T) {
 	require.NoError(t, db.Unscoped().First(&got, record.ID).Error)
 	assert.Equal(t, account, got.Account)
 	assert.False(t, got.DeletedAt.Valid)
+}
+
+// TestVWUserPaginateAccountLike filter 查询构造（风险位补位）：零值
+// 不筛选、AccountLike 模糊命中（buildFilter 拼接路径的真实行为断言）。
+func TestVWUserPaginateAccountLike(t *testing.T) {
+	ctx := context.Background()
+	acc1, acc2 := "filter-like-a@t.com", "filter-like-b@t.com"
+	for _, acc := range []string{acc1, acc2} {
+		db, _ := global.Database().Get("platform")
+		db.Unscoped().Where("account = ?", acc).Delete(&model.User{})
+	}
+	t.Cleanup(func() {
+		db, _ := global.Database().Get("platform")
+		db.Unscoped().Where("account IN ?", []string{acc1, acc2}).Delete(&model.User{})
+	})
+	pwd, err := userutil.Sum("filter-pass-123")
+	require.NoError(t, err)
+	require.NoError(t, NewUser().Create(ctx, []int8{int8(attr.RoleUser)},
+		&model.User{Account: acc1, Nickname: "过滤A", Password: pwd, State: 1}, &model.UserStat{}))
+	require.NoError(t, NewUser().Create(ctx, []int8{int8(attr.RoleUser)},
+		&model.User{Account: acc2, Nickname: "过滤B", Password: pwd, State: 1}, &model.UserStat{}))
+
+	// 零值 filter：全量（两条都见）
+	recs, total, err := NewVWUser().Paginate(ctx, dbquery.NewQuery(filter.User{}))
+	require.NoError(t, err)
+	assert.GreaterOrEqual(t, int(total), 2, "零值 filter 不筛选")
+
+	// AccountLike 模糊：只命中 like-a
+	recs, _, err = NewVWUser().Paginate(ctx, dbquery.NewQuery(filter.User{AccountLike: "filter-like-a"}))
+	require.NoError(t, err)
+	assert.Len(t, recs, 1, "AccountLike 模糊命中唯一")
+	if len(recs) == 1 {
+		assert.Equal(t, acc1, recs[0].Account)
+	}
 }
