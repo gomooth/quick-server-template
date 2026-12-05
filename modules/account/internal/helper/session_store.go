@@ -1,6 +1,10 @@
 package helper
 
 import (
+	"context"
+	"fmt"
+	"time"
+
 	"github.com/gomooth/pkg/http/jwt"
 	"github.com/gomooth/pkg/http/jwt/jwtstore"
 	"github.com/gomooth/xerror"
@@ -47,4 +51,23 @@ func RefreshUserStatefulStore() (jwt.StatefulStore, error) {
 		return nil, ErrSessionRedisDisabled
 	}
 	return jwtstore.NewSingleRedisStore(global.SessionStoreClient, jwtstore.WithSingleKeyPrefix("jwt:refresh:")), nil
+}
+
+// RotateMutex per-user 刷新轮换互斥（SETNX TTL 10s）：并发轮换（网络
+// 重试双发/窃取者与持有者并发）恰一胜出，败者 fail-secure 拒绝。Redis
+// 未启用返回 nil（降级无互斥——开箱形态；多槽面的分叉窗口由该形态
+// 自担）。
+func RotateMutex(face string) func(ctx context.Context, userID uint) (release func(), acquired bool) {
+	client, err := global.RedisClient()
+	if err != nil {
+		return nil
+	}
+	return func(ctx context.Context, userID uint) (func(), bool) {
+		key := fmt.Sprintf("auth:rotate:%s:%d", face, userID)
+		ok, err := client.SetNX(ctx, key, "1", 10*time.Second).Result()
+		if err != nil || !ok {
+			return func() {}, false
+		}
+		return func() { _ = client.Del(context.Background(), key).Err() }, true
+	}
 }

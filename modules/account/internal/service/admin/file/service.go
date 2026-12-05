@@ -70,6 +70,11 @@ func (s *Service) UploadPublicBase64(ctx context.Context, in *Base64Request) (st
 	}
 
 	ext := strings.ToLower(path.Ext(in.Filename))
+	// pictures 编码恒 jpeg：扩展名与实际字节一致（.png 扩展名装 JPEG 字节
+	// 是格式错位——消费方按扩展名解类型必错）
+	if in.Genre == "pictures" {
+		ext = ".jpg"
+	}
 	name := strings.ToLower(fmt.Sprintf("%s%s", s.makeFilename(), ext))
 
 	now := time.Now()
@@ -118,6 +123,11 @@ func (s *Service) UploadPublicBase64(ctx context.Context, in *Base64Request) (st
 		if err := jpeg.Encode(out, img, &jpeg.Options{Quality: 100}); nil != err {
 			return "", xerror.WrapWithXCode(err, ecode.ErrorFileSave)
 		}
+	default:
+		// 非 pictures 的 Base64 上传未实现——显式拒绝（曾不落盘仍返回
+		// URL；request 层 Validate 挡常规路径，此处护绕过 Validate 的
+		// service 直调方）
+		return "", xerror.NewXCode(ecode.ErrorFileInvalid)
 	}
 
 	url, err := store.URLWithHost(global.Config().Server.Resource.Host)

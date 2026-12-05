@@ -178,3 +178,63 @@ func TestNonceGuardMemorySeen(t *testing.T) {
 	g.seen(ctx, "app", "sweep-trigger")
 	assert.Less(t, len(g.seenMem), 100, "清扫应清掉过期条目缩容")
 }
+
+// TestAuthWithoutSignSkipsSignHeaderRequirement 轻链（无签名端点）不得
+// 强制 Sign 头（曾经 Validate 在 withoutSign 分支之前——「无签名端点」
+// 实际必须携带 Sign 头，行为矛盾）；其余头（App-Id/版本/类型/时间戳）
+// 仍必填。
+func TestAuthWithoutSignSkipsSignHeaderRequirement(t *testing.T) {
+	dao.SetupAccountTablesForTest()
+	appID, secret := "nosign-test-app", "nosign-test-secret"
+	db, _ := global.Database().Get("platform")
+	cleanup := func() {
+		db.Unscoped().Where("app_id = ?", appID).Delete(&model.OpenAPP{})
+	}
+	cleanup()
+	t.Cleanup(cleanup)
+	require.NoError(t, db.Create(&model.OpenAPP{
+		AppID:     appID,
+		AppSecret: secret,
+		State:     attr.OpenAPPStateNormal,
+	}).Error)
+
+	gin.SetMode(gin.TestMode)
+	router := gin.New()
+	router.Use(middleware.HttpContext())
+	handlers := GuardWithoutSign()
+	handlers = append(handlers, func(c *gin.Context) { c.String(http.StatusOK, "biz-ok") })
+	router.POST("/nosign-demo", handlers...)
+	srv := httptest.NewServer(router)
+	t.Cleanup(srv.Close)
+
+	ts := fmt.Sprintf("%d", time.Now().Unix())
+	newReq := func(withSign bool) *http.Request {
+		body := `{"data":"x"}`
+		req, err := http.NewRequest(http.MethodPost, srv.URL+"/nosign-demo", strings.NewReader(body))
+		require.NoError(t, err)
+		req.Header.Set("Content-Type", "application/json")
+		req.Header.Set("App-Id", appID)
+		req.Header.Set("Api-Version", helper.Version)
+		req.Header.Set("Sign-Type", "sha1")
+		req.Header.Set("Timestamp", ts)
+		if withSign {
+			sign := helper.Sign(appID, secret, ts, "", "/nosign-demo", nil, body)
+			req.Header.Set("Sign", sign.Signature)
+		}
+		return req
+	}
+
+	// 无 Sign 头 → 放行（其余头齐）
+	resp, err := http.DefaultClient.Do(newReq(false))
+	require.NoError(t, err)
+	defer resp.Body.Close()
+	require.Equal(t, http.StatusOK, resp.StatusCode, "轻链无 Sign 头应放行（不带签名校验的端点）")
+
+	// 缺 App-Id → 仍拒（其余头必填语义不变）
+	req := newReq(true)
+	req.Header.Del("App-Id")
+	resp2, err := http.DefaultClient.Do(req)
+	require.NoError(t, err)
+	defer resp2.Body.Close()
+	assert.Equal(t, http.StatusBadRequest, resp2.StatusCode, "轻链仍要求 App-Id（MissRequired 400 口径）")
+}

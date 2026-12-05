@@ -16,12 +16,11 @@ import (
 
 type Service struct{}
 
+// genresFromRequest 请求角色集转 DAO 入参：genre 0（RoleUser）是合法
+// 角色直通（空列表仍会被 DAO 拒绝——防误清角色语义不变）。
 func genresFromRequest(in []uint8) []int8 {
-	res := make([]int8, 0)
+	res := make([]int8, 0, len(in))
 	for _, genre := range in {
-		if genre == 0 {
-			continue
-		}
 		res = append(res, int8(genre))
 	}
 	return res

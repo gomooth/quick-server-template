@@ -27,6 +27,21 @@ func (h *Header) Validate() error {
 		len(h.Timestamp) == 0 || len(h.Sign) == 0 {
 		return xerror.NewXCode(ecode.MissRequired)
 	}
+	return h.validateCommon()
+}
+
+// ValidateWithoutSign 轻链校验（无签名端点）：不强制 Sign 头（该链不做
+// 签名验证——强制 Sign 头是行为矛盾），其余头与版本/类型/时间戳口径同
+// 全签校验。
+func (h *Header) ValidateWithoutSign() error {
+	if len(h.AppID) == 0 || len(h.AppVersion) == 0 || len(h.SignType) == 0 ||
+		len(h.Timestamp) == 0 {
+		return xerror.NewXCode(ecode.MissRequired)
+	}
+	return h.validateCommon()
+}
+
+func (h *Header) validateCommon() error {
 	if h.AppVersion != Version {
 		return xerror.NewXCode(ecode.RequiredParamError)
 	}

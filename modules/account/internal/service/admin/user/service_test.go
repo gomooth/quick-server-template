@@ -1,12 +1,20 @@
 package user
 
 import (
+	"context"
 	"reflect"
 	"testing"
 	"time"
 
+	"github.com/gomooth/utils/userutil"
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
+
+	"server-api/internal/global"
 	"server-api/modules/account/internal/attr"
+	"server-api/modules/account/internal/dao"
 	"server-api/modules/account/internal/model"
+	"server-api/testhelper"
 )
 
 func TestToEntity(t *testing.T) {
@@ -88,4 +96,81 @@ func TestToEntityNilLoginAt(t *testing.T) {
 	if e.CreatedTime != "0001-01-01 00:00:00" {
 		t.Errorf("CreatedTime = %q, want 0001-01-01 00:00:00", e.CreatedTime)
 	}
+}
+
+// —— 角色零值放行（管理端可表达纯 user 角色账号）——
+
+// TestRoleUserCrudLifecycle 管理端创建/修改纯 user 角色账号：genre 0
+// （RoleUser）是合法角色不是「未选」哨兵——曾经被 genresFromRequest 过滤
+// 丢弃导致不可建不可改（空切片被 DAO 拒绝/事务回滚）。空列表仍拒绝
+// （防误清角色，语义不变）。
+func TestRoleUserCrudLifecycle(t *testing.T) {
+	if err := testhelper.SetupTestWithDB(); err != nil {
+		t.Skipf("skip user service tests: setup failed: %v", err)
+	}
+	dao.SetupAccountTablesForTest()
+
+	ctx := context.Background()
+	db, _ := global.Database().Get("platform")
+	account := "roleuser-crud-test@t.com"
+	cleanup := func() {
+		for _, acc := range []string{account, account + "2"} {
+			var ids []uint
+			db.Unscoped().Model(&model.User{}).Where("account = ?", acc).Pluck("id", &ids)
+			if len(ids) > 0 {
+				db.Unscoped().Where("user_id IN ?", ids).Delete(&model.UserRole{})
+				db.Unscoped().Where("user_id IN ?", ids).Delete(&model.UserStat{})
+				db.Unscoped().Where("id IN ?", ids).Delete(&model.User{})
+			}
+		}
+	}
+	cleanup()
+	t.Cleanup(cleanup)
+
+	svc := &Service{}
+
+	// 创建纯 user 角色账号
+	entity, err := svc.Create(ctx, &CreateRequest{
+		Account:  account,
+		Nickname: "角色零值测试",
+		Password: "role-pass-123",
+		Genres:   []uint8{uint8(attr.RoleUser)},
+	})
+	require.NoError(t, err, "genres=[0]（RoleUser）创建应成功")
+	require.NotZero(t, entity.ID)
+
+	var genres []int8
+	require.NoError(t, db.Raw("SELECT genre FROM user_roles WHERE user_id = ? ORDER BY genre", entity.ID).Scan(&genres).Error)
+	assert.Equal(t, []int8{int8(attr.RoleUser)}, genres, "落库角色应为 user（genre 0）")
+
+	// 空 genres 仍拒绝（防误清角色）
+	_, err = svc.Create(ctx, &CreateRequest{
+		Account:  "roleuser-empty@t.com",
+		Nickname: "空角色拒绝",
+		Password: "role-pass-123",
+		Genres:   nil,
+	})
+	require.Error(t, err, "空 genres 创建仍应被拒绝（语义不变）")
+
+	// 双角色账号改回纯 user 角色
+	pwdHash, err := userutil.Sum("dual-pass-123")
+	require.NoError(t, err)
+	require.NoError(t, dao.NewUser().Create(ctx, []int8{int8(attr.RoleUser), int8(attr.RoleSuper)},
+		&model.User{Account: account + "2", Nickname: "双角色测试", Password: pwdHash,
+			State: 1, CheckedGenre: uint8(attr.RoleSuper)},
+		&model.UserStat{}))
+	var id2 uint
+	require.NoError(t, db.Raw("SELECT id FROM users WHERE account = ?", account+"2").Scan(&id2).Error)
+	require.NotZero(t, id2)
+
+	_, err = svc.Modify(ctx, id2, &ModifyRequest{
+		Account:  account + "2",
+		Nickname: "双角色测试",
+		State:    1,
+		Genres:   []uint8{uint8(attr.RoleUser)},
+	})
+	require.NoError(t, err, "Modify genres=[0] 应成功（改回纯 user 角色）")
+	var genres2 []int8
+	require.NoError(t, db.Raw("SELECT genre FROM user_roles WHERE user_id = ? ORDER BY genre", id2).Scan(&genres2).Error)
+	assert.Equal(t, []int8{int8(attr.RoleUser)}, genres2, "修改后角色应缩为仅 user")
 }

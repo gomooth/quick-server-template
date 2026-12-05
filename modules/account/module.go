@@ -18,6 +18,7 @@ import (
 	"server-api/internal/global"
 	"server-api/internal/registry"
 	"server-api/modules/account/adminapi"
+	"server-api/modules/account/internal/cache"
 	"server-api/modules/account/internal/helper"
 	accountmw "server-api/modules/account/internal/middleware"
 	"server-api/modules/account/openapi"
@@ -60,6 +61,24 @@ func (m *module) Register() {
 		}
 		return SeedAdmin(global.Config().App.Admin.Account, global.Config().App.Admin.Password)
 	})
+
+	// 三方应用缓存失效（OpenAPP 缓存 TTL 1h 且无失效钩子——DB 手改
+	// 三方应用后跑命令清缓存即刻生效，先例 lang:reload）
+	registry.RegisterCommand(registry.Command{
+		Name: "openapp:reload",
+		Run:  reloadOpenAPPCache,
+	})
+
+	// NOTE: 新命令登记加在此处之前
+}
+
+// reloadOpenAPPCache 清三方应用缓存（幂等无状态，无需并发锁）。
+func reloadOpenAPPCache(ctx context.Context, _ map[string]string) error {
+	if err := cache.NewOpenAPP().ClearAll(ctx); err != nil {
+		return fmt.Errorf("openapp reload: clear cache failed: %w", err)
+	}
+	slog.InfoContext(ctx, "openapi app cache cleared")
+	return nil
 }
 
 // userFaceMiddleware 用户端面级中间件工厂（端口 HTTP 缓存，[server.user].cache

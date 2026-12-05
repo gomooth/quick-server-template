@@ -24,4 +24,6 @@ var (
 	NonceMissing = xcode.NewWithHTTPStatus(11012, http.StatusUnauthorized, "缺少随机数（Nonce 请求头）")
 	// NOTE: 11013 开放面请求重放（[account] openapi 域 nonce 查重）
 	NonceReused = xcode.NewWithHTTPStatus(11013, http.StatusUnauthorized, "请求重复（nonce 已使用）")
+	// NOTE: 11014 修改密码旧密码校验失败（[account] auth 域 passwords）
+	OldPasswordMismatch = xcode.NewWithHTTPStatus(11014, http.StatusBadRequest, "原密码错误")
 )

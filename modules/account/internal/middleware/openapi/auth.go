@@ -38,7 +38,13 @@ func auth(withoutSign bool) gin.HandlerFunc {
 			rru.WithError(err)
 			return
 		}
-		if err := h.Validate(); nil != err {
+		// 轻链（无签名端点）不强制 Sign 头；其余头口径同全签
+		if withoutSign {
+			if err := h.ValidateWithoutSign(); nil != err {
+				rru.WithError(err)
+				return
+			}
+		} else if err := h.Validate(); nil != err {
 			rru.WithError(err)
 			return
 		}

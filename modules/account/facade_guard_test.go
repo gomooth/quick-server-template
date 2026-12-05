@@ -1,6 +1,7 @@
 package account
 
 import (
+	"context"
 	"net/http/httptest"
 	"testing"
 
@@ -8,6 +9,7 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
+	"server-api/internal/global"
 	"server-api/internal/registry"
 	"server-api/modules/account/internal/attr"
 	"server-api/modules/account/internal/helper"
@@ -94,4 +96,39 @@ func TestFacadeParseOpenAPPMissing(t *testing.T) {
 	brief, err := Facade.ParseOpenAPP(c)
 	assert.NoError(t, err)
 	assert.Empty(t, brief.AppID)
+}
+
+// TestHasAnyRoleUnknownRoleFailSecure 未知角色名的安全侧语义：返回
+// false + Warn（曾折叠为 RoleUser——调用方问「有无 editor 角色」实答
+// 「有无 user 角色」，fail-open 陷阱；跨模块消费方传自定义角色名时语义
+// 反转，行为变更记 CHANGELOG）。已知角色名行为不变。
+func TestHasAnyRoleUnknownRoleFailSecure(t *testing.T) {
+	flushLoginRateLimitKeys(t)
+	ctx := context.Background()
+	account := "hasanyrole-unknown-t@t.com"
+	createGuardFlowUser(t, account, "role-pass-123", "角色判定测试", int8(RoleUser))
+
+	var userID int64
+	db, _ := global.Database().Get("platform")
+	require.NoError(t, db.Raw("SELECT id FROM users WHERE account = ?", account).Scan(&userID).Error)
+	require.NotZero(t, userID)
+
+	// 已知角色：行为不变
+	ok, err := Facade.HasAnyRole(ctx, userID, "user")
+	require.NoError(t, err)
+	assert.True(t, ok, "已知角色 user 判定不变")
+
+	ok, err = Facade.HasAnyRole(ctx, userID, "super")
+	require.NoError(t, err)
+	assert.False(t, ok, "无 super 角色应 false")
+
+	// 未知角色：fail-secure（曾折叠 RoleUser 即 true）
+	ok, err = Facade.HasAnyRole(ctx, userID, "editor")
+	require.NoError(t, err)
+	assert.False(t, ok, "未知角色名应按无匹配处理（fail-secure），不得折叠为 user")
+
+	// 混合已知未知：已知仍生效
+	ok, err = Facade.HasAnyRole(ctx, userID, "editor", "user")
+	require.NoError(t, err)
+	assert.True(t, ok, "混合列表里已知角色仍生效")
 }
