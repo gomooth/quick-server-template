@@ -112,6 +112,11 @@ func initForLocal(ctx context.Context, cacheManager *cache.Cache[string]) error 
 	// + 模块词条（modules/<m>/langs，文案随模块走，删模块连文案删干净）
 	files := langFilesAt("shared/lang/langs")
 	files = append(files, langFilesUnder("modules")...)
+	// 空发现=相对路径未命中（非根目录启动等）——词条将全部丢失，显式
+	// 告警（曾静默空集：全请求回退默认文案难排查）
+	if len(files) == 0 {
+		slog.Warn("lang files not found (expect run from project root)", "shared", "shared/lang/langs", "modules", "modules")
+	}
 
 	supportedSet := map[language.Tag]struct{}{}
 	for _, file := range files {

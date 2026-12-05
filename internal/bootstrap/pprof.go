@@ -41,7 +41,7 @@ func (s *pprofServer) Start(_ context.Context) error {
 		s.addr = "127.0.0.1:6060"
 	}
 
-	s.server = &http.Server{Addr: s.addr, Handler: newPProfMux()}
+	s.server = &http.Server{Addr: s.addr, Handler: newPProfMux(), ReadHeaderTimeout: 10 * time.Second}
 
 	go func() {
 		if err := s.server.ListenAndServe(); err != nil && !errors.Is(err, http.ErrServerClosed) {

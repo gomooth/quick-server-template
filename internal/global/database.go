@@ -255,7 +255,7 @@ func initCache() error {
 			store.WithExpiration(15*time.Minute), // 默认缓存15分钟，防止缓存默认永存
 		)
 	default:
-		return xerror.New("cache drive not support")
+		return xerror.New("cache engine not supported (set [data.cache].engine, currently redis)")
 	}
 
 	cacheManager := cache.New[string](stored)
@@ -290,7 +290,7 @@ func initLocker() error {
 			DB:       cnf.DB,
 		})
 	default:
-		return xerror.New("locker drive not support")
+		return xerror.New("locker engine not supported (set [data.locker].engine, currently redis)")
 	}
 	if nil != err {
 		return err

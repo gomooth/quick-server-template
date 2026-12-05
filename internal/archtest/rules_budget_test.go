@@ -221,7 +221,7 @@ func TestRulesPathMatch(t *testing.T) {
 		want    bool
 	}{
 		{"/modules/*/internal/service/**", "modules/account/internal/service/user/auth/service.go", true},
-		{"/modules/*/internal/cache/*", "modules/account/internal/cache/user.go", true},
+		{"/modules/*/internal/cache/*", "modules/account/internal/cache/open_app.go", true},
 		{"/modules/*/internal/cache/*", "modules/account/internal/cache/sub/x.go", false},
 		{"/internal/server/*port/**", "internal/server/openapiport/middleware.go", true},
 		{"/internal/server/*port/**", "internal/server/crontab/x.go", false},
@@ -320,7 +320,7 @@ func TestRulesScenarioBudget(t *testing.T) {
 		{"openapiport-mw", []string{"internal/server/openapiport/middleware.go"}, 99},
 		{"dao", []string{"modules/account/internal/dao/user.go"}, 322},
 		{"model", []string{"modules/account/internal/model/user.go"}, 322},
-		{"cache", []string{"modules/account/internal/cache/user.go"}, 211},
+		{"cache", []string{"modules/account/internal/cache/open_app.go"}, 211},
 		{"module-go", []string{"modules/example/module.go"}, 281},
 		{"core", []string{"modules/example/internal/core/producer.go"}, 281},
 		{"consumer", []string{"modules/example/consumer/test.go"}, 225},

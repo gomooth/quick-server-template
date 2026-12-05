@@ -30,7 +30,6 @@ func New(_ context.Context) app.IApp {
 			"openapi-port",
 			registry.PortOpenAPI,
 			cnf.Addr,
-			cnf.Host,
 			setupEngine,
 		),
 	}

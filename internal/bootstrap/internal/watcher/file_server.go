@@ -11,16 +11,14 @@ import (
 )
 
 type server struct {
-	ctx      context.Context
 	filename string
 	f        func(ev fsnotify.Event) error
 
 	watcher *fsnotify.Watcher
 }
 
-func NewFileServer(ctx context.Context, filename string, cb func(ev fsnotify.Event) error) app.IApp {
+func NewFileServer(_ context.Context, filename string, cb func(ev fsnotify.Event) error) app.IApp {
 	return &server{
-		ctx:      ctx,
 		filename: filename,
 		f:        cb,
 	}

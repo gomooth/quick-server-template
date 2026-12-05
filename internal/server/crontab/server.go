@@ -1,6 +1,8 @@
 package crontab
 
 import (
+	"time"
+
 	"context"
 	"encoding/json"
 	"log/slog"
@@ -185,11 +187,21 @@ func (s server) failedSaver(ctx context.Context, jobName string, in []string, er
 	}
 }
 
+// cronShutdownWaitTimeout 停机等待在跑任务的上限：robfig/cron 的 Stop()
+// 返回结束 ctx（在跑轮次收尾后 Done）——等待它而非硬杀（在跑轮次被杀
+// 则失败不落库，恰是最需留痕的路径）；超时放弃并告警。
+const cronShutdownWaitTimeout = 10 * time.Second
+
 func (s server) Shutdown(_ context.Context) error {
 	defer slog.Info("cronjob server stop")
 
 	if s.c != nil {
-		s.c.Stop()
+		stopCtx := s.c.Stop()
+		select {
+		case <-stopCtx.Done():
+		case <-time.After(cronShutdownWaitTimeout):
+			slog.Warn("cronjob shutdown wait timeout, in-flight job abandoned")
+		}
 	}
 
 	return nil

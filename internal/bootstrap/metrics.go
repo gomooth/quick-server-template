@@ -30,7 +30,7 @@ func (s *metricsServer) Start(_ context.Context) error {
 		s.addr = "127.0.0.1:6061"
 	}
 
-	s.server = &http.Server{Addr: s.addr, Handler: s.handler}
+	s.server = &http.Server{Addr: s.addr, Handler: s.handler, ReadHeaderTimeout: 10 * time.Second}
 
 	go func() {
 		if err := s.server.ListenAndServe(); err != nil && !errors.Is(err, http.ErrServerClosed) {
