@@ -22,13 +22,12 @@ type ProjectConfig struct {
 			Path string `toml:"path"` // 资源上传目录
 		} `toml:"resource"`
 
-		// OpenAPI 三方开放面（:8002，AppID + 签名）
+		// OpenAPI 三方开放面（:8002，AppID + 签名；请求缓存走主
+		// [data.redis]——历史 [server.openapi.cache] 段全仓零消费已退役，
+		// 存量配置带旧段静默忽略）
 		OpenAPI struct {
 			Addr string `toml:"addr"`
 			Host string `toml:"host"`
-
-			// Cache 缓存配置
-			Cache redisConfig `toml:"cache"`
 
 			// 签名调试（仅非生产环境使用）
 			SignDebugEnabled bool   `toml:"sign_debug_enabled"`
@@ -144,6 +143,10 @@ type Metrics struct {
 	OtlpEndpoint string `toml:"otlp_endpoint"` // OTLP collector 地址（空 = 不上报；http:// 前缀自动剥离，语义同 trace）
 	PromAddr     string `toml:"prom_addr"`     // Prometheus 出口地址（enabled 且非空才监听；默认 127.0.0.1:6061 仅本机）
 }
+
+// DefaultExampleSecret example 出厂默认密钥（随模板仓公开；prod 环境
+// 携带该值启动即报错——fail-secure 防呆，不换即可伪造凭证）。
+const DefaultExampleSecret = "go-quick-server-template"
 
 // httpServerConfig user/admin 端口共用结构：[server.user] 段的 audit 字段
 // 不生效（审计中间件仅挂 admin 端口装配）——共用是结构冗余而非双端行为。
@@ -266,15 +269,13 @@ type dBConnectConfig struct {
 	MaxLifeTime int    `toml:"max_life_time"` // 连接存活时间
 }
 
+// redisConfig Redis 连接配置（池行为由客户端缺省管理——历史 idle/active/
+// wait/connect_timeout 四键全仓零消费已退役；存量配置带旧键静默忽略）
 type redisConfig struct {
-	Enabled        bool   `toml:"enabled"`
-	Addr           string `toml:"addr"`            // 地址
-	Password       string `toml:"auth"`            // 密码
-	DB             int    `toml:"db"`              // 数据库
-	Idle           int    `toml:"idle"`            // 最大连接数
-	Active         int    `toml:"active"`          // 一次性活跃
-	Wait           bool   `toml:"wait"`            // 是否等待空闲连接
-	ConnectTimeout int64  `toml:"connect_timeout"` // 连接超时时间， 毫秒
+	Enabled  bool   `toml:"enabled"`
+	Addr     string `toml:"addr"` // 地址
+	Password string `toml:"auth"` // 密码
+	DB       int    `toml:"db"`   // 数据库
 }
 
 type consumerConfig struct {

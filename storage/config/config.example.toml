@@ -81,12 +81,7 @@
         [server.openapi.idempotency]
         enabled = false
         window_seconds = 86400
-        # OpenAPI HTTP 缓存
-        [server.openapi.cache]
-        enabled = false
-        addr    = "127.0.0.1:6379"
-        auth    = ""
-        db      = 4
+        # 请求缓存走主 [data.redis]（历史 [server.openapi.cache] 段已退役，配置不生效）
 
 [app]
 # 服务标识
@@ -196,16 +191,13 @@ secret = "go-quick-server-template"
         # log_mode    = false
         # max_life_time = 3600
 
-    # 内存数据库 Redis
+    # 内存数据库 Redis（池行为由客户端缺省管理；历史 idle/active/wait/
+    # connect_timeout 四键已退役，配置不生效）
     [data.redis]
     enabled = false
     addr    = "127.0.0.1:6379"
     auth    = ""
     db      = 0
-    idle    = 100
-    active  = 10
-    wait    = true
-    connect_timeout = 3000
 
     # 缓存
     [data.cache]

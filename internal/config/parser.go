@@ -84,6 +84,15 @@ func (cnf *ProjectConfig) validate() error {
 		return xerror.Errorf("[app].session_mode 非法取值 %q（合法：stateless=无状态+refresh token / stateful=有状态滑动过期；缺省 stateless，改后需重启）", cnf.App.SessionMode)
 	}
 
+	// 生产环境出厂默认密钥拦截（默认值随模板仓公开，prod 不换 secret 即
+	// 可伪造 JWT；非 prod 不拦——开箱即用。prod 判定与 global/env.go 同源：
+	// 两值口径 + 大小写不敏感）
+	if env := strings.ToLower(cnf.App.Env); env == "prod" || env == "production" {
+		if cnf.App.Secret == DefaultExampleSecret {
+			return xerror.Errorf("[app].secret 为出厂默认值——生产环境必须更换（默认值随模板公开，未更换即可伪造凭证）")
+		}
+	}
+
 	// 链路采样率缺省零值显式告警（sample_ratio 缺省 0.0=全丢弃——enabled
 	// 漏配 ratio 即静默无 span，排障盲区；不报错：保留理论上有意全丢的场景）
 	if cnf.App.Trace.Enabled && cnf.App.Trace.SampleRatio <= 0 {
