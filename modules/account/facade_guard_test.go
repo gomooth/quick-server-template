@@ -18,14 +18,15 @@ import (
 
 // TestAdminGuardInjectedSection 管理端守卫角色段反转（注入位契约）：
 // 默认链长度与形态不变（出厂等价）；注入后角色段被替换为注入件
-// （段位置恒为链中第 3 件：RESTFul、JWT 之后）；复位后回出厂形态。
+// （段位置恒为链中第 4 件：RESTFul、JWT、面绑定 faceGuard 之后）；
+// 复位后回出厂形态。
 func TestAdminGuardInjectedSection(t *testing.T) {
 	// 注册即挂清理：消除复跑迭代间的跑序耦合（测试专用复位；生产禁用）
 	t.Cleanup(registry.ResetForTest)
 
 	base := helper.AdminGuard()
 	baseLen := len(base)
-	require.GreaterOrEqual(t, baseLen, 3, "守卫链应至少含 RESTFul/JWT/角色段三件")
+	require.GreaterOrEqual(t, baseLen, 4, "守卫链应至少含 RESTFul/JWT/面绑定/角色段四件")
 
 	// 未注入时角色段为出厂 WithRole 件（行为基线由 guard_flow 既有用例守护）
 	_, injected := registry.AdminRoleCheck()
@@ -39,15 +40,15 @@ func TestAdminGuardInjectedSection(t *testing.T) {
 	chain := helper.AdminGuard()
 	assert.Len(t, chain, baseLen, "注入替换段，链长度应不变")
 
-	// 段位置契约：角色段恒在链中第 3 位（index 2）——注入件经行为可观测
+	// 段位置契约：角色段恒在链中第 4 位（index 3）——注入件经行为可观测
 	gin.SetMode(gin.TestMode)
 	c, _ := gin.CreateTestContext(httptest.NewRecorder())
 	c.Request = httptest.NewRequest("GET", "/admin/account/users", nil)
-	chain[2](c)
-	assert.True(t, hit, "注入件应位于角色段位（链中第 3 件）且可执行")
+	chain[3](c)
+	assert.True(t, hit, "注入件应位于角色段位（链中第 4 件）且可执行")
 	assert.True(t, c.IsAborted(), "注入件 abort 生效")
 
-	// 复位后回出厂形态：链长度恢复且第 3 位不再是注入件（hit 不再触发）
+	// 复位后回出厂形态：链长度恢复且第 4 位不再是注入件（hit 不再触发）
 	registry.ResetForTest()
 	restored := helper.AdminGuard()
 	assert.Len(t, restored, baseLen, "复位后链长度恢复出厂")
@@ -55,7 +56,7 @@ func TestAdminGuardInjectedSection(t *testing.T) {
 	hit = false
 	c2, _ := gin.CreateTestContext(httptest.NewRecorder())
 	c2.Request = httptest.NewRequest("GET", "/admin/account/users", nil)
-	restored[2](c2)
+	restored[3](c2)
 	assert.False(t, hit, "复位后角色段回出厂 WithRole（非注入件）")
 }
 

@@ -98,6 +98,7 @@ func (s *Service) issueToken(ctx context.Context, sess *Session, user *model.VWU
 
 		accessTk, err := jwt.NewTokenBuilder(secret, jwtUser).
 			WithIssuer(global.Config().App.ID).
+			WithExtendData("face", sess.Face). // 面标识：跨面 access 在对端 guard 面校验拒绝
 			WithExpiration(helper.AccessTokenTTL).
 			Build()
 		if err != nil {
@@ -130,6 +131,7 @@ func (s *Service) issueToken(ctx context.Context, sess *Session, user *model.VWU
 	}
 	tk, err := jwt.NewTokenBuilder(secret, jwtUser).
 		WithIssuer(global.Config().App.ID).
+		WithExtendData("face", sess.Face). // 面标识：跨面 access 在对端 guard 面校验拒绝
 		WithExpiration(helper.SessionAbsoluteTTL).
 		WithIdleTTL(helper.SessionIdleTTL).
 		WithStatefulStore(store).
