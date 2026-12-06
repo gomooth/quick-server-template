@@ -18,11 +18,14 @@ func HTTPCache(addr, password string, db int) gin.HandlerFunc {
 	return middleware.HttpCache(
 		middleware.WithHttpCacheLogger(global.Log),
 		middleware.WithHttpCacheUserIDFunc(func(c *gin.Context) (uint, error) {
+			// 非静默形态下未登录不缓存（解析失败返回 (nil, err)）；
+			// 静默形态下解析失败返回非 nil 零值 User——零值 ID
+			// 不入用户级缓存键。
 			user, err := jwt.ParseJWTUser(c, jwtOpt)
-			if err != nil || user == nil {
+			if err != nil || user == nil || user.GetID() == 0 {
 				return 0, err
 			}
-			return user.ID, nil
+			return user.GetID(), nil
 		}),
 		middleware.WithHttpCacheGlobalDuration(5*time.Minute),
 		middleware.WithHttpCacheRedisStore(redis.NewClient(&redis.Options{
