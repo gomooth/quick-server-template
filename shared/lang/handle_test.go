@@ -379,7 +379,7 @@ func TestLangNewResponseTranslates(t *testing.T) {
 // shared/lang/langs 与各模块 langs 文件入缓存，langHandle 按码取值——
 // 「JSON 值拼写是否正确进缓存」此前只有手工冒烟背书（静态守护保证
 // 键在、机制测试用直种冷码，均不触及真实文件值）。断言覆盖语义码
-// 三语言与模块码（zh-HK 模块词条）。
+// 两语言与回退路由（zh-HK→zh-CN）。
 func TestLangEntriesEndToEnd(t *testing.T) {
 	if testing.Short() {
 		t.Skip("heavy tier：cache/redis 集成用例，-short 单测档跳过")
@@ -415,7 +415,9 @@ func TestLangEntriesEndToEnd(t *testing.T) {
 	assert.Equal(t, "请求数据错误或不存在",
 		fn(context.Background(), 10001, language.MustParse("zh-CN")),
 		"zh-CN 语义码 10001 应取真实词条值")
-	assert.Equal(t, "必填參數未設置",
+	// zh-HK 请求（无词条文件——两语言收敛后 zh-HK 数据清退）：matcher
+	// 路由到最近支持语言 zh-CN，取 zh-CN 词条值
+	assert.Equal(t, "必填参数未设置",
 		fn(context.Background(), 11006, language.MustParse("zh-HK")),
-		"zh-HK 模块码 11006 应取真实词条值（account 模块词条）")
+		"zh-HK 请求应回退到 zh-CN 最近匹配词条（两语言收敛语义）")
 }
