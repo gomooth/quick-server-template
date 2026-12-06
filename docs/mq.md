@@ -33,7 +33,7 @@ mooth add-producer order --topic order.created --engine kafka
 ```
 
 `--engine` 非 redis 且模板仓未接线该引擎时，mooth 自动完成（以 kafka 为例）：
-`go get github.com/gomooth/mq-kafka@v0.7.0`（require 驱动仓）+ engines.go 消费/生产两个
+`go get github.com/gomooth/mq-kafka@latest`（require 驱动仓，取最新发版；需要复现性时自行钉 tag）+ engines.go 消费/生产两个
 注册块（锚点前插入）+ `go mod tidy` + `storage/config/config.toml` 与
 `config.example.toml` 追加 `[consumer.kafka]`/`[producer.kafka]` 配置段。完成后
 固定闭环：`go build ./... && go test ./...`。
@@ -52,7 +52,7 @@ go.mod 消失。
 四步（以 kafka 为例，其余引擎同构、字段见 `internal/config` 的
 consumerConfig/producerConfig）：
 
-1. `go get github.com/gomooth/mq-kafka@v0.7.0`；
+1. `go get github.com/gomooth/mq-kafka@latest`（取最新发版）；
 2. engines.go 消费注册块插在「新消费引擎注册块」NOTE 锚之前
    （import 行 `mqkafka "github.com/gomooth/mq-kafka"`）：
 
