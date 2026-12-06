@@ -17,7 +17,13 @@ import (
 
 // Command 执行一次性命令（-mode=cmd）：命令经 registry 装配清单登记。
 func Command(cnf Param) error {
-	if err := initialize(cnf); nil != err {
+	// 一次性解析配置落盘路径（远程 URL 仅此下载一次；与 Boot 同构）
+	localname, err := global.GetConfigFilename(cnf.ConfigFilename)
+	if err != nil {
+		return fmt.Errorf("resolve config file failed: %w", err)
+	}
+
+	if err := initialize(cnf, localname); nil != err {
 		return fmt.Errorf("initialize failed: %w", err)
 	}
 

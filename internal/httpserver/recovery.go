@@ -31,7 +31,8 @@ func Recovery() gin.HandlerFunc {
 		defer func() {
 			if r := recover(); r != nil {
 				if isQuietPanic(r) {
-					global.Log.Warn("http handler quiet panic",
+					// 静默族与同函数错误分支一致：带请求链路 ctx（trace_id 随行）
+					global.Log.WarnContext(c.Request.Context(), "http handler quiet panic",
 						"path", c.Request.URL.Path,
 						"panic", r,
 					)

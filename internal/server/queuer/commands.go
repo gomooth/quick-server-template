@@ -84,7 +84,9 @@ func runReplay(ctx context.Context, args map[string]string) error {
 		slog.WarnContext(ctx, "skip, get lock failed", "key", key, "err", err)
 		return nil
 	}
-	defer func() { _ = locker.UnLock(ctx, key) }()
+	// 解锁不得用已取消的命令 ctx（cmd.timeout 包裹后退出路径 ctx 已取消，
+	// 脚本调用失败即锁残留挡后续重放）——同 crontab 轮次教训先例
+	defer func() { _ = locker.UnLock(context.Background(), key) }()
 
 	switch target {
 	case "jobs":
@@ -154,7 +156,8 @@ func replayJob(ctx context.Context, name string) error {
 	if err := lk.Lock(ctx, key); err != nil {
 		return fmt.Errorf("replay job %q: it is running on another instance (lock %s): %w", name, key, err)
 	}
-	defer func() { _ = lk.UnLock(ctx, key) }()
+	// 解锁不得用已取消的命令 ctx（同上：防退出路径锁残留）
+	defer func() { _ = lk.UnLock(context.Background(), key) }()
 
 	for _, j := range registry.Jobs() {
 		if j.Name == name {

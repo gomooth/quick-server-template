@@ -61,9 +61,10 @@ func filterConsumers(engine string) []registry.Consumer {
 func (s *server) Start(ctx context.Context) error {
 	s.engine = normalizeEngine(config.Current().Consumer.Engine)
 
-	// 引擎合法性先行校验：非法值启动报错，不静默空转
-	if _, err := mqhelper.BuildEngine(s.engine); err != nil {
-		return err
+	// 引擎合法性先行校验：非法值启动报错，不静默空转（查表零构造——
+	// 构造校验会双重建连并弃置首例）
+	if !mqhelper.HasEngine(s.engine) {
+		return xerror.Errorf("consumer engine not registered: %s", s.engine)
 	}
 
 	entries := filterConsumers(s.engine)
@@ -103,13 +104,15 @@ func (s *server) Start(ctx context.Context) error {
 	// kafka 引擎标记在线状态：TTL 60s + 每 20s 续期（活进程不假阴；
 	// crash 残留由 TTL 自然过期——TTL 是兜底、续期是主径）
 	if s.engine == "kafka" {
+		online := false
 		if err := s.setRunStateFlag(ctx); err != nil {
 			slog.Warn("queuer online flag set failed", "err", err)
 		} else {
+			online = true
 			s.flagKeep = make(chan struct{})
 			go s.keepRunStateFlag()
 		}
-		slog.Info("queuer server started", "online", err == nil)
+		slog.Info("queuer server started", "online", online)
 	} else {
 		slog.Info("queuer server started")
 	}

@@ -49,9 +49,12 @@ func (s server) Start(_ context.Context) error {
 		slog.Warn("cronjob locker unavailable, jobs run without distributed lock (多实例部署需启用 locker)", "err", err)
 	}
 
-	// 经 registry 装配清单注册定时任务
+	// 经 registry 装配清单注册定时任务：表达式非法即启动失败（fail-loud）
+	// ——任务静默缺失是批处理假成功（运行态看似正常而该任务永不执行）
 	for _, j := range registry.Jobs() {
-		s.register(j)
+		if err := s.register(j); err != nil {
+			return err
+		}
 	}
 
 	s.c.Start()
@@ -59,7 +62,7 @@ func (s server) Start(_ context.Context) error {
 	return nil
 }
 
-func (s server) register(j registry.Job) {
+func (s server) register(j registry.Job) error {
 	// jobName：pkg FromCommandJob 第二参直传真名（旧 %T 前置修复退役）。
 	wrapper := job.NewCronJobWrapper(
 		job.WrapWithLogger(global.Log),
@@ -68,11 +71,11 @@ func (s server) register(j registry.Job) {
 
 	eid, err := s.c.AddJob(j.Spec, s.decorate(j.Name, wrapper.FromCommandJob(s.ctx, j.Name, funcJob{j.Run})))
 	if nil != err {
-		slog.Error("cronjob register failed", "name", j.Name, "err", err)
-		return
+		return xerror.Wrap(err, "cronjob register failed: "+j.Name)
 	}
 
 	slog.Info("cronjob register success", "name", j.Name, "entryID", int(eid))
+	return nil
 }
 
 // decorate 外层装饰器（裁定 #14）：pkg 包装链（重试/日志/失败落库/执行

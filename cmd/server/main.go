@@ -113,7 +113,7 @@ func main() {
 			Args:    flagCMDArgs,
 		}
 		if err := bootstrap.Command(cnf); err != nil {
-			log.Fatalf("boot command cmd failed: %+v\n", err.Error())
+			log.Fatalf("boot command cmd failed: %v\n", err)
 		}
 		return
 	}
@@ -139,10 +139,10 @@ func main() {
 	case "consumer":
 		cnf.RegisterServers = append(cnf.RegisterServers, bootstrap.InitServerTypeConsumer)
 	default:
-		log.Fatalf("boot failed: mode err. is %+v\n", flagMode)
+		log.Fatalf("boot failed: mode err. is %s\n", flagMode)
 	}
 
 	if err := bootstrap.Boot(cnf); err != nil {
-		log.Fatalf("boot failed: %+v\n", err.Error())
+		log.Fatalf("boot failed: %v\n", err)
 	}
 }

@@ -24,9 +24,10 @@ import (
 	"server-api/shared/lang"
 )
 
-func initialize(cnf Param) error {
-	// 加载配置
-	if err := global.ParseConfig(cnf.ConfigFilename); nil != err {
+func initialize(cnf Param, localname string) error {
+	// 加载配置（localname 由调用方一次解析：远程 URL 已下载落盘、显式
+	// 本地路径快速返回——此处不再二次解析）
+	if err := global.ParseConfig(localname); nil != err {
 		return fmt.Errorf("parser config file failed: %w", err)
 	}
 
@@ -59,7 +60,15 @@ func initialize(cnf Param) error {
 }
 
 func Boot(cnf Param) error {
-	if err := initialize(cnf); nil != err {
+	// 一次性解析配置落盘路径：远程 URL 仅此下载一次，后续 initialize/
+	// watcher/热重载统一走本地路径（重载读本地文件，不触发远程重下载
+	// ——回调若用原始 URL 会形成「事件→重下载→rename→新事件」循环）
+	localname, err := global.GetConfigFilename(cnf.ConfigFilename)
+	if err != nil {
+		return fmt.Errorf("resolve config file failed: %w", err)
+	}
+
+	if err := initialize(cnf, localname); nil != err {
 		return fmt.Errorf("initialize failed: %w", err)
 	}
 
@@ -71,19 +80,19 @@ func Boot(cnf Param) error {
 
 	// 初始化数据（迁移：分布式所有权，auto_migrate 门控）
 	if err := global.MigrateData(); err != nil {
-		return fmt.Errorf("migrate data failed: %w", err)
+		return failRelease(fmt.Errorf("migrate data failed: %w", err))
 	}
 
 	// 执行模块启动钩子（经装配清单登记，如 account 管理员种子）
 	for _, hook := range registry.BootHooks() {
 		if err := hook(ctx); err != nil {
-			return fmt.Errorf("boot hook failed: %w", err)
+			return failRelease(fmt.Errorf("boot hook failed: %w", err))
 		}
 	}
 
 	// 初始化语言包
 	if err := lang.Init(ctx); nil != err {
-		return xerror.Wrap(err, "lang init failed")
+		return failRelease(xerror.Wrap(err, "lang init failed"))
 	}
 
 	// 注册 apps
@@ -91,24 +100,18 @@ func Boot(cnf Param) error {
 		app.WithLogger(global.Log),
 	)
 
-	// 注册 配置文件监听器
+	// 注册 配置文件监听器（localname：Boot 头部已解析——watcher 监听本地
+	// 落盘文件，事件回调重读该文件；解析失败已在 Boot 头部 fail-loud）
 	if global.Config().App.WatchConfigEnabled {
 		slog.Debug("watch config file charge enabled")
-		localname, lerr := global.GetConfigFilename(cnf.ConfigFilename)
-		if lerr != nil {
-			// 文件名解析失败：不挂监听（吞错会让 Start 的「filename is empty」
-			// 报错远在启动之后才浮现，语义漂移）
-			slog.Warn("config watcher disabled: resolve filename failed", "err", lerr)
-		} else {
-			apps.Register(watcher.NewFileServer(ctx, localname, func(ev fsnotify.Event) error {
-				// 配置文件被修改/替换，则更新全局配置。
-				// 原子保存表现为 Write 或 Create（rename 落位），两者都触发重载
-				if ev.Op.Has(fsnotify.Write) || ev.Op.Has(fsnotify.Create) {
-					return reloadConfig(cnf.ConfigFilename)
-				}
-				return nil
-			}))
-		}
+		apps.Register(watcher.NewFileServer(ctx, localname, func(ev fsnotify.Event) error {
+			// 配置文件被修改/替换，则更新全局配置。
+			// 原子保存表现为 Write 或 Create（rename 落位），两者都触发重载
+			if ev.Op.Has(fsnotify.Write) || ev.Op.Has(fsnotify.Create) {
+				return reloadConfig(localname)
+			}
+			return nil
+		}))
 	}
 
 	// pprof 调试服务（[app].pprof_enabled 控制；默认 127.0.0.1:6060）
@@ -151,6 +154,18 @@ func Boot(cnf Param) error {
 		slog.Error("global release failed", "err", err)
 	}
 	return runErr
+}
+
+// failRelease 启动中段失败（迁移/钩子/语言包）先释放已初始化设施再返回
+// 原错误——与 Command 失败路径对称（OTLP 缓冲 span flush、DB/Redis 释放，
+// 而非依赖进程退出兜底）。Release 幂等，与 Run 之后的收尾释放共存安全。
+func failRelease(err error) error {
+	releaseCtx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
+	defer cancel()
+	if rerr := global.Release(releaseCtx); rerr != nil {
+		slog.Error("boot failure release failed", "err", rerr)
+	}
+	return err
 }
 
 // reloadConfig 重解析并 Swap：不可热重载段（构造期定型——端口监听/
