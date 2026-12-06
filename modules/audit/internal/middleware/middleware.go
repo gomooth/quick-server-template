@@ -174,9 +174,17 @@ func digestOf(c *gin.Context, rawQuery string, body []byte) string {
 		return sanitizeParams(rawQuery, nil)
 	}
 	if trimmed := bytes.TrimSpace(body); len(trimmed) > 0 && (trimmed[0] == '{' || trimmed[0] == '[') {
-		return sanitizeParams("", body)
+		// JSON 形态同段并入 query 快照（POST+query 混合参数的 query 部分
+		// 不丢——完整性：混合请求的审计行应含全部参数段）
+		return sanitizeParams(rawQuery, body)
 	}
-	return sanitizeParams(string(body), nil)
+	// k=v body 与 query 串同类同段：混合请求并入真实 rawQuery（query 段
+	// 不丢——与 JSON 分支同一完整性动机）
+	merged := string(body)
+	if rawQuery != "" {
+		merged = rawQuery + "&" + merged
+	}
+	return sanitizeParams(merged, nil)
 }
 
 // routeOf 路由模式优先（FullPath，可聚合）；未匹配路由（404）回退原始路径。
