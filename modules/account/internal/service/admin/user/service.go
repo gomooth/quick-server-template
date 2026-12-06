@@ -17,7 +17,7 @@ import (
 type Service struct{}
 
 // genresFromRequest 请求角色集转 DAO 入参：genre 0（RoleUser）是合法
-// 角色直通（空列表仍会被 DAO 拒绝——防误清角色语义不变）。
+// 角色直通；空列表由 request 校验与 DAO 双层拒绝（防误清角色）。
 func genresFromRequest(in []uint8) []int8 {
 	res := make([]int8, 0, len(in))
 	for _, genre := range in {
@@ -81,11 +81,6 @@ func (s *Service) Modify(ctx context.Context, id uint, in *ModifyRequest) (*Enti
 	record, err := dao.NewVWUser().First(ctx, id, "UserRoles")
 	if nil != err {
 		return nil, xerror.WrapWithXCode(err, ecode.ErrorRequestData)
-	}
-
-	roles := make([]int8, 0)
-	for _, role := range record.UserRoles {
-		roles = append(roles, int8(role.Genre))
 	}
 
 	// 修改名称

@@ -174,3 +174,13 @@ func TestRoleUserCrudLifecycle(t *testing.T) {
 	require.NoError(t, db.Raw("SELECT genre FROM user_roles WHERE user_id = ? ORDER BY genre", id2).Scan(&genres2).Error)
 	assert.Equal(t, []int8{int8(attr.RoleUser)}, genres2, "修改后角色应缩为仅 user")
 }
+
+// TestModifyRequestWithoutGenres 修改请求角色集校验：缺 genres 拒绝
+// （防「全删+空插」清空角色）；纯 RoleUser（genre 0）合法放行。
+func TestModifyRequestWithoutGenres(t *testing.T) {
+	missing := &ModifyRequest{Account: "acc", Nickname: "n", State: 1}
+	assert.Error(t, missing.Validate(), "缺 genres 的修改请求应被拒绝")
+
+	pure := &ModifyRequest{Account: "acc", Nickname: "n", State: 1, Genres: []uint8{0}}
+	assert.NoError(t, pure.Validate(), "纯 RoleUser（genre 0）应放行")
+}

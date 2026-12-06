@@ -5,6 +5,8 @@ import (
 
 	"github.com/gomooth/framework/dbquery"
 	"github.com/gomooth/utils/userutil"
+	"github.com/gomooth/xerror"
+	"github.com/gomooth/xerror/xcode"
 
 	"log"
 	"os"
@@ -169,4 +171,31 @@ func TestVWUserPaginateAccountLike(t *testing.T) {
 	if len(recs) == 1 {
 		assert.Equal(t, acc1, recs[0].Account)
 	}
+}
+
+// TestUpdateRejectsEmptyGenres Update 空角色列表拒绝（DAO 层防线）：
+// Update 事务是「全删角色 + 插入新集」，空切片直通即提交成功余 0 行
+// （角色静默清空）——与 Create 同口径在入口拒绝。
+func TestUpdateRejectsEmptyGenres(t *testing.T) {
+	ctx := context.Background()
+	account := "update-empty-genres"
+	db, err := global.Database().Get(DBName())
+	require.NoError(t, err)
+	db.Unscoped().Where("account = ?", account).Delete(&model.User{})
+
+	u := &model.User{Account: account, Nickname: "空角色拒绝", Password: "x", State: 1}
+	require.NoError(t, db.Create(u).Error)
+	require.NoError(t, db.Create(&model.UserRole{Genre: uint8(attr.RoleUser), UserID: u.ID}).Error)
+	t.Cleanup(func() {
+		db.Unscoped().Where("user_id = ?", u.ID).Delete(&model.UserRole{})
+		db.Unscoped().Where("account = ?", account).Delete(&model.User{})
+	})
+
+	err = NewUser().Update(ctx, u, []int8{})
+	assert.True(t, xerror.IsXCode(err, xcode.DBRequestParamError),
+		"空角色列表应在 DAO 层拒绝（DBRequestParamError），实际: %v", err)
+
+	var n int64
+	require.NoError(t, db.Model(&model.UserRole{}).Where("user_id = ?", u.ID).Count(&n).Error)
+	assert.EqualValues(t, 1, n, "拒绝后既有角色不得被清空")
 }
