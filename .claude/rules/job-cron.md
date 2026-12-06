@@ -19,11 +19,11 @@ paths:
 ```go
 // modules/example/module.go
 func (m *module) Register() {
-    // 定时任务示例：每 10 分钟执行
+    // 定时任务示例：每 10 分钟执行（业务入口在 internal/core）
     registry.RegisterJob(registry.Job{
         Name: "example.simple",
         Spec: "*/10 * * * *",
-        Run:  RunExample,
+        Run:  core.RunExample,
     })
 
     // 一次性命令示例：-mode=cmd -cmd.name=example-simple -cmd.args=ver:v1
