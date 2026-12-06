@@ -6,6 +6,22 @@
 ## Usage
 
 ```shell
+# 一条命令初始化（推荐）：克隆 + git 重立 + 装自基线 + 配置拷贝 + 编译自检
+mooth init server-api
+cd server-api
+
+# 也可在空目录内初始化（当前目录形态）
+mkdir my-project && cd my-project && mooth init
+```
+
+init 后（remote 留白由你接入）：`docker compose up -d`（登录依赖 Redis）→
+`make build && ./main`。命令细节见
+[mooth 文档](https://github.com/gomooth/mooth/tree/main/docs)。
+
+<details>
+<summary>无 mooth / 离线时的手工备选</summary>
+
+```shell
 git clone --depth=1 -b main https://github.com/gomooth/quick-server-template.git server-api
 
 cd server-api
@@ -18,6 +34,10 @@ git add .
 git commit -m "init"
 git push -u origin main
 ```
+
+手工形态没有装自基线记录（`.mooth-origin`）——首次 `mooth upgrade-template`
+会走首跑对拍补建基线。
+</details>
 
 ## 编译
 

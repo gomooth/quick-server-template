@@ -1,6 +1,6 @@
 ---
 name: mooth
-description: 何时使用：要用 mooth 脚手架在本仓生成代码——新建领域模块（new-module）、给既有模块补面（add-face）、面内生成业务域 API（gen-api）、从 SQL 生成数据层五件套（gen-repo）、模块内追加消费者/生产者/定时任务/一次性命令（add-consumer/add-producer/add-job/add-cmd，--engine 非 redis 连带启用引擎接线）、模块退役删除（remove-module）、装配清单重生成（regen-manifest）、市场成品模块安装与升级（add-module/upgrade-module）。触发词：脚手架、代码生成、新模块、加面/补面、生成 API、生成 dao/model、加消费者、加生产者、加任务、加命令、删模块、删掉重来、模块退役、修清单、清单损坏、装模块、升级模块、市场模块、mooth、体检、doctor、版本漂移、mooth 报错。
+description: 何时使用：要用 mooth 脚手架在本仓生成代码——新建领域模块（new-module）、给既有模块补面（add-face）、面内生成业务域 API（gen-api）、从 SQL 生成数据层五件套（gen-repo）、模块内追加消费者/生产者/定时任务/一次性命令（add-consumer/add-producer/add-job/add-cmd，--engine 非 redis 连带启用引擎接线）、模块退役删除（remove-module）、装配清单重生成（regen-manifest）、市场成品模块安装与升级（add-module/upgrade-module）；或要从零初始化一个基于本模板的新项目（init，仓外命令——在模板仓之外执行）。触发词：脚手架、代码生成、新模块、加面/补面、生成 API、生成 dao/model、加消费者、加生产者、加任务、加命令、删模块、删掉重来、模块退役、修清单、清单损坏、装模块、升级模块、市场模块、初始化项目、起新项目、从模板建项目、mooth、体检、doctor、版本漂移、mooth 报错。
 ---
 
 # mooth 脚手架使用
@@ -13,6 +13,9 @@ mooth 是本模板配套的代码生成 CLI（独立仓 gomooth/mooth，与模�
 
 - **一律带 `--no-interactive`**：非交互环境缺参直接报错并给出完整可粘贴命令示例，
   不进 huh 交互表单（挂死风险零）。
+- **`mooth init` 是唯一的仓外命令**：在模板仓之外执行（无前置对拍、无必填参——
+  空目录形态即 `mooth init`，不须 `--no-interactive`）；目标目录须为空，编译自检
+  已内置、无生成后收尾。
 - **上手与排障第一步 `mooth doctor`**（模板仓根执行，只读零写入；`--json` 输出
   稳定 schema 供机器消费）：版本配套 / config 完整性 / 引擎接线 / 编译一次看清，
   fail 时退出码 1。
@@ -24,6 +27,7 @@ mooth 是本模板配套的代码生成 CLI（独立仓 gomooth/mooth，与模�
 
 | 需求 | 命令 |
 |------|------|
+| 从零起新项目（仓外命令，本仓尚不存在时） | `mooth init <目录>`（空目录亦可；`--tag` 钉版、`--branch` 走分支、`--source` 离线；详见 references/init.md） |
 | 新领域（新模块树） | `mooth new-module <n> --faces user,admin` |
 | 既有模块加面 | `mooth add-face <n> --face consumer` |
 | 模块加消费者（topic 级） | `mooth add-consumer <m> --topic <topic> [--engine kafka] [--kafka-group <g>]` |

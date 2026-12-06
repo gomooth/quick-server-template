@@ -29,7 +29,8 @@ make hooks                    # 启用 pre-commit 本地闸（可选，一次性
 ./main -mode=cmd -cmd.name=example-simple -cmd.args=key1:value1
 ./main -version               # 查看版本
 
-# 新增业务模块（脚手架，独立仓 gomooth/mooth）
+# 项目初始化与模块脚手架（独立仓 gomooth/mooth）
+mooth init server-api                 # 从零初始化项目（克隆模板+立装自基线；空目录亦可、仓外命令）
 mooth new-module <name> --faces user,admin,job
 # 模块内追加（topic/任务/命令粒度；--engine 非 redis 时自动连带启用引擎接线：
 # go get + engines.go 注册块 + tidy + 配置段，接线后 go build && go test 验证）
@@ -43,7 +44,7 @@ mooth add-module rbac                 # 从市场仓装成品模块（详见 doc
 mooth upgrade-module rbac             # 升级已装市场模块（判脏+失败恢复；脏树出路 --merge/--force）
 mooth upgrade-template                # 升级模板平台（三方合并护本地修改；首跑自举建基线，详见 docs/upgrade-template.md）
 mooth regen-manifest                  # 清单损坏/漂移修复（幂等可重跑）
-# mooth 全量用法（十命令、生成后收尾、验证闭环）见 .claude/skills/mooth/，AI 自动触发或 /mooth
+# mooth 全量用法（十一命令、生成后收尾、验证闭环）见 .claude/skills/mooth/，AI 自动触发或 /mooth
 # 配置
 # 配置文件：storage/config/config.toml
 # 远程配置：./main -conf=https://www.domain.com/app/config.toml

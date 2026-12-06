@@ -1,4 +1,4 @@
-# 快速创建模块（从 clone 到第一个业务闭环）
+# 快速创建模块（从初始化到第一个业务闭环）
 
 外部用户从拿到本模板到第一个业务闭环（建模块→建表→出 API→挂鉴权→验证）的完整旅程。
 命令参数与行为细节见 [mooth 命令文档](https://github.com/gomooth/mooth/tree/main/docs)，
@@ -17,11 +17,13 @@ mooth v0.2.0 起每条生成命令自带防线，出错时报错直接给出可�
 ## 旅程地图
 
 ```text
-clone ─→ cp config ─→ mooth doctor ─→ new-module ─→ gen-repo ─→ gen-api ─→ add-ons ─→ build/test ─→ (退役)
+mooth init ─→ doctor ─→ new-module ─→ gen-repo ─→ gen-api ─→ add-ons ─→ build/test ─→ (退役)
 ```
 
-1. **clone 与配置**：`git clone` 后 `cp storage/config/config.example.toml storage/config/config.toml`，
-   改数据库连接等参数（fresh clone 没有 config.toml——它在 .gitignore 里，属部署环境文件）。
+1. **初始化**：`mooth init server-api`——克隆模板（缺省最新 tag）、重立 git（分支
+   main）、拷贝 `storage/config/config.toml`（自 example）、立装自基线并编译自检，
+   一条命令完成；改数据库连接等参数（config.toml 属部署环境文件，不入 git）。
+   离线用 `--source` 指向本地模板仓克隆；无 mooth 的手工备选见仓库 README。
 2. **体检**：`mooth doctor`——模板仓根执行，六项检查一次看清（mooth 的安装见
    [INSTALL](https://github.com/gomooth/mooth/blob/main/docs/INSTALL.md)）（config 缺失会以 ⚠️ 指路
    cp，不阻断）。装好 mooth 后的固定第一步。
