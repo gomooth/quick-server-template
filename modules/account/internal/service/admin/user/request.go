@@ -27,6 +27,9 @@ func (in *CreateRequest) Validate() error {
 	if len(in.Password) == 0 {
 		return xerror.New("密码不能为空")
 	}
+	if len(in.Password) < 6 {
+		return xerror.New("密码长度不能少于 6 位")
+	}
 
 	return nil
 }
@@ -51,6 +54,10 @@ func (in *ModifyRequest) Validate() error {
 	// （DAO 层同口径兜底，双防线）
 	if len(in.Genres) == 0 {
 		return xerror.New("角色不能为空")
+	}
+	// 密码可选（不修改不带）；非空时与建用户同口径 ≥6
+	if len(in.Password) > 0 && len(in.Password) < 6 {
+		return xerror.New("密码长度不能少于 6 位")
 	}
 
 	return nil

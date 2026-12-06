@@ -95,3 +95,30 @@ func TestUploadPublicBase64NonPicturesRejected(t *testing.T) {
 	})
 	require.Error(t, err, "非 pictures 的 Base64 上传应显式报错（不得返回未写入的 URL）")
 }
+
+// TestBase64RequestSizeLimit base64 通道解码尺寸上限（10MB）：解码后
+// 超限即拒绝——无上限时一张解压炸弹图可打满内存（AdminGuard 保护面内
+// 风险收敛）。
+func TestBase64RequestSizeLimit(t *testing.T) {
+	big := strings.Repeat("QUFB", 3495254) // 解码后 10485762B > 10MiB
+	req := &Base64Request{Genre: "pictures", Filename: "a.png", Format: "image/png", Data: big}
+	assert.Error(t, req.Validate(), "解码后超 10MB 的 base64 内容应被拒绝")
+
+	small := &Base64Request{Genre: "pictures", Filename: "a.png", Format: "image/png", Data: "QUFB"}
+	assert.NoError(t, small.Validate(), "小内容应放行")
+}
+
+// TestBase64ExactLimitAllowed 恰 10MiB 的合法载荷放行：DecodedLen 对
+// d%3==1 形态高估 2 字节（padding 预扣）——预判不得误拒边界内载荷
+// （上限语义按实际解码字节数）。
+func TestBase64ExactLimitAllowed(t *testing.T) {
+	payload := bytes.Repeat([]byte{0xFF}, 10<<20) // 恰 10MiB，%3==1 形态
+	data := base64.StdEncoding.EncodeToString(payload)
+
+	req := &Base64Request{Genre: "pictures", Filename: "a.png", Format: "image/png", Data: data}
+	assert.NoError(t, req.Validate(), "恰 10MiB（解码后实际字节数）的载荷应放行")
+
+	decoded, err := base64.StdEncoding.DecodeString(data)
+	require.NoError(t, err)
+	require.Len(t, decoded, 10<<20, "构造自证：解码后恰 10MiB")
+}

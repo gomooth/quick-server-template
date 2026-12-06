@@ -47,10 +47,12 @@ func (s *Service) Paginate(ctx context.Context, in *PaginateRequest) ([]*Entity,
 }
 
 func (s *Service) Create(ctx context.Context, in *CreateRequest) (*Entity, error) {
-	// 判断重复
-	_, err := dao.NewVWUser().FirstByAccount(ctx, in.Account)
-	if nil == err || !xerror.IsXCode(err, xcode.DBRecordNotFound) {
-		return nil, xerror.WrapWithXCode(err, ecode.ErrorRecordExist)
+	// 判断重复：命中（err==nil）才折叠「已存在」；其余 DB 错误原样上抛
+	//（连接故障误报「数据已存在」误导排障）
+	if _, err := dao.NewVWUser().FirstByAccount(ctx, in.Account); err == nil {
+		return nil, xerror.NewXCode(ecode.ErrorRecordExist)
+	} else if !xerror.IsXCode(err, xcode.DBRecordNotFound) {
+		return nil, err
 	}
 
 	pwd, err := userutil.Sum(in.Password)
@@ -87,8 +89,10 @@ func (s *Service) Modify(ctx context.Context, id uint, in *ModifyRequest) (*Enti
 	if record.Account != in.Account {
 		// 判断重复
 		_, err := dao.NewVWUser().FirstByAccount(ctx, in.Account)
-		if nil == err || !xerror.IsXCode(err, xcode.DBRecordNotFound) {
-			return nil, xerror.WrapWithXCode(err, ecode.ErrorRecordExist)
+		if err == nil {
+			return nil, xerror.NewXCode(ecode.ErrorRecordExist)
+		} else if !xerror.IsXCode(err, xcode.DBRecordNotFound) {
+			return nil, err
 		}
 
 		record.Account = in.Account

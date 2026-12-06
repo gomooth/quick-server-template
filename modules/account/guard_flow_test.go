@@ -436,7 +436,7 @@ func TestLogoutRevokesRefresh(t *testing.T) {
 
 // TestAccessCrossFaceRejected 访问令牌面绑定：token 携带签发面 face claim，
 // 守卫校验面匹配——admin 面签发的 access token 打用户端口受保护路由应 401
-//（Roles 恒含 RoleUser 使角色段天然放行，面绑定是唯一防线）；对称方向
+// （Roles 恒含 RoleUser 使角色段天然放行，面绑定是唯一防线）；对称方向
 // user token 打 admin 端口由角色段+面绑定双保险同 401。
 func TestAccessCrossFaceRejected(t *testing.T) {
 	flushLoginRateLimitKeys(t)

@@ -184,3 +184,19 @@ func TestModifyRequestWithoutGenres(t *testing.T) {
 	pure := &ModifyRequest{Account: "acc", Nickname: "n", State: 1, Genres: []uint8{0}}
 	assert.NoError(t, pure.Validate(), "纯 RoleUser（genre 0）应放行")
 }
+
+// TestAdminPasswordMinLength 管理端建/改用户密码长度下限（对齐用户侧
+// ≥6：同密码资产两端校验口径一致，admin 通道不再可落 1 位密码）。
+func TestAdminPasswordMinLength(t *testing.T) {
+	create := &CreateRequest{Account: "acc", Nickname: "n", Password: "123", Genres: []uint8{0}}
+	assert.Error(t, create.Validate(), "建用户短密码应被拒绝")
+
+	modify := &ModifyRequest{Account: "acc", Nickname: "n", State: 1, Genres: []uint8{0}, Password: "123"}
+	assert.Error(t, modify.Validate(), "改用户短密码应被拒绝（密码非空时同口径）")
+
+	modifySkip := &ModifyRequest{Account: "acc", Nickname: "n", State: 1, Genres: []uint8{0}}
+	assert.NoError(t, modifySkip.Validate(), "改用户不带密码（不修改）应放行")
+
+	ok := &CreateRequest{Account: "acc", Nickname: "n", Password: "123456", Genres: []uint8{0}}
+	assert.NoError(t, ok.Validate(), "六位密码应放行")
+}

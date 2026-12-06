@@ -54,6 +54,10 @@ func (s *Service) Login(ctx context.Context, sess *Session, in *CreateTokenReque
 
 	user, err := dao.NewVWUser().FirstByAccount(ctx, in.Account, "UserRoles")
 	if err != nil {
+		// DB 故障与凭证错误对外同形（401 防枚举不破）；日志区分供排障
+		if !xerror.IsXCode(err, xcode.DBRecordNotFound) {
+			slog.ErrorContext(ctx, "login account lookup failed (folded as auth failure)", "err", err)
+		}
 		return nil, xerror.WrapWithXCode(err, ecode.ErrorAuthParams)
 	}
 
@@ -248,7 +252,10 @@ func (s *Service) ChangePwd(ctx context.Context, sess *Session, in *ChangePwdReq
 		return xerror.WrapWithXCode(err, ecode.ErrorHandleFailed)
 	}
 
-	_ = s.Logout(ctx, sess)
+	// 改密成功后清会话失败仅告警（改密已成功，清会话失败不回滚凭据变更）
+	if err := s.Logout(ctx, sess); err != nil {
+		slog.WarnContext(ctx, "logout sessions after password change failed", "err", err)
+	}
 	return nil
 }
 

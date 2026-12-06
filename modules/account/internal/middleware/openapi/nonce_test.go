@@ -238,3 +238,23 @@ func TestAuthWithoutSignSkipsSignHeaderRequirement(t *testing.T) {
 	defer resp2.Body.Close()
 	assert.Equal(t, http.StatusBadRequest, resp2.StatusCode, "轻链仍要求 App-Id（MissRequired 400 口径）")
 }
+
+// TestNonceGuardSharedInstance Guard() 各链的查重器共享单例：auth 中
+// newNonceGuard 每次构造新实例（Redis 形态键空间天然共享无碍；内存
+// 降级形态查重集按路由组碎片化——同 nonce 跨组重放可过）。共享单例
+// 后内存集跨链生效；注入缝 newNonceGuardWith 仍产独立实例（既有内存
+// 语义用例不撞单例态）。
+func TestNonceGuardSharedInstance(t *testing.T) {
+	// 单例复位缝：本用例写入共享态（Redis 键/内存条目），复位防跨用例
+	// 与复跑迭代的单例形态漂移
+	t.Cleanup(resetNonceGuardForTest)
+
+	g1, g2 := newNonceGuard(), newNonceGuard()
+	assert.Same(t, g1, g2, "Guard() 各链的查重器应共享单例")
+
+	// 行为级：共享集跨「链」生效（nonce 取纳秒唯一值，复跑迭代不串）
+	nonce := fmt.Sprintf("shared-probe-%d", time.Now().UnixNano())
+	ctx := context.Background()
+	assert.True(t, g1.seen(ctx, "shared-app", nonce), "首见放行")
+	assert.False(t, g2.seen(ctx, "shared-app", nonce), "跨链重放应拒绝（共享查重集）")
+}

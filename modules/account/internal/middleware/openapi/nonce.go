@@ -29,14 +29,27 @@ type nonceGuard struct {
 	nowFn func() time.Time
 }
 
-// newNonceGuard 构造查重器（探全局 Redis：启用 → Redis 查重——多实例
-// 精确；未启用 → 内存 seen-set，单实例窗口内仍防重放）。
+// newNonceGuard 构造查重器（共享单例：auth 链每次 Guard() 调用本函数——
+// Redis 形态键空间天然共享；内存降级形态查重集经单例跨链共享，同
+// nonce 跨路由组重放可拒。探全局 Redis：启用 → Redis 查重（多实例精确）；
+// 未启用 → 内存 seen-set。测试注入走 newNonceGuardWith（独立实例）。
+var (
+	nonceSharedMu    sync.Mutex
+	nonceSharedGuard *nonceGuard
+)
+
 func newNonceGuard() *nonceGuard {
-	client, err := global.RedisClient()
-	if err != nil {
-		return newNonceGuardWith(nil)
+	nonceSharedMu.Lock()
+	defer nonceSharedMu.Unlock()
+	if nonceSharedGuard == nil {
+		client, err := global.RedisClient()
+		if err != nil {
+			nonceSharedGuard = newNonceGuardWith(nil)
+		} else {
+			nonceSharedGuard = newNonceGuardWith(client)
+		}
 	}
-	return newNonceGuardWith(client)
+	return nonceSharedGuard
 }
 
 // newNonceGuardWith 客户端注入缝（nil → 内存 seen-set；测试注入 miniredis）。
@@ -79,4 +92,12 @@ func (g *nonceGuard) seen(ctx context.Context, appID, nonce string) bool {
 	}
 	g.seenMem[key] = now.Add(nonceTTL)
 	return true
+}
+
+// resetNonceGuardForTest 复位查重器共享单例（测试专用：内存态单例形态
+// 的单测隔离缝，先例 mqhelper.UnregisterEngineForTest；生产禁用）。
+func resetNonceGuardForTest() {
+	nonceSharedMu.Lock()
+	defer nonceSharedMu.Unlock()
+	nonceSharedGuard = nil
 }
