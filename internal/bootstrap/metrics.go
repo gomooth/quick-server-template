@@ -3,7 +3,9 @@ package bootstrap
 import (
 	"context"
 	"errors"
+	"fmt"
 	"log/slog"
+	"net"
 	"net/http"
 	"time"
 
@@ -32,8 +34,14 @@ func (s *metricsServer) Start(_ context.Context) error {
 
 	s.server = &http.Server{Addr: s.addr, Handler: s.handler, ReadHeaderTimeout: 10 * time.Second}
 
+	// 同步绑定（与端口运行器同构）：失败属启动期错误当场返回
+	ln, err := net.Listen("tcp", s.addr)
+	if err != nil {
+		return fmt.Errorf("metrics listen %s failed: %w", s.addr, err)
+	}
+
 	go func() {
-		if err := s.server.ListenAndServe(); err != nil && !errors.Is(err, http.ErrServerClosed) {
+		if err := s.server.Serve(ln); err != nil && !errors.Is(err, http.ErrServerClosed) {
 			httpserver.ReportStartError("metrics", err)
 		}
 	}()

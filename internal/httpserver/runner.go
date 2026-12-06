@@ -3,7 +3,9 @@ package httpserver
 import (
 	"context"
 	"errors"
+	"fmt"
 	"log/slog"
+	"net"
 	"net/http"
 	"strings"
 	"time"
@@ -34,8 +36,10 @@ func NewRunner(name string, port registry.Port, addr string, setup func(*gin.Eng
 	}
 }
 
-// Start 启动端口：校验配置 → 组装引擎 → 挂载路由 → 异步监听。
-// 运行期监听错误经 ReportStartError 上报（触发全进程优雅关闭）。
+// Start 启动端口：校验配置 → 组装引擎 → 挂载路由 → 同步绑定 → 异步服务。
+// 绑定失败（地址占用等）属启动期错误当场返回；运行期 Serve 错误经
+// ReportStartError 上报（触发全进程优雅关闭）。「listening」日志在绑定
+// 成功后才打——调用方拿到 nil 返回即可确定端口已在accept。
 func (r *Runner) Start() error {
 	addr := strings.TrimSpace(r.addr)
 	if len(addr) == 0 {
@@ -51,9 +55,6 @@ func (r *Runner) Start() error {
 		mount(engine)
 	}
 
-	slog.Info(r.name+" listening and serving HTTP", "addr", addr)
-	slog.Info(r.name + " starting...")
-
 	r.server = &http.Server{
 		Addr:    addr,
 		Handler: engine,
@@ -61,8 +62,17 @@ func (r *Runner) Start() error {
 		ReadHeaderTimeout: 10 * time.Second,
 	}
 
+	// 同步绑定：失败即启动失败（fail-loud），不再延到异步上报路径
+	ln, err := net.Listen("tcp", addr)
+	if err != nil {
+		return fmt.Errorf("%s listen %s failed: %w", r.name, addr, err)
+	}
+
+	slog.Info(r.name+" listening and serving HTTP", "addr", addr)
+	slog.Info(r.name + " starting...")
+
 	go func() {
-		if err := r.server.ListenAndServe(); err != nil && !errors.Is(err, http.ErrServerClosed) {
+		if err := r.server.Serve(ln); err != nil && !errors.Is(err, http.ErrServerClosed) {
 			ReportStartError(r.name, err)
 		}
 	}()

@@ -3,7 +3,9 @@ package bootstrap
 import (
 	"context"
 	"errors"
+	"fmt"
 	"log/slog"
+	"net"
 	"net/http"
 	"net/http/pprof"
 	"time"
@@ -43,8 +45,14 @@ func (s *pprofServer) Start(_ context.Context) error {
 
 	s.server = &http.Server{Addr: s.addr, Handler: newPProfMux(), ReadHeaderTimeout: 10 * time.Second}
 
+	// 同步绑定（与端口运行器同构）：失败属启动期错误当场返回
+	ln, err := net.Listen("tcp", s.addr)
+	if err != nil {
+		return fmt.Errorf("pprof listen %s failed: %w", s.addr, err)
+	}
+
 	go func() {
-		if err := s.server.ListenAndServe(); err != nil && !errors.Is(err, http.ErrServerClosed) {
+		if err := s.server.Serve(ln); err != nil && !errors.Is(err, http.ErrServerClosed) {
 			httpserver.ReportStartError("pprof", err)
 		}
 	}()

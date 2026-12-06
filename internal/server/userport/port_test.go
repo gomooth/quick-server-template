@@ -23,10 +23,10 @@ import (
 // setup_test 的消费验证形态，userport 增加真实起停（薄壳端口的全部
 // 职责即此组合）。
 //
-// 端口竞窗定性：testhelper.FreePort 是探测-释放-再绑定形态（TOCTOU）——
-// 全量并发跑多测试二进制时，释放到再绑定之间端口可被其他进程抢占，本
-// 用例端口绑定会瞬态红（1/2 次）；单包隔离跑恒绿，非产品缺陷。处置
-// 指引：重跑或隔离该包（go test ./internal/server/userport/）。
+// 端口就绪语义：Runner.Start 同步绑定——历史形态是异步绑定竞窗（Start
+// 返回 nil 时监听尚未发生，紧随的探针请求可吃 connection refused，全量
+// 并发负载下偶发红，曾误诊为 FreePort 端口抢占）。同步绑定后调用方拿到
+// nil 返回即可确定端口已在 accept，竞窗根除。
 func TestUserPortServesRoutesAndFaceMiddleware(t *testing.T) {
 	require.NoError(t, testhelper.SetupTest(), "测试配置装载失败")
 	t.Cleanup(registry.ResetForTest)
