@@ -74,6 +74,10 @@ func Init(ctx context.Context) error {
 		}
 	}
 
+	// 终态定型后 matcher 一次构建入缓存（归一/检测路径复用，稳态零
+	// 分配；切片此后重装时 matcherFor 自判失效重建）
+	matcherFor(supportedLanguages)
+
 	return nil
 }
 
