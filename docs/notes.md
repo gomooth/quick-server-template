@@ -25,6 +25,7 @@
 - **审计容忍丢条**：异步批量落库，缓冲满即丢弃（原子计数、每 256 次告警一条，首条即告警）；落库失败即丢批（逐批 error 日志、无计数），均不反压业务——审计不是强一致账本，强合规项目自行加密落库（守护测试：`TestWriterDropWhenFull`、`TestWriterTickerFlush`、`TestAuditFlushOnRelease`、`TestAuditFlushRespectsCtx`）
 - **存量 `failed_jobs` 记录不可按名重放**：修复前落库的 `JobName` 为常量 `crontab.funcJob`（所有 job 包同一适配器），按名无法定位原任务；修复后落库为 registry 真名（只保增量）（守护测试：`TestFailedSaverForBindsJobName`、`TestReplayJobTriggersByName`）
 - **cron 锁 TTL 语义**：gomooth/locker v0.2.0 redislock TTL=30s + 看门狗 10s 续期——持有者存活不过期（超长任务安全）、崩溃 ≤30s 释放，无需人工清理崩溃残留锁（未守护）
+- **分块上传**：管理端分块上传的块编号从 0 起——`uploader-chunk-number` 首块为 0、末块为 `uploader-chunks-total - 1`（与 huge-uploader 的约定一致，无需前端额外配置）（守护测试：`TestChunkRequestValidateAcceptsZeroBasedRange`、`TestFinalizeChunkMergesZeroBasedChunks`）；分块数上限 100（守护测试：`TestChunkRequestValidateAcceptsUpperBounds`、`TestChunkRequestValidateRejectsOutOfRange`）；单块大小受请求体上限约束（`[server].max_body_bytes`，缺省 10MiB）——前端库 huge-uploader 缺省分块 10,000,000 字节，在缺省上限内（未守护）；合并后的文件上限 200MiB（守护测试：`TestFinalizeChunkRejectsOversizedResult`）；合并由末块触发，缺块时报「分块未上传完整」，补齐后重发末块即触发合并（守护测试：`TestFinalizeChunkRetriesAfterMissingChunks`）；客户端对同一文件应串行上传——服务端不对同一 FileId 的并发合并加互斥（未守护）
 
 ## 性能提醒
 

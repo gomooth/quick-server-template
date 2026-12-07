@@ -83,8 +83,8 @@ func (u *user) Update(ctx context.Context, record *model.User, genres []int8) er
 	if record.ID == 0 {
 		return xerror.NewXCode(xcode.DBRecordNotFound)
 	}
-	// 空角色列表拒绝：Update 事务是「全删 + 插新集」，空切片直通即
-	// 静默清空该用户全部角色——与 Create 同口径
+	// 空角色列表拒绝：角色按差集同步，空切片直通即静默清空该用户全部
+	// 角色——与 Create 同口径（syncUserRoles 内同口径兜底）
 	if len(genres) == 0 {
 		return xerror.NewXCode(xcode.DBRequestParamError)
 	}
@@ -94,26 +94,56 @@ func (u *user) Update(ctx context.Context, record *model.User, genres []int8) er
 			return xerror.WrapWithXCode(err, xcode.DBFailed)
 		}
 
-		// 清空角色
-		if err := tx.Model(model.UserRole{}).Unscoped().
-			Where("user_id = ?", record.ID).Delete(&model.UserRole{}).Error; err != nil {
+		return syncUserRoles(tx, record.ID, genres)
+	})
+}
+
+// syncUserRoles 按目标角色集差集同步用户的角色行：未软删且角色在目标集内的
+// 既有绑定保留（主键不变）；软删的与目标集之外的行按主键硬删；目标集里
+// 缺少的插入。genres 去重后为空即拒绝（直通即清空该用户全部角色）。
+func syncUserRoles(tx *gorm.DB, userID uint, genres []int8) error {
+	wanted := make(map[uint8]struct{}, len(genres))
+	for _, genre := range genres {
+		wanted[uint8(genre)] = struct{}{}
+	}
+	if len(wanted) == 0 {
+		return xerror.NewXCode(xcode.DBRequestParamError)
+	}
+
+	var rows []model.UserRole
+	if err := tx.Unscoped().Where("user_id = ?", userID).Find(&rows).Error; err != nil {
+		return xerror.WrapWithXCode(err, xcode.DBFailed)
+	}
+
+	// 先删后插：软删行与待插行共用 (genre, user_id) 唯一键，顺序反了会撞唯一索引
+	staleIDs := make([]uint, 0, len(rows))
+	for _, row := range rows {
+		if _, ok := wanted[row.Genre]; ok && !row.DeletedAt.Valid {
+			delete(wanted, row.Genre) // 既有有效绑定：保留，主键不变
+			continue
+		}
+		staleIDs = append(staleIDs, row.ID)
+	}
+	if len(staleIDs) > 0 {
+		if err := tx.Unscoped().Where("id IN ?", staleIDs).Delete(&model.UserRole{}).Error; err != nil {
 			return xerror.WrapWithXCode(err, xcode.DBFailed)
 		}
+	}
 
-		// 写角色
-		roles := make([]*model.UserRole, 0)
-		for _, genre := range genres {
+	if len(wanted) > 0 {
+		roles := make([]*model.UserRole, 0, len(wanted))
+		for genre := range wanted {
 			roles = append(roles, &model.UserRole{
-				Genre:  uint8(genre),
-				UserID: record.ID,
+				Genre:  genre,
+				UserID: userID,
 			})
 		}
 		if err := tx.CreateInBatches(roles, 100).Error; err != nil {
 			return xerror.WrapWithXCode(err, xcode.DBFailed)
 		}
+	}
 
-		return nil
-	})
+	return nil
 }
 
 func (u *user) CreateAndBindThirdUser(ctx context.Context, genres []int8, record *model.User, stat *model.UserStat, thirdUserID uint) error {

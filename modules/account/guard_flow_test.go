@@ -35,15 +35,8 @@ func createGuardFlowUser(t *testing.T, account, password, nickname string, role 
 	t.Helper()
 	ctx := context.Background()
 	require.NoError(t, migrate(ctx))
-	db, _ := global.Database().Get("platform")
 	cleanup := func() {
-		var ids []uint
-		db.Unscoped().Model(&model.User{}).Where("account = ?", account).Pluck("id", &ids)
-		if len(ids) > 0 {
-			db.Unscoped().Where("user_id IN ?", ids).Delete(&model.UserRole{})
-			db.Unscoped().Where("user_id IN ?", ids).Delete(&model.UserStat{})
-			db.Unscoped().Where("id IN ?", ids).Delete(&model.User{})
-		}
+		require.NoError(t, dao.RemoveUserByAccountForTest(account))
 	}
 	cleanup()
 	t.Cleanup(cleanup)
@@ -76,7 +69,8 @@ func TestAdminGuardFlow(t *testing.T) {
 		t.Skip("redis 未启用（sqlite 开箱形态）——本用例需有状态会话 store")
 	}
 	loginAccount := "admin-guard-flow-test@t.com"
-	// CurrentRole() 读 CheckedGenre（admin 登录校验 RoleSuper）
+	// 管理端登录资格以用户持有的角色行为准（不读 CheckedGenre——它只是
+	// 展示用的当前选择角色）：须绑定 RoleSuper 角色行
 	createGuardFlowUser(t, loginAccount, "guard-pass-123", "守卫链测试", int8(RoleSuper))
 
 	gin.SetMode(gin.TestMode)

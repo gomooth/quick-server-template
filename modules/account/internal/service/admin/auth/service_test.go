@@ -68,7 +68,7 @@ func TestAdminLoginGateInjection(t *testing.T) {
 			Nickname:     "闸测试",
 			Password:     pwdHash,
 			State:        1,
-			CheckedGenre: uint8(genre), // CurrentRole() 读 checked_genre（对齐 seed 先例）
+			CheckedGenre: uint8(genre), // 展示用的当前选择角色（CurrentRole() 读它）；登录资格查角色行，不读它
 		}
 		stat := &model.UserStat{FromPlatformID: attr.UserFromPlatformAccount}
 		require.NoError(t, dao.NewUser().Create(ctx, []int8{int8(genre)}, record, stat))

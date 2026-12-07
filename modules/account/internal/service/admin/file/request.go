@@ -24,9 +24,15 @@ func (in *UploadRequest) Validate() error {
 		return xerror.New("请选择上传文件")
 	}
 
-	ext := strings.ToLower(path.Ext(in.File.Filename))
+	return validateUploadType(in.Genre, in.File.Filename)
+}
 
-	switch in.Genre {
+// validateUploadType 文件类型与扩展名白名单：简单上传与分块上传共用（分块
+// 通道曾缺这一道——任意类型、任意扩展名都能经合并落进对外静态目录）。
+func validateUploadType(genre, filename string) error {
+	ext := strings.ToLower(path.Ext(filename))
+
+	switch genre {
 	case "pictures":
 		if ext != ".png" && ext != ".jpg" && ext != ".jpeg" && ext != ".gif" {
 			return xerror.New("图片格式不对")
@@ -105,16 +111,23 @@ type ChunkRequest struct {
 	ChunkNumber int
 }
 
+// maxChunkCount 单次上传的分块数上限（总块数取自请求头，须封顶）。
+const maxChunkCount = 100
+
+// Validate 分块参数校验。块编号从 0 起：首块为 0、末块为 ChunksTotal-1
+// （与前端库 huge-uploader 的约定一致），合并也按 chunk-0 起逐块读取。
 func (in *ChunkRequest) Validate() error {
 	if in.File == nil {
 		return xerror.New("请选择上传文件")
 	}
 
-	if in.FileId == 0 || in.ChunksTotal == 0 || in.ChunkNumber == 0 {
+	if in.FileId == 0 ||
+		in.ChunksTotal < 1 || in.ChunksTotal > maxChunkCount ||
+		in.ChunkNumber < 0 || in.ChunkNumber >= in.ChunksTotal {
 		return xerror.New("分块参数错误")
 	}
 
-	return nil
+	return validateUploadType(in.Genre, in.File.Filename)
 }
 
 // base64TailPadding 尾部 padding 字符数（合法 StdEncoding 为 0~2；畸形

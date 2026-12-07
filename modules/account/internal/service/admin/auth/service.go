@@ -29,15 +29,17 @@ var (
 )
 
 // adminLoginAllowed 管理端登录资格闸：经 registry 注入位反转——未注入=出厂
-// genre 超管判定（行为与反转前逐字节等价）；授权模块（如 RBAC）注入后 gate
-// 是登录资格的唯一裁决（genre 不再参与，细粒度授权由守卫角色段负责——两层
-// 职责分离）。gate 契约见 registry.RegisterAdminLoginGate：fail-secure
-// （查库失败按 false 折叠、不得 panic）。
+// 判定「用户持有超管角色」（model.User.HasRole 查角色行，与用户端闸同源；
+// 单值字段仅记「当前选择角色」、不保证与角色行同步，不能作资格依据）；
+// 授权模块（如 RBAC）注入后 gate 是登录资格的唯一裁决（出厂判定不再参与，
+// 细粒度授权由守卫角色段负责——两层职责分离）。gate 契约见
+// registry.RegisterAdminLoginGate：fail-secure（查库失败按 false 折叠、不得
+// panic）。
 func adminLoginAllowed(ctx context.Context, user *model.VWUser) bool {
 	if gate, injected := registry.AdminLoginGate(); injected {
 		return gate(ctx, user.ID)
 	}
-	return user.CurrentRole() == attr.RoleSuper
+	return user.HasRole(uint8(attr.RoleSuper))
 }
 
 // sess 管理端差异件：多地登录（多端并存，不踢旧）+ 登录资格反转闸。

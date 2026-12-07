@@ -2,6 +2,7 @@ package user
 
 import (
 	"context"
+	"os"
 	"reflect"
 	"testing"
 	"time"
@@ -16,6 +17,25 @@ import (
 	"server-api/modules/account/internal/model"
 	"server-api/testhelper"
 )
+
+// TestMain 只负责收尾：建库由各库级用例按需执行（失败即跳过），纯单测在
+// -short 档照跑；缺了收尾，派生库在非短档每跑一次漏一个。
+func TestMain(m *testing.M) {
+	code := m.Run()
+	testhelper.Cleanup()
+	os.Exit(code)
+}
+
+// setupDB 用例内建库：初始化测试环境并自建 account 全表（进程隔离派生库为
+// 空库）。环境不可用时跳过当前用例——依赖数据库的用例各自调用，纯单测
+// 不受影响。
+func setupDB(t *testing.T) {
+	t.Helper()
+	if err := testhelper.SetupTestWithDB(); err != nil {
+		t.Skipf("skip user service tests: setup failed: %v", err)
+	}
+	dao.SetupAccountTablesForTest()
+}
 
 func TestToEntity(t *testing.T) {
 	loginAt := time.Date(2026, 12, 1, 10, 30, 0, 0, time.Local)
@@ -105,23 +125,14 @@ func TestToEntityNilLoginAt(t *testing.T) {
 // 丢弃导致不可建不可改（空切片被 DAO 拒绝/事务回滚）。空列表仍拒绝
 // （防误清角色，语义不变）。
 func TestRoleUserCrudLifecycle(t *testing.T) {
-	if err := testhelper.SetupTestWithDB(); err != nil {
-		t.Skipf("skip user service tests: setup failed: %v", err)
-	}
-	dao.SetupAccountTablesForTest()
+	setupDB(t)
 
 	ctx := context.Background()
 	db, _ := global.Database().Get("platform")
 	account := "roleuser-crud-test@t.com"
 	cleanup := func() {
 		for _, acc := range []string{account, account + "2"} {
-			var ids []uint
-			db.Unscoped().Model(&model.User{}).Where("account = ?", acc).Pluck("id", &ids)
-			if len(ids) > 0 {
-				db.Unscoped().Where("user_id IN ?", ids).Delete(&model.UserRole{})
-				db.Unscoped().Where("user_id IN ?", ids).Delete(&model.UserStat{})
-				db.Unscoped().Where("id IN ?", ids).Delete(&model.User{})
-			}
+			removeUserByAccount(t, acc)
 		}
 	}
 	cleanup()
@@ -176,7 +187,7 @@ func TestRoleUserCrudLifecycle(t *testing.T) {
 }
 
 // TestModifyRequestWithoutGenres 修改请求角色集校验：缺 genres 拒绝
-// （防「全删+空插」清空角色）；纯 RoleUser（genre 0）合法放行。
+// （角色按差集同步，空集即清空该用户全部角色）；纯 RoleUser（genre 0）合法放行。
 func TestModifyRequestWithoutGenres(t *testing.T) {
 	missing := &ModifyRequest{Account: "acc", Nickname: "n", State: 1}
 	assert.Error(t, missing.Validate(), "缺 genres 的修改请求应被拒绝")
@@ -199,4 +210,70 @@ func TestAdminPasswordMinLength(t *testing.T) {
 
 	ok := &CreateRequest{Account: "acc", Nickname: "n", Password: "123456", Genres: []uint8{0}}
 	assert.NoError(t, ok.Validate(), "六位密码应放行")
+}
+
+// —— 建用户 / 改用户响应与库内角色一致 ——
+
+// removeUserByAccount 按账号硬删测试用户及其角色、统计行（清理失败即用例失败）。
+func removeUserByAccount(t *testing.T, account string) {
+	t.Helper()
+	require.NoError(t, dao.RemoveUserByAccountForTest(account))
+}
+
+// 创建响应的角色等于库内角色（含隐含的普通用户角色）。
+func TestCreateResponseReflectsStoredGenres(t *testing.T) {
+	setupDB(t)
+	removeUserByAccount(t, "resp-create-1")
+	t.Cleanup(func() { removeUserByAccount(t, "resp-create-1") })
+
+	got, err := new(Service).Create(context.Background(), &CreateRequest{
+		Account: "resp-create-1", Password: "123456", Nickname: "n", Genres: []uint8{uint8(attr.RoleSuper)},
+	})
+	require.NoError(t, err)
+	assert.Equal(t, []int8{int8(attr.RoleUser), int8(attr.RoleSuper)}, got.Genres)
+}
+
+// 修改响应的角色等于修改后的库内角色。
+func TestModifyResponseReflectsStoredGenres(t *testing.T) {
+	setupDB(t)
+	removeUserByAccount(t, "resp-modify-1")
+	t.Cleanup(func() { removeUserByAccount(t, "resp-modify-1") })
+
+	ctx := context.Background()
+	svc := new(Service)
+	created, err := svc.Create(ctx, &CreateRequest{
+		Account: "resp-modify-1", Password: "123456", Nickname: "n", Genres: []uint8{uint8(attr.RoleSuper)},
+	})
+	require.NoError(t, err)
+
+	got, err := svc.Modify(ctx, created.ID, &ModifyRequest{
+		Account: "resp-modify-1", Nickname: "n", State: 1, Genres: []uint8{uint8(attr.RoleUser)},
+	})
+	require.NoError(t, err)
+	assert.Equal(t, []int8{int8(attr.RoleUser)}, got.Genres)
+}
+
+// 重复角色值不撞唯一索引。
+func TestModifyAcceptsDuplicateGenres(t *testing.T) {
+	setupDB(t)
+	removeUserByAccount(t, "resp-dup-1")
+	t.Cleanup(func() { removeUserByAccount(t, "resp-dup-1") })
+
+	ctx := context.Background()
+	svc := new(Service)
+	created, err := svc.Create(ctx, &CreateRequest{
+		Account: "resp-dup-1", Password: "123456", Nickname: "n", Genres: []uint8{uint8(attr.RoleSuper)},
+	})
+	require.NoError(t, err)
+
+	_, err = svc.Modify(ctx, created.ID, &ModifyRequest{
+		Account: "resp-dup-1", Nickname: "n", State: 1,
+		Genres: []uint8{uint8(attr.RoleSuper), uint8(attr.RoleSuper)},
+	})
+	require.NoError(t, err)
+
+	db, _ := global.Database().Get("platform")
+	var n int64
+	require.NoError(t, db.Unscoped().Model(&model.UserRole{}).Where("user_id = ?", created.ID).Count(&n).Error)
+	assert.EqualValues(t, 1, n, "user_roles 中该用户应恰 1 行")
 }

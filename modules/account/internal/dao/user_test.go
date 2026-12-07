@@ -2,23 +2,21 @@ package dao
 
 import (
 	"context"
+	"log"
+	"os"
+	"testing"
+	"time"
 
 	"github.com/gomooth/framework/dbquery"
 	"github.com/gomooth/utils/userutil"
 	"github.com/gomooth/xerror"
 	"github.com/gomooth/xerror/xcode"
-
-	"log"
-	"os"
-	"testing"
-
-	"server-api/modules/account/internal/filter"
-
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
 	"server-api/internal/global"
 	"server-api/modules/account/internal/attr"
+	"server-api/modules/account/internal/filter"
 	"server-api/modules/account/internal/model"
 	"server-api/testhelper"
 )
@@ -174,8 +172,8 @@ func TestVWUserPaginateAccountLike(t *testing.T) {
 }
 
 // TestUpdateRejectsEmptyGenres Update 空角色列表拒绝（DAO 层防线）：
-// Update 事务是「全删角色 + 插入新集」，空切片直通即提交成功余 0 行
-// （角色静默清空）——与 Create 同口径在入口拒绝。
+// 角色按目标集差集同步，空切片直通即提交成功余 0 行（角色静默清空）——
+// 与 Create 同口径在入口拒绝。
 func TestUpdateRejectsEmptyGenres(t *testing.T) {
 	ctx := context.Background()
 	account := "update-empty-genres"
@@ -198,4 +196,76 @@ func TestUpdateRejectsEmptyGenres(t *testing.T) {
 	var n int64
 	require.NoError(t, db.Model(&model.UserRole{}).Where("user_id = ?", u.ID).Count(&n).Error)
 	assert.EqualValues(t, 1, n, "拒绝后既有角色不得被清空")
+}
+
+// cleanupUserRowsByAccount 按账号硬删用户及其角色、统计行
+// （users / user_roles / user_stats 三表 Unscoped）。
+func cleanupUserRowsByAccount(account string) {
+	db, _ := global.Database().Get(DBName())
+	var ids []uint
+	db.Unscoped().Model(&model.User{}).Where("account = ?", account).Pluck("id", &ids)
+	if len(ids) > 0 {
+		db.Unscoped().Where("user_id IN ?", ids).Delete(&model.UserStat{})
+		db.Unscoped().Where("user_id IN ?", ids).Delete(&model.UserRole{})
+		db.Unscoped().Where("id IN ?", ids).Delete(&model.User{})
+	}
+}
+
+// 修改角色集时已存在的绑定保留（主键不变）。
+func TestUpdateKeepsRoleRowIDs(t *testing.T) {
+	ctx := context.Background()
+	record := &model.User{Account: "upd-keep-1", Nickname: "n", Password: "x", State: 1}
+	require.NoError(t, NewUser().Create(ctx, []int8{int8(attr.RoleSuper)}, record,
+		&model.UserStat{FromPlatformID: attr.UserFromPlatformAccount}))
+	t.Cleanup(func() { cleanupUserRowsByAccount(record.Account) })
+
+	db, _ := global.Database().Get("platform")
+	var before model.UserRole
+	require.NoError(t, db.Where("user_id = ?", record.ID).First(&before).Error)
+
+	require.NoError(t, NewUser().Update(ctx, record, []int8{int8(attr.RoleSuper)}))
+
+	var after model.UserRole
+	require.NoError(t, db.Where("user_id = ?", record.ID).First(&after).Error)
+	assert.Equal(t, before.ID, after.ID, "角色集未变时角色行主键应保持")
+}
+
+// 修改角色集时被移除的角色行硬删（Unscoped 下不残留）。
+func TestUpdateDropsRemovedRole(t *testing.T) {
+	ctx := context.Background()
+	record := &model.User{Account: "upd-drop-1", Nickname: "n", Password: "x", State: 1}
+	require.NoError(t, NewUser().Create(ctx, []int8{int8(attr.RoleSuper)}, record,
+		&model.UserStat{FromPlatformID: attr.UserFromPlatformAccount}))
+	t.Cleanup(func() { cleanupUserRowsByAccount(record.Account) })
+
+	require.NoError(t, NewUser().Update(ctx, record, []int8{int8(attr.RoleUser)}))
+
+	db, _ := global.Database().Get("platform")
+	var n int64
+	require.NoError(t, db.Unscoped().Model(&model.UserRole{}).
+		Where("user_id = ? AND genre = ?", record.ID, uint8(attr.RoleSuper)).Count(&n).Error)
+	assert.Zero(t, n, "被移除的超管角色行应硬删")
+	require.NoError(t, db.Unscoped().Model(&model.UserRole{}).
+		Where("user_id = ? AND genre = ?", record.ID, uint8(attr.RoleUser)).Count(&n).Error)
+	assert.EqualValues(t, 1, n, "普通用户角色行应恰 1 条")
+}
+
+// 目标角色集对应的角色行已软删：被替换为新的有效行（默认 scope 下恰 1 条）。
+func TestUpdateReplacesSoftDeletedRoleRow(t *testing.T) {
+	ctx := context.Background()
+	record := &model.User{Account: "upd-softdel-1", Nickname: "n", Password: "x", State: 1}
+	require.NoError(t, NewUser().Create(ctx, []int8{int8(attr.RoleSuper)}, record,
+		&model.UserStat{FromPlatformID: attr.UserFromPlatformAccount}))
+	t.Cleanup(func() { cleanupUserRowsByAccount(record.Account) })
+
+	db, _ := global.Database().Get("platform")
+	require.NoError(t, db.Model(&model.UserRole{}).
+		Where("user_id = ?", record.ID).Update("deleted_at", time.Now()).Error)
+
+	require.NoError(t, NewUser().Update(ctx, record, []int8{int8(attr.RoleSuper)}))
+
+	var n int64
+	require.NoError(t, db.Model(&model.UserRole{}).
+		Where("user_id = ? AND genre = ?", record.ID, uint8(attr.RoleSuper)).Count(&n).Error)
+	assert.EqualValues(t, 1, n, "默认 scope 下超管角色行应恰 1 条")
 }

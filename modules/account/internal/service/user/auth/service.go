@@ -27,12 +27,13 @@ var (
 	WithReferer   = authsvc.WithReferer
 )
 
-// sess 用户端差异件：单端登录（软单端踢旧 refresh）+ RoleUser 登录闸。
+// sess 用户端差异件：单端登录（软单端踢旧 refresh）+ 登录闸「超管不登用户端」
+// （以用户持有的角色行为准，与管理端闸同源判据 model.User.HasRole）。
 func sess() *authsvc.Session {
 	return &authsvc.Session{
 		Face: "user",
 		LoginAllowed: func(_ context.Context, user *model.VWUser) bool {
-			return user.CurrentRole() == attr.RoleUser
+			return !user.HasRole(uint8(attr.RoleSuper))
 		},
 		SessionStore:   helper.UserStatefulStore,
 		RefreshStore:   helper.RefreshUserStatefulStore,

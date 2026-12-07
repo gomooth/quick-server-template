@@ -4,18 +4,27 @@ import (
 	"bytes"
 	"context"
 	"encoding/base64"
+	"errors"
+	"fmt"
 	"image"
 	"image/png"
+	"io/fs"
+	"mime/multipart"
 	"os"
 	"path/filepath"
 	"regexp"
+	"strconv"
 	"strings"
 	"testing"
+	"time"
 
+	"github.com/gomooth/pkg/storage"
+	"github.com/gomooth/xerror"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
 	"server-api/internal/global"
+	"server-api/shared/ecode"
 	"server-api/testhelper"
 )
 
@@ -121,4 +130,276 @@ func TestBase64ExactLimitAllowed(t *testing.T) {
 	decoded, err := base64.StdEncoding.DecodeString(data)
 	require.NoError(t, err)
 	require.Len(t, decoded, 10<<20, "构造自证：解码后恰 10MiB")
+}
+
+// —— 分块上传（块编号从 0 起；合并前校验块齐全与总大小） ——
+
+// chunkFixture 分块用例夹具：锚定 CWD 到仓根、初始化文件名生成器，返回
+// 保证唯一的 fileID 与它的临时块目录（与 PrepareChunk 的落盘位置同构）。
+func chunkFixture(t *testing.T) (fileID int, tmpDir string) {
+	t.Helper()
+
+	root, err := testhelper.FindProjectRoot()
+	require.NoError(t, err)
+	t.Chdir(root) // storage 根为 CWD 相对路径，锚到仓根统一落盘位
+
+	require.NoError(t, global.InitIDGen(1)) // 文件名 idgen 依赖（纯单测形态自初始化）
+	t.Cleanup(global.ResetIDGenForTest)
+
+	fileID = int(time.Now().UnixNano())
+	tmpDir, err = storage.Temp().AppendDir("articles").AppendDir("pictures", strconv.Itoa(fileID)).Dir()
+	require.NoError(t, err)
+	t.Cleanup(func() {
+		_ = os.RemoveAll(tmpDir)
+		removeEmptyParents(filepath.Dir(tmpDir))
+	})
+
+	return fileID, tmpDir
+}
+
+// removeEmptyParents 自下而上收回块目录的空父目录，遇到非空目录或临时
+// 存储根（系统临时目录下的 go-pkg）即止——用例不在系统临时目录留下目录。
+func removeEmptyParents(dir string) {
+	root := filepath.Join(os.TempDir(), "go-pkg")
+	for dir != root {
+		if os.Remove(dir) != nil {
+			return
+		}
+		dir = filepath.Dir(dir)
+	}
+}
+
+// chunkRequest 构造 articles 业务、pictures 类型的分块请求。
+func chunkRequest(fileID, total, number int) *ChunkRequest {
+	return &ChunkRequest{
+		Genre:       "pictures",
+		Business:    "articles",
+		File:        &multipart.FileHeader{Filename: "a.png"},
+		FileId:      fileID,
+		ChunksTotal: total,
+		ChunkNumber: number,
+	}
+}
+
+// writeChunk 写出第 n 块（size 字节，内容以块编号填充），模拟单个分块
+// 上传落盘。
+func writeChunk(t *testing.T, dir string, n, size int) {
+	t.Helper()
+
+	require.NoError(t, os.MkdirAll(dir, 0o755))
+	chunk := filepath.Join(dir, fmt.Sprintf("chunk-%d", n))
+	require.NoError(t, os.WriteFile(chunk, bytes.Repeat([]byte{byte(n)}, size), 0o644))
+}
+
+// publicArticlesDir 对外静态目录的 articles 业务段（相对仓根，CWD 已由
+// chunkFixture 锚定）。
+func publicArticlesDir() string {
+	return filepath.Join("storage", "public", "articles")
+}
+
+// snapshotFiles 收集 dir 下的全部文件路径；dir 不存在按空集处理（对外目录
+// 在用例前可能尚未创建）。
+func snapshotFiles(t *testing.T, dir string) map[string]struct{} {
+	t.Helper()
+
+	files := make(map[string]struct{})
+	err := filepath.WalkDir(dir, func(p string, d os.DirEntry, err error) error {
+		if err != nil {
+			if p == dir && errors.Is(err, fs.ErrNotExist) {
+				return nil
+			}
+			return err
+		}
+		if !d.IsDir() {
+			files[p] = struct{}{}
+		}
+		return nil
+	})
+	require.NoError(t, err)
+	return files
+}
+
+// publicDiskPath 把接口回填的地址换算成磁盘路径：去掉资源主机与
+// /storage/ 前缀后拼到 storage/public 下（public 段不暴露到地址）。
+func publicDiskPath(url string) string {
+	rel := strings.TrimPrefix(url, global.Config().Server.Resource.Host)
+	rel = strings.TrimPrefix(rel, "/storage/")
+	return filepath.Join("storage", "public", rel)
+}
+
+// mergedChunks 三块各 3 字节按编号顺序拼接后的产物。
+var mergedChunks = []byte{0, 0, 0, 1, 1, 1, 2, 2, 2}
+
+// TestFinalizeChunkMergesZeroBasedChunks 多块文件 0 起编号完整流程：前几块
+// over=false；末块合并成功、产物大小正确、临时目录删除。
+func TestFinalizeChunkMergesZeroBasedChunks(t *testing.T) {
+	fileID, tmpDir := chunkFixture(t)
+	publicDir := publicArticlesDir()
+	before := snapshotFiles(t, publicDir)
+
+	const total = 3
+
+	// 前几块（编号 0 起）：只落盘，不触发合并
+	for i := range total - 1 {
+		in := chunkRequest(fileID, total, i)
+		_, err := new(Service).PrepareChunk(context.Background(), in)
+		require.NoError(t, err)
+		writeChunk(t, tmpDir, i, 3)
+
+		res, err := new(Service).FinalizeChunk(context.Background(), in)
+		require.NoError(t, err)
+		require.False(t, res.Over, "非末块不应触发合并")
+		require.Empty(t, res.Url, "非末块不应回填文件地址")
+	}
+	require.Equal(t, before, snapshotFiles(t, publicDir), "非末块不应在对外目录产生文件")
+
+	// 末块（编号 total-1）：触发合并
+	in := chunkRequest(fileID, total, total-1)
+	_, err := new(Service).PrepareChunk(context.Background(), in)
+	require.NoError(t, err)
+	writeChunk(t, tmpDir, total-1, 3)
+
+	res, err := new(Service).FinalizeChunk(context.Background(), in)
+	require.NoError(t, err)
+	require.True(t, res.Over, "末块应触发合并")
+	require.NotEmpty(t, res.Url)
+
+	disk := publicDiskPath(res.Url)
+	t.Cleanup(func() { _ = os.Remove(disk) })
+
+	body, err := os.ReadFile(disk)
+	require.NoError(t, err)
+	require.Len(t, body, 9, "合并产物应为三块之和")
+	require.Equal(t, mergedChunks, body, "块内容应按编号顺序拼接")
+	require.NoDirExists(t, tmpDir, "合并完成后临时块目录应删除")
+}
+
+// TestFinalizeChunkSingleBlockFile 单块文件：total=1、number=0 可用（首块
+// 即末块）。
+func TestFinalizeChunkSingleBlockFile(t *testing.T) {
+	fileID, tmpDir := chunkFixture(t)
+
+	in := chunkRequest(fileID, 1, 0)
+	_, err := new(Service).PrepareChunk(context.Background(), in)
+	require.NoError(t, err)
+	writeChunk(t, tmpDir, 0, 5)
+
+	res, err := new(Service).FinalizeChunk(context.Background(), in)
+	require.NoError(t, err)
+	require.True(t, res.Over)
+	require.NotEmpty(t, res.Url)
+
+	disk := publicDiskPath(res.Url)
+	t.Cleanup(func() { _ = os.Remove(disk) })
+
+	body, err := os.ReadFile(disk)
+	require.NoError(t, err)
+	require.Len(t, body, 5)
+	require.NoDirExists(t, tmpDir)
+}
+
+// TestFinalizeChunkRetriesAfterMissingChunks 缺块：末块先到 → 报「分块未
+// 上传完整」且对外目录无新文件；补齐后再发末块 → 成功。
+func TestFinalizeChunkRetriesAfterMissingChunks(t *testing.T) {
+	fileID, tmpDir := chunkFixture(t)
+	publicDir := publicArticlesDir()
+	before := snapshotFiles(t, publicDir)
+
+	last := chunkRequest(fileID, 3, 2)
+	writeChunk(t, tmpDir, 2, 3)
+
+	_, err := new(Service).FinalizeChunk(context.Background(), last)
+	require.Error(t, err)
+	assert.Contains(t, err.Error(), "分块未上传完整")
+	assert.Equal(t, before, snapshotFiles(t, publicDir), "缺块时不得在对外目录留下文件")
+
+	writeChunk(t, tmpDir, 0, 3)
+	writeChunk(t, tmpDir, 1, 3)
+
+	res, err := new(Service).FinalizeChunk(context.Background(), last)
+	require.NoError(t, err, "块补齐后重发末块应合并成功")
+	require.True(t, res.Over)
+	require.NotEmpty(t, res.Url)
+
+	disk := publicDiskPath(res.Url)
+	t.Cleanup(func() { _ = os.Remove(disk) })
+
+	body, err := os.ReadFile(disk)
+	require.NoError(t, err)
+	require.Equal(t, mergedChunks, body, "补齐后合并的产物应完整")
+	require.NoDirExists(t, tmpDir)
+}
+
+// TestFinalizeChunkRemovesTargetOnMidMergeFailure 合并中途失败（某块不可
+// 读）→ 已创建的目标文件被删除。
+func TestFinalizeChunkRemovesTargetOnMidMergeFailure(t *testing.T) {
+	if os.Geteuid() == 0 {
+		t.Skip("root 不受 chmod 约束，无法构造不可读的块")
+	}
+
+	fileID, tmpDir := chunkFixture(t)
+	publicDir := publicArticlesDir()
+	before := snapshotFiles(t, publicDir)
+
+	for i := range 3 {
+		writeChunk(t, tmpDir, i, 3)
+	}
+	require.NoError(t, os.Chmod(filepath.Join(tmpDir, "chunk-1"), 0))
+
+	_, err := new(Service).FinalizeChunk(context.Background(), chunkRequest(fileID, 3, 2))
+	require.Error(t, err)
+
+	// 失败须发生在写入阶段（块存在但读不了），而非合并前校验——后者不
+	// 经过目标文件的创建与删除
+	var xe xerror.XError
+	require.ErrorAs(t, err, &xe)
+	require.Equal(t, ecode.ErrorFileSave.Code(), xe.ErrorCode(), "应止于写入失败，而非合并前校验拒绝")
+	require.Equal(t, before, snapshotFiles(t, publicDir), "合并中途失败时已创建的目标文件应删除")
+}
+
+// TestFinalizeChunkRejectsOversizedResult 合并前预判总大小：超过上限即拒绝，
+// 目标文件不落盘。
+func TestFinalizeChunkRejectsOversizedResult(t *testing.T) {
+	fileID, tmpDir := chunkFixture(t)
+	publicDir := publicArticlesDir()
+	before := snapshotFiles(t, publicDir)
+
+	orig := maxMergedFileSize
+	maxMergedFileSize = 4
+	t.Cleanup(func() { maxMergedFileSize = orig })
+
+	for i := range 3 {
+		writeChunk(t, tmpDir, i, 3)
+	}
+
+	_, err := new(Service).FinalizeChunk(context.Background(), chunkRequest(fileID, 3, 2))
+	require.Error(t, err)
+	assert.Contains(t, err.Error(), "合并后的文件超出大小上限")
+	assert.Equal(t, before, snapshotFiles(t, publicDir), "超限时不得在对外目录留下文件")
+}
+
+// TestFinalizeChunkAllowsExactSizeLimit 合并后大小恰等于上限放行（上限语义
+// 为「不超过」）。
+func TestFinalizeChunkAllowsExactSizeLimit(t *testing.T) {
+	fileID, tmpDir := chunkFixture(t)
+
+	orig := maxMergedFileSize
+	maxMergedFileSize = 9
+	t.Cleanup(func() { maxMergedFileSize = orig })
+
+	for i := range 3 {
+		writeChunk(t, tmpDir, i, 3)
+	}
+
+	res, err := new(Service).FinalizeChunk(context.Background(), chunkRequest(fileID, 3, 2))
+	require.NoError(t, err)
+	require.True(t, res.Over)
+	require.NotEmpty(t, res.Url)
+
+	disk := publicDiskPath(res.Url)
+	t.Cleanup(func() { _ = os.Remove(disk) })
+
+	body, err := os.ReadFile(disk)
+	require.NoError(t, err)
+	require.Equal(t, mergedChunks, body)
 }

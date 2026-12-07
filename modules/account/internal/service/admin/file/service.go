@@ -168,6 +168,10 @@ func (s *Service) PrepareChunk(ctx context.Context, in *ChunkRequest) (string, e
 	return tmpPath, nil
 }
 
+// maxMergedFileSize 分块合并后的文件大小上限（200MiB）：合并前逐块累加
+// 预判，超限即拒绝、目标文件不落盘。声明为变量供测试调小。
+var maxMergedFileSize int64 = 200 << 20
+
 func (s *Service) FinalizeChunk(ctx context.Context, in *ChunkRequest) (*ChunkResponse, error) {
 	res := &ChunkResponse{
 		Over: false,
@@ -179,9 +183,6 @@ func (s *Service) FinalizeChunk(ctx context.Context, in *ChunkRequest) (*ChunkRe
 	if idx != total-1 {
 		return res, nil
 	}
-
-	ext := strings.ToLower(path.Ext(in.File.Filename))
-	name := strings.ToLower(fmt.Sprintf("%s%s", s.makeFilename(), ext))
 
 	now := time.Now()
 	store := storage.Public()
@@ -200,6 +201,24 @@ func (s *Service) FinalizeChunk(ctx context.Context, in *ChunkRequest) (*ChunkRe
 	if err != nil {
 		return nil, xerror.WrapWithXCode(err, ecode.ErrorFileUpload)
 	}
+
+	// 合并前校验，先于目标文件的创建：块须齐全（末块可能先于其他块到达，
+	// 缺块时客户端补齐后重发末块即可），且总大小不得超过上限
+	chunkNameFormat := "chunk-%d"
+	var mergedSize int64
+	for i := range total {
+		info, statErr := os.Stat(path.Join(tmpDir, fmt.Sprintf(chunkNameFormat, i)))
+		if statErr != nil {
+			return nil, xerror.NewXCode(ecode.ErrorFileInvalid, "分块未上传完整")
+		}
+		mergedSize += info.Size()
+	}
+	if mergedSize > maxMergedFileSize {
+		return nil, xerror.NewXCode(ecode.ErrorFileInvalid, "合并后的文件超出大小上限")
+	}
+
+	ext := strings.ToLower(path.Ext(in.File.Filename))
+	name := strings.ToLower(fmt.Sprintf("%s%s", s.makeFilename(), ext))
 
 	store = store.AppendDir(in.Genre, now.Format("2006"), now.Format("01")).
 		SetName(name)
@@ -222,7 +241,6 @@ func (s *Service) FinalizeChunk(ctx context.Context, in *ChunkRequest) (*ChunkRe
 		_ = fd.Close()
 	}()
 
-	chunkNameFormat := "chunk-%d"
 	for i := range total {
 		chunkName := fmt.Sprintf(chunkNameFormat, i)
 		tmpFile := path.Join(tmpDir, chunkName)
@@ -231,6 +249,8 @@ func (s *Service) FinalizeChunk(ctx context.Context, in *ChunkRequest) (*ChunkRe
 			return err
 		})
 		if nil != err {
+			// 半截产物对调用方无用——删除后返回，对外目录不留残缺文件
+			_ = os.Remove(storePath)
 			return nil, xerror.WrapWithXCode(err, ecode.ErrorFileSave)
 		}
 	}

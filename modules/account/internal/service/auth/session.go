@@ -16,8 +16,9 @@ type Session struct {
 	// 对端刷新点直接拒绝（不触发族吊销）。
 	Face string // "user" | "admin"
 
-	// LoginAllowed 登录资格闸：user 面=RoleUser 判定；admin 面=注入位反转
-	// 闸（registry.AdminLoginGate，未注入=RoleSuper 判定）。
+	// LoginAllowed 登录资格闸：两面都以用户持有的角色行为准（model.User.HasRole
+	// 查角色行）——user 面=未持有超管角色；admin 面=注入位反转闸
+	// （registry.AdminLoginGate，未注入=持有超管角色判定）。
 	LoginAllowed func(ctx context.Context, user *model.VWUser) bool
 
 	// SessionStore stateful 会话 store 构造（端口键空间隔离：user DB10 /

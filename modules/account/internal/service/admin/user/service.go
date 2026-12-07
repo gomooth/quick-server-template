@@ -2,6 +2,7 @@ package user
 
 import (
 	"context"
+	"slices"
 
 	"github.com/gomooth/framework/dbquery"
 	"github.com/gomooth/utils/userutil"
@@ -24,6 +25,16 @@ func genresFromRequest(in []uint8) []int8 {
 		res = append(res, int8(genre))
 	}
 	return res
+}
+
+// checkedGenreFromRequest 请求角色集 → 当前选择角色（单值字段）：取提交角色
+// 中的最大值，保证落在提交角色内（超管优先于普通用户），与种子管理员的
+// 取值一致。空集返回 0——空集由请求校验与 DAO 入口拒绝，此处不裁决。
+func checkedGenreFromRequest(in []uint8) uint8 {
+	if len(in) == 0 {
+		return 0
+	}
+	return slices.Max(in)
 }
 
 func (s *Service) Paginate(ctx context.Context, in *PaginateRequest) ([]*Entity, uint, error) {
@@ -61,18 +72,19 @@ func (s *Service) Create(ctx context.Context, in *CreateRequest) (*Entity, error
 	}
 
 	record := model.User{
-		Account:   in.Account,
-		Nickname:  in.Nickname,
-		AvatarURL: in.AvatarURL,
-		Password:  pwd,
-		State:     1,
+		Account:      in.Account,
+		Nickname:     in.Nickname,
+		AvatarURL:    in.AvatarURL,
+		Password:     pwd,
+		State:        1,
+		CheckedGenre: checkedGenreFromRequest(in.Genres),
 	}
 	stat := model.UserStat{}
 	if err := dao.NewUser().Create(ctx, genresFromRequest(in.Genres), &record, &stat); nil != err {
 		return nil, xerror.WrapWithXCode(err, ecode.ErrorSavedData)
 	}
 
-	return toEntity(&model.VWUser{User: record}), nil
+	return reloadEntity(ctx, record.ID)
 }
 
 func (s *Service) Modify(ctx context.Context, id uint, in *ModifyRequest) (*Entity, error) {
@@ -115,7 +127,19 @@ func (s *Service) Modify(ctx context.Context, id uint, in *ModifyRequest) (*Enti
 		return nil, xerror.WrapWithXCode(err, ecode.ErrorSavedData)
 	}
 
-	return toEntity(record), nil
+	return reloadEntity(ctx, id)
+}
+
+// reloadEntity 落库后按主键重新加载用户（含角色关联）并转响应实体：响应
+// 回显库内真实数据——角色行在事务内写入，创建时的内存记录不带角色关联、
+// 修改时的记录还是写入前读出的角色集合。
+func reloadEntity(ctx context.Context, id uint) (*Entity, error) {
+	stored, err := dao.NewVWUser().First(ctx, id, "UserRoles")
+	if nil != err {
+		return nil, xerror.WrapWithXCode(err, ecode.ErrorSavedData)
+	}
+
+	return toEntity(stored), nil
 }
 
 // toEntity 视图模型 → 响应实体。

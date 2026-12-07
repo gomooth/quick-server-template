@@ -24,7 +24,8 @@ const (
 	loginRateDefaultAccountPerMinute int64 = 5
 
 	// loginRateMaxBodyBytes 账号提取的 body 预读上限（1MB）：登录为公开
-	// 预认证端点、全链无请求体上限——超长 body 不全量缓冲。
+	// 预认证端点，本件自有上限比端口全局链的请求体上限（[server].max_body_bytes，
+	// 缺省 10MiB）在缺省配置下更小、不随它变化——超长 body 不全量缓冲。
 	loginRateMaxBodyBytes int64 = 1 << 20
 )
 
