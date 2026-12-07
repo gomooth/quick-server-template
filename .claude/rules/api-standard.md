@@ -54,7 +54,7 @@ modules/<模块>/<面>/<域>/                    # 域目录（面侧；生成�
 - URL 形态 = `[<端口段>/]<模块段>/<资源>`——**模块段恒存在**；端口段 iff 目录隔离
 - 隔离模式是端口级配置（`[server.<port>].isolation`）：`path`=目录隔离（同域名前缀路由，admin/user 缺省）、`domain`=域名隔离（独立域名，openapi 缺省）；非法取值启动报错；改后需重启
 - **一切前缀经 `shared/facepath` 的 `Prefix(port, module)` 求值**（挂载闭包期 post-Boot；account 面壳与 mooth 生成面壳同构，禁手写字面前缀）——mooth V6 面壳自带公开组 `public`（无 guard）与受保护组 `protected`，gen-api 默认挂 `protected`、`--public` 挂 `public`（公开端点同持模块段，不落端口根）
-- 端口探针（`/ping` `/healthz` `/readyz` `/endpoint`）与静态资源（`/storage/*`）是端口级，无模块段、不随模式变化
+- 端口探针（`/ping` `/healthz` `/readyz` `/endpoint`）与静态资源（`/storage/*`）是端口级，无模块段、不随模式变化；`/endpoint` 是请求回显调试端点，仅在非生产环境挂载
 
 ## Controller 规则
 

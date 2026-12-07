@@ -69,6 +69,8 @@ curl http://localhost:8002/ping       # 三方开放面
 
 探针族与就绪判定语义（守护测试：`TestPing`、`TestLiveness`、`TestRegisterProbes`、`TestDetermineOverallStatus_AllOK`、`TestDetermineOverallStatus_WithFail`、`TestReadiness_DBDisabled`、`TestCheckAllDBs_Disabled`）。
 
+`/endpoint` 是请求回显调试端点，仅在非生产环境挂载（守护测试：`TestEndpointRouteAbsentInProd`）。
+
 ## 端口隔离与 URL 约定
 
 URL 形态 = `[<端口段>/]<模块段>/<资源>`：**模块段恒存在**（模块命名空间是归属与防撞边界）；端口段有无由各端口的**隔离模式**决定（`[server.<port>].isolation`，改后需重启——路由挂载是启动期动作，不参与热重载（未守护））（守护测试：`TestRoutePrefixFollowsIsolation`、`TestPrefixPathOverride`、`TestPrefixDomainOverride`、`TestPrefixUnknownPort`）：
