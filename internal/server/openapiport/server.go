@@ -22,7 +22,7 @@ type server struct {
 }
 
 // New 构造开放面运行器（中间件链与用户/管理端口不同：机器面——无
-// CORS/XSS，有 TraceContext/Metrics，见 setupEngine）。
+// CORS/XSS，有 TraceContext/Metrics/BodyLimit，见 setupEngine）。
 func New(_ context.Context) app.IApp {
 	cnf := config.Current().Server.OpenAPI
 	return &server{
@@ -35,16 +35,21 @@ func New(_ context.Context) app.IApp {
 	}
 }
 
-// setupEngine 开放面基础中间件链（机器面：无 CORS/XSS，有 TraceContext/Metrics；
-// 顺序不要随意调整，形状锁见 setup_test.go）：
-// Recovery → TraceContext → Metrics → HttpContext → [HttpLogger] →
-// ipRateLimit → httpCache → registry 面级件（幂等键等带模块依赖件——
-// 先于一切面路由注册挂载，gin Use 只覆盖后续路由，归位端口装配根除顺序脆弱性）。
+// setupEngine 开放面基础中间件链（机器面：无 CORS/XSS，有 TraceContext/Metrics/
+// BodyLimit；顺序不要随意调整，形状锁见 setup_test.go）：
+// Recovery → SecurityHeaders → TraceContext → Metrics → BodyLimit → HttpContext →
+// [HttpLogger] → ipRateLimit → httpCache → registry 面级件（幂等键等带模块
+// 依赖件——先于一切面路由注册挂载，gin Use 只覆盖后续路由，归位端口装配根除
+// 顺序脆弱性）。
 // Recovery 为 httpserver 自研件（panic 落文件日志+trace_id，替代 gin.Recovery）。
+// SecurityHeaders 紧随 Recovery（三端口位次一致）：安全头在任何应答写出前就位。
+// BodyLimit 先于验签（面路由挂载）：验签把请求体整份读入内存算签名。
 func setupEngine(r *gin.Engine) {
 	r.Use(httpserver.Recovery())
+	r.Use(httpserver.SecurityHeaders())
 	r.Use(httpserver.TraceContext())
 	r.Use(httpserver.Metrics("openapi"))
+	r.Use(httpserver.BodyLimit())
 	r.Use(middleware.HttpContext())
 
 	// 开启 http 日志

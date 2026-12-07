@@ -14,19 +14,28 @@ import (
 )
 
 // Setup 组装端口基础中间件链（顺序不要随意调整）：
-// Recovery → CORS(port) → XSSFilter → TraceContext → Metrics → HttpContext → [HttpLogger]。
+// Recovery → SecurityHeaders → CORS(port) → XSSFilter → TraceContext → Metrics →
+// BodyLimit → HttpContext → [HttpLogger]。
 // port ∈ "user"/"admin"（"openapi" 机器面不走 Setup：无 CORS/XSS，自备链）。
 // Recovery 为本包自研件（panic 落文件日志+trace_id，替代 gin.Recovery 的
 // 纯 stderr 形态，见 recovery.go）。
+// SecurityHeaders 紧随 Recovery、在 CORS 之外层：CORS 应答预检请求时中止
+// 后续处理，安全头须在那之前设好（见 security_headers.go）。
+// BodyLimit 排在 TraceContext 与 Metrics 之后：被拒的 413 同样计指标、带
+// 链路上下文，与开放面链一致（三端口对被拒请求的可观测性相同）；排在
+// HttpContext 之前：超限请求不建 server span，也不到达一切读请求体的下游件
+// （端口面级件如审计快照、处理器）。
 // 端口 HTTP 缓存不在此挂：实现归模块（account/internal/middleware），
 // 由面挂载点按 [server.<port>].cache.enabled 门控自挂（路由组级选择）。
 func Setup(r *gin.Engine, port string) {
 	r.Use(Recovery())
+	r.Use(SecurityHeaders())
 	r.Use(CORS(port))
 
 	r.Use(XSSFilter())
 	r.Use(TraceContext())
 	r.Use(Metrics(port))
+	r.Use(BodyLimit())
 	r.Use(middleware.HttpContext())
 
 	// 开启 http 日志

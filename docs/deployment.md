@@ -71,6 +71,20 @@ curl http://localhost:8002/ping       # 三方开放面
 
 `/endpoint` 是请求回显调试端点，仅在非生产环境挂载（守护测试：`TestEndpointRouteAbsentInProd`）。
 
+## 安全响应头
+
+三端口的基础中间件链都在 Recovery 之后挂 `SecurityHeaders`（`internal/httpserver/security_headers.go`）；用户端与管理端链上它位于 CORS 之外层——跨域预检（OPTIONS）应答由 CORS 中间件直接写出并中止后续处理，安全头须在它之前设置（守护测试：`TestSetupMiddlewareChainShape`、`TestOpenAPIMiddlewareChainShape`、`TestSecurityHeadersOnJSONAndPreflight`）。
+
+中间件对 JSON、预检与静态文件应答都加三个头（守护测试：`TestSecurityHeadersOnJSONAndPreflight`、`TestSecurityHeadersOnStaticFile`）；三端口经全局链挂载，`/storage` 静态文件（用户端与管理端挂载）与各面路由注册在全局链之后，因而同样覆盖（未守护——挂载序）：
+
+| 响应头 | 取值 | 作用 |
+|---|---|---|
+| `X-Content-Type-Options` | `nosniff` | 禁止浏览器按其他类型解析响应 |
+| `X-Frame-Options` | `DENY` | 禁止页面被嵌入框架页 |
+| `Content-Security-Policy` | `default-src 'none'; frame-ancestors 'none'` | 接口响应不加载任何资源；静态目录上万一出现带脚本的 HTML 或 SVG，脚本也不执行 |
+
+`Strict-Transport-Security` 不由后端设置：TLS 终结在反向代理，该头由代理层在配置 HTTPS 时添加（未守护——代理层配置，仓内无测试面）。
+
 ## 端口隔离与 URL 约定
 
 URL 形态 = `[<端口段>/]<模块段>/<资源>`：**模块段恒存在**（模块命名空间是归属与防撞边界）；端口段有无由各端口的**隔离模式**决定（`[server.<port>].isolation`，改后需重启——路由挂载是启动期动作，不参与热重载（未守护））（守护测试：`TestRoutePrefixFollowsIsolation`、`TestPrefixPathOverride`、`TestPrefixDomainOverride`、`TestPrefixUnknownPort`）：

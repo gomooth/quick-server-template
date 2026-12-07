@@ -66,6 +66,7 @@ func TestHotReloadBoundaryCoversAllSections(t *testing.T) {
 	// 可热段（每请求读当前配置的件消费；覆盖规则=清单任一路径以该段为
 	// 前缀或等于该段）
 	hot := []string{
+		"server.max_body_bytes",  // 每请求读当前配置
 		"server.resource",        // 静态资源 host/path 运行期读（上传 URL/静态服务）
 		"app.name",               // 展示名运行期读
 		"server.user.rate_limit", // enabled 每请求读（限额挂载期读已入 unhot）

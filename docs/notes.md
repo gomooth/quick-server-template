@@ -8,6 +8,7 @@
 - **示例文件**：生产环境设置 `app.clear_example_file=true` 清理示例代码（未守护）
 - **角色名称**：超级管理员角色为 `RoleSuper`（非 RoleAdmin）（守护测试：`TestAdminGuardFlow`）
 - **OpenAPI 三方应用缓存**：`open_apps` 表直改（禁用/换钥）后跑 `./main -mode=cmd -cmd.name=openapp:reload` 清缓存即刻生效（TTL 1h 内的旧数据窗口）；**OpenAPI 签名**：`appSecret` 存于 `open_apps` 表不可泄露；`sign-debugger` AppID 仅用于调试，生产环境确保不存在此记录；签名算法不加密传输内容，生产必须走 HTTPS（守护测试：`TestGuardChainShape`、`TestOpenAPPFirstByAppID`）；`Nonce` 必填+验签后查重已封 5 分钟时间窗内原样重放（守护测试：`TestAuthNonceReplayRejected`）——Redis 故障窗内保护归零（fail-open）
+- **入参不做 HTML 净化**：用户端与管理端的 GET 查询参数与 JSON/表单/多部分表单字符串值逐字到达控制器、入库前不被改写（守护测试：`TestXSSFilterLeavesInputUntouched`）；XSS 的防线在输出侧——安全响应头、上传类型白名单、URL scheme 校验、前端文本插值。确需净化的富文本字段在 `internal/httpserver/xss_filter.go` 按路由与字段显式开启：追加 `middleware.WithXSSRouteFieldPolicy("/user/articles", xss.PolicyUGC, "content")` 即该路由（含子路径）的 `content` 按 UGC 策略净化、其余字段与其余路由仍逐字放行；该选项须排在 `WithXSSGlobalPolicy` 之后（顺序反了会把那条路由的所有字段都净化），不要用 `WithXSSGlobalFieldPolicy`（全局策略为不净化时过滤器整件跳过，它不生效）
 
 ## 常见陷阱
 

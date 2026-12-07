@@ -10,6 +10,10 @@ import (
 type ProjectConfig struct {
 	// 服务配置
 	Server struct {
+		// MaxBodyBytes 请求体上限（字节，三端口共用）：<=0 取 10MiB；每次请求
+		// 读取，热重载即时生效（见 internal/httpserver BodyLimit）
+		MaxBodyBytes int64 `toml:"max_body_bytes"`
+
 		// User 用户端端口（:8000，面向登录用户，JWT 鉴权独立）
 		User httpServerConfig `toml:"user"`
 
@@ -24,7 +28,7 @@ type ProjectConfig struct {
 
 		// OpenAPI 三方开放面（:8002，AppID + 签名；请求缓存走主
 		// [data.redis]——历史 [server.openapi.cache] 段全仓零消费已退役，
-		// 存量配置带旧段静默忽略）
+		// 存量配置带旧段忽略并告警）
 		OpenAPI struct {
 			Addr string `toml:"addr"`
 			Host string `toml:"host"`
@@ -270,7 +274,7 @@ type dBConnectConfig struct {
 }
 
 // redisConfig Redis 连接配置（池行为由客户端缺省管理——历史 idle/active/
-// wait/connect_timeout 四键全仓零消费已退役；存量配置带旧键静默忽略）
+// wait/connect_timeout 四键全仓零消费已退役；存量配置带旧键忽略并告警）
 type redisConfig struct {
 	Enabled  bool   `toml:"enabled"`
 	Addr     string `toml:"addr"` // 地址

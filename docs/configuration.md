@@ -45,6 +45,21 @@ URL 形态与切换检查单见 `docs/deployment.md`「端口隔离与 URL 约�
 - 超限响应 429：`{"error","retry_after"}` + `X-RateLimit-*` 头（守护测试：`TestLoginRateLimitDefaultLimits`）。
 - 限额为挂载期定值（limiter 随实例构造）——**改限额需重启**；仅 `enabled` 开关热更生效（未守护）。
 
+## 请求体上限
+
+`[server].max_body_bytes`（协议级请求体上限，三端口共用一个键；用户端/管理端/开放面的基础中间件链各挂一环）：
+
+| 键 | 默认 | 语义 |
+|---|---|---|
+| `max_body_bytes` | `10485760`（10MiB） | 单个请求体的字节上限；未配置或 `<= 0` 取 10MiB（守护测试：`TestBodyLimitFallsBackToDefaultWhenUnset`、`TestBodyLimitNegativeLimitFallsBackToDefault`）；每次请求读取，**支持热重载**（守护测试：`TestBodyLimitReadsLimitPerRequest`） |
+
+- 超限返回 413，只带状态码、不带响应体（守护测试：`TestBodyLimitRejectsWithBareStatus`），请求不到达处理器（守护测试：`TestBodyLimitRejectsKnownLengthOverLimit`）。
+- 判定分两步：`Content-Length` 已知且超限时直接拒绝、不读请求体，JSON/表单/多部分表单一律适用（守护测试：`TestBodyLimitRejectsKnownLengthOverLimit`）；长度未知（chunked）的请求最多读到上限加 1 字节，读满即拒绝（守护测试：`TestBodyLimitUnknownLengthOverLimit`）。
+- 未超限的请求放行，处理器读到完整请求体（守护测试：`TestBodyLimitAllowsExactLimit`、`TestBodyLimitUnknownLengthWithinLimit`）；无请求体的请求不受影响（守护测试：`TestBodyLimitSkipsBodylessRequests`）；读取中途出错（如连接断开）返回 400（守护测试：`TestBodyLimitRejectsReadError`）。
+- 用户端与管理端启用入参净化的路由（缺省不净化，开启方式见 `docs/notes.md`「入参不做 HTML 净化」）：入参过滤器在链上先于本件，请求体先被它按自有上限读取——JSON/表单 10MiB、多部分表单单段 32MiB，超限返回 400；该上限不随 `max_body_bytes` 变化。缺省（不净化）时过滤器整件跳过，不受影响（未守护）。
+- 上限按请求体的字节数计，base64 上传的编码膨胀（约 4/3）计入（未守护）。
+- 分块上传每块各受此限；合并后的文件上限另计（见 `docs/notes.md`「分块上传」）（未守护）。
+
 ## 开放面签名与重放防护
 
 开放面签名规范串自本版本起新增 `nonce` 必填参数（**破坏性变更**）：请求头
@@ -73,8 +88,11 @@ POST/PUT/DELETE 生效，请求带 `Idempotency-Key` 头即参与）：
 （码 10602，在途键 30 秒完成即删——业务 handler 超时需显式调大；
 码 10603 为响应超限不可回放）。401 与瞬时 5xx（500/502/503/504）不入
 缓存——鉴权失败与瞬时故障不锁死同键重试。幂等键须由调用方随机生成（UUID 级熵——键可猜则防护失效）。
-请求体预读上限 1MB（同响应回放上限）：已知长度超限跳过幂等直通；未知
-长度（chunked）读到上限 413。Redis 未启用不挂载；运行期故障放行+告警
+请求体预读上限 1MB（同响应回放上限）：带幂等键且请求体超过它的请求跳过
+幂等保护、直通业务——不论客户端以已知长度还是 chunked 发送：请求体上限件
+排在幂等件之前，到幂等件时长度恒为已知值（未守护）；超过
+`[server].max_body_bytes` 的请求更早即被 413 拒绝（见「请求体上限」）。
+Redis 未启用不挂载；运行期故障放行+告警
 （fail-open：故障窗内重复副作用可能发生，重试节奏由调用方自担）。
 
 ## 分布式 ID 生成器
@@ -158,7 +176,7 @@ db_connect = "platform"
 
 ## 热重载边界
 
-`watch_config_enabled` 的重载是原子整体替换：**可热段**（CORS 白名单、限流/幂等/审计开关、静态资源段——每请求读当前配置的件消费）改后即时生效；**不可热段**（构造期/装配期定型）改后须重启，重载时日志告警「fields requiring restart」列出变更字段（守护测试：`TestConfigReloadEnvChangeWarns`）。新配置段漏登记两表即红（守护测试：`TestHotReloadBoundaryCoversAllSections`）：
+`watch_config_enabled` 的重载是原子整体替换：**可热段**（CORS 白名单、限流/幂等/审计开关、请求体上限、静态资源段——每请求读当前配置的件消费）改后即时生效；**不可热段**（构造期/装配期定型）改后须重启，重载时日志告警「fields requiring restart」列出变更字段（守护测试：`TestConfigReloadEnvChangeWarns`）。新配置段漏登记两表即红（守护测试：`TestHotReloadBoundaryCoversAllSections`）：
 
 - `[app.log]` **整段**（日志级别在 logger 构造期烤进 handler——热改不生效，须重启）
 - `app.env`、`app.id`、`app.secret`、`app.session_mode`、`app.idgen_worker_id`、`app.pprof_*`、`[app.trace]`、`[app.metrics]`、`[app.admin]`
@@ -195,3 +213,5 @@ export TEST_CONFIG_PATH=/path/to/config.toml   # 仅测试进程生效（testhel
 ```bash
 ./main -conf=config.toml -mode=user
 ```
+
+未识别的键（结构体没有对应字段的键——拼错的键、已退役的键与段）不生效，解析时告警并列出键名，只告警不报错：存量配置带退役键不会导致启动失败；`[modules.<name>]` 段内的键属模块私有配置通道，不在告警之列（守护测试：`TestParseConfigWarnsUnknownKeys`）。启动与热重载都经同一解析入口，两处都会告警（未守护）。
