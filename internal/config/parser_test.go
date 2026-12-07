@@ -1,8 +1,13 @@
 package config
 
 import (
+	"bytes"
+	"log/slog"
 	"strings"
 	"testing"
+
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
 )
 
 func TestValidate_DuplicateConnectName(t *testing.T) {
@@ -205,7 +210,7 @@ func TestValidate_SessionMode(t *testing.T) {
 
 // TestParseLegacyRetiredKeysTolerated 存量配置兼容钉子：已退役键
 // （redis 池参数 idle/active/wait/connect_timeout、[server.openapi.cache] 段）
-// 在旧配置文件中存在时解析不报错（未知键静默忽略——移除字段不得使
+// 在旧配置文件中存在时解析不报错（未知键忽略并告警——移除字段不得使
 // 存量配置启动失败）。
 func TestParseLegacyRetiredKeysTolerated(t *testing.T) {
 	toml := `
@@ -271,4 +276,20 @@ func TestValidate_DefaultSecretCaseInsensitiveProd(t *testing.T) {
 	if err := cfg.validate(); err == nil {
 		t.Fatal("env=Prod（大小写变体）携带默认 secret 同样应被拦截")
 	}
+}
+
+// TestParseConfigWarnsUnknownKeys 未识别键告警：结构体没有对应字段的键
+// （拼错、已退役）解析时点名告警，不再静默忽略；模块私有段（modules.*）
+// 走 Extras 通用通道，属合法未消费键，不告警。
+func TestParseConfigWarnsUnknownKeys(t *testing.T) {
+	var buf bytes.Buffer
+	saved := slog.Default()
+	slog.SetDefault(slog.New(slog.NewTextHandler(&buf, nil)))
+	t.Cleanup(func() { slog.SetDefault(saved) })
+
+	_, err := ParseConfig([]byte("[app]\nid = \"x\"\n\n[server.admin.rate_limt]\nip_per_minute = 1\n\n[modules.audit]\ndb_connect = \"platform\"\n"))
+	require.NoError(t, err)
+	out := buf.String()
+	assert.Contains(t, out, "server.admin.rate_limt.ip_per_minute")
+	assert.NotContains(t, out, "modules.audit", "模块私有段走既有通道，不告警")
 }

@@ -4,6 +4,7 @@ import (
 	"log/slog"
 	"os"
 	"path"
+	"sort"
 	"strings"
 
 	"github.com/BurntSushi/toml"
@@ -58,6 +59,33 @@ func collectModuleExtras(content []byte, md toml.MetaData, cfg *ProjectConfig) {
 	}
 }
 
+// warnUndecodedKeys 未识别键告警：结构体无对应字段的键（拼错的键、已退役的
+// 键与段）解析器一律静默忽略——写了不生效且无人知晓（退役段在配置文件里
+// 存续多个版本无人发现）。启动与热重载都经 ParseConfig，在此告警两处同时
+// 生效。只告警不报错：存量配置带退役键不得启动失败。首段为 modules 的键
+// 属模块私有段的通用通道（见 collectModuleExtras），不算未识别。
+func warnUndecodedKeys(md toml.MetaData) {
+	seen := make(map[string]struct{})
+	var keys []string
+	for _, key := range md.Undecoded() {
+		if len(key) == 0 || key[0] == "modules" {
+			continue
+		}
+		k := key.String()
+		if _, ok := seen[k]; ok {
+			continue
+		}
+		seen[k] = struct{}{}
+		keys = append(keys, k)
+	}
+	if len(keys) == 0 {
+		return
+	}
+
+	sort.Strings(keys)
+	slog.Warn("config contains unrecognized keys (ignored)", "keys", keys)
+}
+
 // ParseConfig 解析配置
 func ParseConfig(content []byte) (*ProjectConfig, error) {
 	var cfg ProjectConfig
@@ -67,6 +95,7 @@ func ParseConfig(content []byte) (*ProjectConfig, error) {
 	}
 
 	collectModuleExtras(content, md, &cfg)
+	warnUndecodedKeys(md)
 
 	if err := cfg.validate(); nil != err {
 		return nil, err
