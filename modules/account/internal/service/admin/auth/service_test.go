@@ -36,9 +36,10 @@ func TestMain(m *testing.M) {
 }
 
 // TestAdminLoginGateInjection 管理端登录资格闸反转（注入位契约）：
-// 未注入=出厂 genre 超管判定（行为与反转前逐字节等价）；注入后 gate 是
-// 登录资格的唯一裁决（genre 不再参与）——RBAC 子管理员（genre=user）
-// 经 gate 放行的核心场景。拒绝错误码恒为 ErrorAuthParams（不泄漏原因）。
+// 未注入=出厂 genre 超管判定（行为与反转前逐字节等价）；登记后各闸是
+// 登录资格的全部裁决、须全部通过（genre 不再参与）——RBAC 子管理员
+// （genre=user）经 gate 放行的核心场景。拒绝错误码恒为 ErrorAuthParams
+// （不泄漏原因）。
 func TestAdminLoginGateInjection(t *testing.T) {
 	ctx := context.Background()
 	t.Cleanup(registry.ResetForTest)
@@ -128,5 +129,37 @@ func TestAdminLoginGateInjection(t *testing.T) {
 		})
 		_, err := login(superAccount)
 		assert.Error(t, err, "注入即接管：gate false 时 genre=super 也应被拒")
+	})
+
+	t.Run("两闸全部通过才放行", func(t *testing.T) {
+		if !config.Current().Data.Redis.Enabled {
+			t.Skip("redis 未启用（sqlite 开箱形态）——成功路径需有状态会话 store")
+		}
+		registry.ResetForTest()
+		registry.RegisterAdminLoginGate(func(c context.Context, userID uint) bool {
+			return true
+		})
+		registry.RegisterAdminLoginGate(func(c context.Context, userID uint) bool {
+			return true
+		})
+		tok, err := login(userAccount)
+		require.NoError(t, err, "两闸都放行时应可登录")
+		assert.NotEmpty(t, tok.AccessToken)
+	})
+
+	t.Run("任一闸拒绝即拒", func(t *testing.T) {
+		if !config.Current().Data.Redis.Enabled {
+			t.Skip("redis 未启用（sqlite 开箱形态）——放行路径需有状态会话 store，无法与拒绝区分")
+		}
+		// 先拒后许：若后登记者覆盖先登记者，登录会被放行
+		registry.ResetForTest()
+		registry.RegisterAdminLoginGate(func(c context.Context, userID uint) bool {
+			return false
+		})
+		registry.RegisterAdminLoginGate(func(c context.Context, userID uint) bool {
+			return true
+		})
+		_, err := login(superAccount)
+		assert.Error(t, err, "任一闸拒绝即拒绝登录（全部通过才放行）")
 	})
 }

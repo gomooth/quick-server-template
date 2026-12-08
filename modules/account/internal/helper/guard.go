@@ -20,8 +20,9 @@ import (
 // 改端口安全策略只动这里。形态经 SessionMode 切换（helper/jwt_option.go）：
 // stateless（默认）= 无状态 access+refresh 双轨（access 30 分钟短寿命，401 后
 // 凭 refresh token 调刷新端点换新）；stateful = 有状态滑动过期（Check 顺延空闲窗口）。
-// 角色段经 registry 注入位反转：未注入=出厂 WithRole 枚举校验；授权模块（如 RBAC）
-// Register 相位注入即替换该段，卸载自动回退（注入位契约见 internal/registry RegisterAdminRoleCheck）。
+// 角色段经 registry 注入位反转：未登记=出厂 WithRole 枚举校验；授权模块（如 RBAC）
+// Register 相位登记的角色校验件按注册序全部挂载、任一拒绝即止（登记非空时出厂默认
+// 不叠加；注入位契约见 internal/registry RegisterAdminRoleCheck）。
 // 链尾 identity setter 为审计中间件写入操作者身份（sharedaudit.IdentityKey——模块→模块
 // 的解耦键，平台侧不 import 模块）。
 func AdminGuard() []gin.HandlerFunc {
@@ -57,10 +58,14 @@ func statefulAdminGuard() []gin.HandlerFunc {
 }
 
 func appendRoleSegment(chain []gin.HandlerFunc) []gin.HandlerFunc {
-	if factory, injected := registry.AdminRoleCheck(); injected {
-		return append(chain, factory())
+	factories := registry.AdminRoleChecks()
+	if len(factories) == 0 {
+		return append(chain, middleware.WithRole(attr.RoleSuper))
 	}
-	return append(chain, middleware.WithRole(attr.RoleSuper))
+	for _, factory := range factories {
+		chain = append(chain, factory())
+	}
+	return chain
 }
 
 // UserGuard 用户端口受保护组中间件链（链同构：单端登录 + RoleUser；
