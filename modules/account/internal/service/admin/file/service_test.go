@@ -15,6 +15,7 @@ import (
 	"regexp"
 	"strconv"
 	"strings"
+	"syscall"
 	"testing"
 	"time"
 
@@ -113,7 +114,7 @@ func TestBase64RequestSizeLimit(t *testing.T) {
 	req := &Base64Request{Genre: "pictures", Filename: "a.png", Format: "image/png", Data: big}
 	assert.Error(t, req.Validate(), "解码后超 10MB 的 base64 内容应被拒绝")
 
-	small := &Base64Request{Genre: "pictures", Filename: "a.png", Format: "image/png", Data: "QUFB"}
+	small := &Base64Request{Genre: "pictures", Business: "articles", Filename: "a.png", Format: "image/png", Data: "QUFB"}
 	assert.NoError(t, small.Validate(), "小内容应放行")
 }
 
@@ -124,7 +125,7 @@ func TestBase64ExactLimitAllowed(t *testing.T) {
 	payload := bytes.Repeat([]byte{0xFF}, 10<<20) // 恰 10MiB，%3==1 形态
 	data := base64.StdEncoding.EncodeToString(payload)
 
-	req := &Base64Request{Genre: "pictures", Filename: "a.png", Format: "image/png", Data: data}
+	req := &Base64Request{Genre: "pictures", Business: "articles", Filename: "a.png", Format: "image/png", Data: data}
 	assert.NoError(t, req.Validate(), "恰 10MiB（解码后实际字节数）的载荷应放行")
 
 	decoded, err := base64.StdEncoding.DecodeString(data)
@@ -330,13 +331,13 @@ func TestFinalizeChunkRetriesAfterMissingChunks(t *testing.T) {
 	require.NoDirExists(t, tmpDir)
 }
 
-// TestFinalizeChunkRemovesTargetOnMidMergeFailure 合并中途失败（某块不可
-// 读）→ 已创建的目标文件被删除。
+// TestFinalizeChunkRemovesTargetOnMidMergeFailure 合并中途失败（某块读不
+// 了内容）→ 已创建的目标文件被删除。
+//
+// 读不了内容的块用同名目录构造、不用 chmod：目录读得到元数据（过得了
+// 合并前校验）、打开成功、读取报「是一个目录」。chmod 约束不了 root，
+// 以 root 运行时 chmod 0 的块照样读得出内容，那样的用例只能跳过。
 func TestFinalizeChunkRemovesTargetOnMidMergeFailure(t *testing.T) {
-	if os.Geteuid() == 0 {
-		t.Skip("root 不受 chmod 约束，无法构造不可读的块")
-	}
-
 	fileID, tmpDir := chunkFixture(t)
 	publicDir := publicArticlesDir()
 	before := snapshotFiles(t, publicDir)
@@ -344,16 +345,21 @@ func TestFinalizeChunkRemovesTargetOnMidMergeFailure(t *testing.T) {
 	for i := range 3 {
 		writeChunk(t, tmpDir, i, 3)
 	}
-	require.NoError(t, os.Chmod(filepath.Join(tmpDir, "chunk-1"), 0))
+
+	// 把 chunk-1 由文件换成同名目录：合并时打开成功、读取报「是一个目录」
+	chunk1 := filepath.Join(tmpDir, "chunk-1")
+	require.NoError(t, os.Remove(chunk1))
+	require.NoError(t, os.Mkdir(chunk1, 0o755))
 
 	_, err := new(Service).FinalizeChunk(context.Background(), chunkRequest(fileID, 3, 2))
 	require.Error(t, err)
 
 	// 失败须发生在写入阶段（块存在但读不了），而非合并前校验——后者不
-	// 经过目标文件的创建与删除
+	// 经过目标文件的创建与删除；钉死底层错误为 EISDIR，确保失败落在块读取阶段
 	var xe xerror.XError
 	require.ErrorAs(t, err, &xe)
 	require.Equal(t, ecode.ErrorFileSave.Code(), xe.ErrorCode(), "应止于写入失败，而非合并前校验拒绝")
+	require.ErrorIs(t, err, syscall.EISDIR, "失败应发生在块读取阶段（目录不可读）")
 	require.Equal(t, before, snapshotFiles(t, publicDir), "合并中途失败时已创建的目标文件应删除")
 }
 

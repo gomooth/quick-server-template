@@ -8,6 +8,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/eko/gocache/lib/v4/cache"
 	redisstore "github.com/eko/gocache/store/redis/v4"
 	"github.com/gomooth/framework/dbcache"
 	"github.com/gomooth/framework/dbquery"
@@ -38,37 +39,65 @@ func NewOpenAPP() IOpenAPPCache {
 }
 
 func (s *openAPP) getCacher() (dbcache.IDBCache[model.OpenAPP, filter.OpenAPP], error) {
-	key := s.name
-	cacheManger, err := global.StringCacheManager()
+	cacheManager, err := global.StringCacheManager()
 	if err != nil {
 		return nil, err
 	}
 
-	return dbcache.New[model.OpenAPP, filter.OpenAPP](
-		key,
-		cacheManger,
-		dbcache.WithExpiration(time.Hour), // 默认15分钟，改成1小时缓存
-		// 全清（ClearAll）连带扫删自有 tag 键族（dbcache 按 nil 降级为仅失效自身 tag）
-		dbcache.WithTagSweeper(newTagSweeper()),
-	), nil
+	return cacherFor(s.name, cacheManager), nil
 }
 
-// openAppSweeperWarnOnce 扫删降级一次性告警闸：getCacher 每次缓存操作都
-// 重建实例，Redis 不可用时逐次告警会刷屏，进程内只告警一次。
-var openAppSweeperWarnOnce sync.Once
+// 缓存实例单槽记忆：构造含反射与链路 tracer 分配，不在请求热路径重复；
+// 缓存管理器启动期装配后进程内恒定，以实例指针判别，命名空间或管理器
+// 变了才重建。
+var (
+	cacherMu      sync.Mutex
+	cacherName    string
+	cacherManager *cache.Cache[string]
+	cacherInst    dbcache.IDBCache[model.OpenAPP, filter.OpenAPP]
+)
+
+// cacherFor 返回（命名空间，缓存管理器实例）对应的缓存实例：命中记忆则
+// 复用，未记忆或任一要素变化才重建并记忆。
+func cacherFor(name string, manager *cache.Cache[string]) dbcache.IDBCache[model.OpenAPP, filter.OpenAPP] {
+	cacherMu.Lock()
+	defer cacherMu.Unlock()
+
+	if cacherInst == nil || cacherName != name || cacherManager != manager {
+		cacherInst = dbcache.New[model.OpenAPP, filter.OpenAPP](
+			name,
+			manager,
+			dbcache.WithExpiration(time.Hour), // 默认15分钟，改成1小时缓存
+			// 全清（ClearAll）连带扫删自有 tag 键族（dbcache 按 nil 降级为仅失效自身 tag）
+			dbcache.WithTagSweeper(newTagSweeper()),
+		)
+		cacherName = name
+		cacherManager = manager
+	}
+	return cacherInst
+}
+
+// resetOpenAppCacherForTest 清空缓存实例记忆（仅测试用）。
+func resetOpenAppCacherForTest() {
+	cacherMu.Lock()
+	defer cacherMu.Unlock()
+
+	cacherName = ""
+	cacherManager = nil
+	cacherInst = nil
+}
 
 // newTagSweeper 构造 OpenAPP 全清时的 tag 键族扫删闭包：取缓存存储 redis
 // 客户端（CacheRedisClient——tag 键所在键空间，与主 Redis 可分库，不能用
 // RedisClient 否则分库部署下扫错库静默空转）；不可用时返回 nil（dbcache
-// 侧按未注入降级为仅失效自身 tag）并一次性告警；成功返回按客户端扫删的
-// 闭包（与缓存 store 同库同实例，键空间天然对齐）。
+// 侧按未注入降级为仅失效自身 tag）并告警（缓存实例进程内复用，构造至多
+// 一次，不会刷屏）；成功返回按客户端扫删的闭包（与缓存 store 同库同实例，
+// 键空间天然对齐）。
 func newTagSweeper() func(ctx context.Context, tagPrefix string) error {
 	rdb, err := global.CacheRedisClient()
 	if err != nil {
-		openAppSweeperWarnOnce.Do(func() {
-			slog.Warn("openApp cache tag sweep degraded: cache redis unavailable, clear-all only invalidates own tag",
-				"err", err)
-		})
+		slog.Warn("openApp cache tag sweep degraded: cache redis unavailable, clear-all only invalidates own tag",
+			"err", err)
 		return nil
 	}
 	return newRedisTagSweeper(rdb)

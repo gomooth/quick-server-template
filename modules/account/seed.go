@@ -7,6 +7,7 @@ import (
 	"github.com/gomooth/xerror"
 	"gorm.io/gorm"
 
+	"server-api/internal/database"
 	"server-api/internal/global"
 	"server-api/modules/account/internal/model"
 )
@@ -51,6 +52,10 @@ func seedAdmin(db *gorm.DB, account, password string) error {
 	admin.ID = 1
 	if err := db.FirstOrCreate(admin).Error; err != nil {
 		return xerror.Wrap(err, "seed admin user failed（关闭自动迁移的部署请先手工建表）")
+	}
+	// 显式主键的写入不推进自增序列，种子落库后对齐，后续不带主键的用户插入不再撞主键（PostgreSQL 生效）
+	if err := database.AlignSequence(db, &model.User{}); err != nil {
+		return xerror.Wrap(err, "seed admin user failed（自增序列对齐失败）")
 	}
 	// ID=1 被其他账号占用：FirstOrCreate 按主键命中即视为已存在，配置的
 	// 管理员从未创建——显式告警（静默无操作会吞掉配置漂移，仅日志可循）

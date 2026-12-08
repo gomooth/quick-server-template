@@ -37,6 +37,11 @@ func (m *module) Register() {
 	registry.RegisterPortMiddleware(registry.PortUser, registry.OrderFeature, userFaceMiddleware)
 	registry.RegisterPortMiddleware(registry.PortAdmin, registry.OrderFeature, adminFaceMiddleware)
 
+	// 公开路由 HTTP 缓存（引擎级匿名件）经 registry 注册、端口装配取挂；
+	// 受保护路由的缓存件不在此登记——挂在鉴权守卫链尾
+	registry.RegisterPortMiddleware(registry.PortUser, registry.OrderFeature, userPublicCacheMiddleware)
+	registry.RegisterPortMiddleware(registry.PortAdmin, registry.OrderFeature, adminPublicCacheMiddleware)
+
 	// 开放面幂等键面级件（渲染经模块 helper 词条翻译——平台端口不得
 	// import shared/lang，带依赖件走 registry 通道）
 	registry.RegisterPortMiddleware(registry.PortOpenAPI, registry.OrderFeature, openapiFaceMiddleware)
@@ -98,6 +103,22 @@ func adminFaceMiddleware() []gin.HandlerFunc {
 	return nil
 }
 
+// userPublicCacheMiddleware 用户端公开路由 HTTP 缓存工厂（启用且存在公开规则时挂载）。
+func userPublicCacheMiddleware() []gin.HandlerFunc {
+	if h, ok := accountmw.HTTPCacheForPublic("user", config.Current().Server.User.Cache); ok {
+		return []gin.HandlerFunc{h}
+	}
+	return nil
+}
+
+// adminPublicCacheMiddleware 管理端公开路由 HTTP 缓存工厂（启用且存在公开规则时挂载）。
+func adminPublicCacheMiddleware() []gin.HandlerFunc {
+	if h, ok := accountmw.HTTPCacheForPublic("admin", config.Current().Server.Admin.Cache); ok {
+		return []gin.HandlerFunc{h}
+	}
+	return nil
+}
+
 // openapiFaceMiddleware 开放面幂等键面级中间件工厂（[server.openapi].idempotency
 // 门控）。机制件来自 pkg（判重/回放/指纹冲突），渲染经模块 helper（词条翻译——
 // 平台端口不得 import shared/lang，故带依赖件走 registry 注册通道）。
@@ -145,9 +166,10 @@ func dbPrecheck() error {
 	return nil
 }
 
-// Release 释放模块资源（当前无模块级资源）。
+// Release 释放模块资源：关闭各端口的 HTTP 缓存 Redis 客户端（按端口惰性建连、
+// 进程内复用，须随停机关闭；释放后再有请求会重新建连）。
 func (m *module) Release(ctx context.Context) error {
-	return nil
+	return accountmw.CloseHTTPCache()
 }
 
 // Module 模块生命周期实例（清单唯一消费；本行即编译期闭环点：缺任一方法编译失败）。

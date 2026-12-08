@@ -26,6 +26,7 @@ var (
 	WithClientIP  = authsvc.WithClientIP
 	WithUserAgent = authsvc.WithUserAgent
 	WithReferer   = authsvc.WithReferer
+	WithUTMHeader = authsvc.WithUTMHeader
 )
 
 // adminLoginAllowed 管理端登录资格闸：经 registry 注入位反转——未注入=出厂

@@ -21,9 +21,18 @@ type user struct {
 
 type IUser interface {
 	Create(ctx context.Context, genres []int8, record *model.User, stat *model.UserStat) error
-	Update(ctx context.Context, record *model.User, genres []int8) error
+	Update(ctx context.Context, id uint, changes UserChanges, genres []int8) error
 	CreateAndBindThirdUser(ctx context.Context, genres []int8, record *model.User, stat *model.UserStat, thirdUserID uint) error
-	Save(ctx context.Context, record *model.User) error
+	UpdateLoginAudit(ctx context.Context, id uint, at time.Time, ip string) error
+	UpdatePassword(ctx context.Context, id uint, password string) error
+}
+
+// UserChanges 修改用户的按列变更集；Password 为空表示不改密。
+type UserChanges struct {
+	Account, Nickname, AvatarURL string
+	State                        int8
+	CheckedGenre                 uint8
+	Password                     string
 }
 
 func NewUser() IUser {
@@ -79,8 +88,8 @@ func (u *user) Create(ctx context.Context, genres []int8, record *model.User, st
 	})
 }
 
-func (u *user) Update(ctx context.Context, record *model.User, genres []int8) error {
-	if record.ID == 0 {
+func (u *user) Update(ctx context.Context, id uint, changes UserChanges, genres []int8) error {
+	if id == 0 {
 		return xerror.NewXCode(xcode.DBRecordNotFound)
 	}
 	// 空角色列表拒绝：角色按差集同步，空切片直通即静默清空该用户全部
@@ -90,11 +99,23 @@ func (u *user) Update(ctx context.Context, record *model.User, genres []int8) er
 	}
 
 	return u.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
-		if err := tx.Save(record).Error; err != nil {
+		// 按列更新只写资料列：登录审计列、创建时间等不在变更集内的列原样保留。
+		// updated_at 不手写——gorm 对 map 更新自动维护该列。
+		columns := map[string]any{
+			"account":       changes.Account,
+			"nickname":      changes.Nickname,
+			"avatar_url":    changes.AvatarURL,
+			"state":         changes.State,
+			"checked_genre": changes.CheckedGenre,
+		}
+		if len(changes.Password) > 0 {
+			columns["password"] = changes.Password
+		}
+		if err := tx.Model(&model.User{}).Where("id = ?", id).Updates(columns).Error; err != nil {
 			return xerror.WrapWithXCode(err, xcode.DBFailed)
 		}
 
-		return syncUserRoles(tx, record.ID, genres)
+		return syncUserRoles(tx, id, genres)
 	})
 }
 
@@ -224,12 +245,38 @@ func (u *user) CreateAndBindThirdUser(ctx context.Context, genres []int8, record
 	})
 }
 
-func (u *user) Save(ctx context.Context, record *model.User) error {
-	if record.ID == 0 {
+// UpdateLoginAudit 只写审计列（最后登录时间与 IP）——登录入口读出的整行快照
+// 不回写，窗口内的封禁/改密不会被旧值覆盖。
+func (u *user) UpdateLoginAudit(ctx context.Context, id uint, at time.Time, ip string) error {
+	if id == 0 {
 		return xerror.NewXCode(xcode.DBRecordNotFound)
 	}
 
-	if err := u.db.WithContext(ctx).Save(record).Error; nil != err {
+	if err := u.db.WithContext(ctx).Model(&model.User{}).
+		Where("id = ?", id).
+		Updates(map[string]any{
+			"last_login_at": at,
+			"last_login_ip": ip,
+		}).Error; nil != err {
+		return xerror.WrapWithXCode(err, xcode.DBFailed)
+	}
+	return nil
+}
+
+// UpdatePassword 只写密码列——改密入口读出的整行快照不回写。
+func (u *user) UpdatePassword(ctx context.Context, id uint, password string) error {
+	if id == 0 {
+		return xerror.NewXCode(xcode.DBRecordNotFound)
+	}
+	if len(password) == 0 {
+		return xerror.NewXCode(xcode.DBRequestParamError)
+	}
+
+	if err := u.db.WithContext(ctx).Model(&model.User{}).
+		Where("id = ?", id).
+		Updates(map[string]any{
+			"password": password,
+		}).Error; nil != err {
 		return xerror.WrapWithXCode(err, xcode.DBFailed)
 	}
 	return nil

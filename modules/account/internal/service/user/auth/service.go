@@ -25,6 +25,7 @@ var (
 	WithClientIP  = authsvc.WithClientIP
 	WithUserAgent = authsvc.WithUserAgent
 	WithReferer   = authsvc.WithReferer
+	WithUTMHeader = authsvc.WithUTMHeader
 )
 
 // sess 用户端差异件：单端登录（软单端踢旧 refresh）+ 登录闸「超管不登用户端」

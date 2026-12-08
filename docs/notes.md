@@ -9,6 +9,8 @@
 - **角色名称**：超级管理员角色为 `RoleSuper`（非 RoleAdmin）（守护测试：`TestAdminGuardFlow`）
 - **OpenAPI 三方应用缓存**：`open_apps` 表直改（禁用/换钥）后跑 `./main -mode=cmd -cmd.name=openapp:reload` 清缓存即刻生效（TTL 1h 内的旧数据窗口）；**OpenAPI 签名**：`appSecret` 存于 `open_apps` 表不可泄露；`sign-debugger` AppID 仅用于调试，生产环境确保不存在此记录；签名算法不加密传输内容，生产必须走 HTTPS（守护测试：`TestGuardChainShape`、`TestOpenAPPFirstByAppID`）；`Nonce` 必填+验签后查重已封 5 分钟时间窗内原样重放（守护测试：`TestAuthNonceReplayRejected`）——Redis 故障窗内保护归零（fail-open）
 - **入参不做 HTML 净化**：用户端与管理端的 GET 查询参数与 JSON/表单/多部分表单字符串值逐字到达控制器、入库前不被改写（守护测试：`TestXSSFilterLeavesInputUntouched`）；XSS 的防线在输出侧——安全响应头、上传类型白名单、URL scheme 校验、前端文本插值。确需净化的富文本字段在 `internal/httpserver/xss_filter.go` 按路由与字段显式开启：追加 `middleware.WithXSSRouteFieldPolicy("/user/articles", xss.PolicyUGC, "content")` 即该路由（含子路径）的 `content` 按 UGC 策略净化、其余字段与其余路由仍逐字放行；该选项须排在 `WithXSSGlobalPolicy` 之后（顺序反了会把那条路由的所有字段都净化），不要用 `WithXSSGlobalFieldPolicy`（全局策略为不净化时过滤器整件跳过，它不生效）
+- **登出与改密不使已签发的 access 立即失效**：无状态会话（默认）下登出只吊销刷新凭证（阻断续命），改密同此；已签发的 access 在到期前仍可通过各实例的验签——残留窗口上限即 `[app].access_token_ttl`（整数秒，默认 1800 即 30 分钟；改后需重启）加验签宽限（30 秒）。需要「即时失效」的部署改用有状态会话（`[app].session_mode = "stateful"`，登出后所有实例立即可见）或调短该时长（守护测试：`TestLogoutRevokesRefreshButKeepsIssuedAccess`）
+- **HTTP 缓存规则是白名单**：`[server.<port>].cache.rules` 不列 = 不缓存；缺省规则只缓存鉴权之后的受保护路由（命中不跳过鉴权），改规则需重启（守护测试：`TestGuardCacheTailAfterAuth`、`TestGuardChainCacheTailGated`）；公开路由须显式 `scope = "public"`，指向受保护路由的 public 规则不生效并告警（守护测试：`TestHTTPCacheForPublicSkipsProtectedRoutes`）；开放面的维度是已验签的应用，冒用 App-Id 头读不到别家应用的缓存（守护测试：`TestGuardCacheTailRequiresValidSignature`）
 
 ## 常见陷阱
 
@@ -27,6 +29,7 @@
 - **存量 `failed_jobs` 记录不可按名重放**：修复前落库的 `JobName` 为常量 `crontab.funcJob`（所有 job 包同一适配器），按名无法定位原任务；修复后落库为 registry 真名（只保增量）（守护测试：`TestFailedSaverForBindsJobName`、`TestReplayJobTriggersByName`）
 - **cron 锁 TTL 语义**：gomooth/locker v0.2.0 redislock TTL=30s + 看门狗 10s 续期——持有者存活不过期（超长任务安全）、崩溃 ≤30s 释放，无需人工清理崩溃残留锁（未守护）
 - **分块上传**：管理端分块上传的块编号从 0 起——`uploader-chunk-number` 首块为 0、末块为 `uploader-chunks-total - 1`（与 huge-uploader 的约定一致，无需前端额外配置）（守护测试：`TestChunkRequestValidateAcceptsZeroBasedRange`、`TestFinalizeChunkMergesZeroBasedChunks`）；分块数上限 100（守护测试：`TestChunkRequestValidateAcceptsUpperBounds`、`TestChunkRequestValidateRejectsOutOfRange`）；单块大小受请求体上限约束（`[server].max_body_bytes`，缺省 10MiB）——前端库 huge-uploader 缺省分块 10,000,000 字节，在缺省上限内（未守护）；合并后的文件上限 200MiB（守护测试：`TestFinalizeChunkRejectsOversizedResult`）；合并由末块触发，缺块时报「分块未上传完整」，补齐后重发末块即触发合并（守护测试：`TestFinalizeChunkRetriesAfterMissingChunks`）；客户端对同一文件应串行上传——服务端不对同一 FileId 的并发合并加互斥（未守护）
+- **HTTP 缓存开启后须配规则**：`[server.<port>].cache` 只写 `enabled = true` 不会缓存任何响应——规则是白名单；`path` 是路由模板而非 URL 前缀，多条命中取后配置者；整段改后需重启（守护测试：`TestHTTPCacheForGuardMountGate`、`TestHTTPCacheForGuardCachesListedRoutesOnly`）
 
 ## 性能提醒
 

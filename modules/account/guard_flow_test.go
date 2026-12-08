@@ -513,7 +513,7 @@ func TestAccessWithoutFaceClaimRejected(t *testing.T) {
 		httpcontext.User{ID: userIDByAccount(t, loginAccount), Account: loginAccount,
 			Roles: []httpcontext.IRole{attr.RoleUser}}).
 		WithIssuer(global.Config().App.ID).
-		WithExpiration(helper.AccessTokenTTL).
+		WithExpiration(helper.AccessTokenTTL()).
 		Build()
 	require.NoError(t, err)
 	tokenStr, err := tk.ToString(context.Background())

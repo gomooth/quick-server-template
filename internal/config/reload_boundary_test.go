@@ -34,6 +34,11 @@ func TestConfigReloadEnvChangeWarns(t *testing.T) {
 	cur = &ProjectConfig{}
 	cur.Producer.Engine = "kafka"
 	assert.Contains(t, DiffUnhotReloadable(old, cur), "producer.engine")
+
+	// access 令牌时长启动期定形：变更须可检出（需重启）
+	cur = &ProjectConfig{}
+	cur.App.AccessTokenTTL = 900
+	assert.Contains(t, DiffUnhotReloadable(old, cur), "app.access_token_ttl")
 }
 
 // TestConfigReloadHotFieldsNoWarn 可热段（每请求读的件）变更不误报：

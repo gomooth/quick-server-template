@@ -103,6 +103,10 @@ type ProjectConfig struct {
 		// （access 短寿命，过期后凭 refresh token 调刷新端点换新，默认）；
 		// stateful=有状态滑动过期（受保护路由命中顺延空闲窗口）
 		SessionMode string `toml:"session_mode"`
+		// 无状态 access 令牌寿命（整数秒；未配置或 <=0 取 1800 即 30 分钟）。登出只
+		// 吊销刷新凭证，已签发的 access 在到期前仍可通过验签——残留窗口上限为此值加
+		// 验签宽限（30 秒）；改后需重启（不参与热重载）
+		AccessTokenTTL int `toml:"access_token_ttl"`
 		// 密钥：jwt 认证等
 		Secret string `toml:"secret"`
 

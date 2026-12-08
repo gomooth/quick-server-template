@@ -147,9 +147,8 @@ func stubSaveSess(sess *Session, saveErr error) *Session {
 	return &stubbed
 }
 
-// TestLoginNonGinCtxNilHeaderNoPanic 空 APP 头兜底：非 gin 上下文时
-// APPHeaderFromContext 返回 nil（生产请求链由中间件保证 gin ctx，此处
-// 防御服务被请求链外复用的形态），登录日志 UTM 字段解引用须零值兜底，
+// TestLoginNonGinCtxNilHeaderNoPanic 未传请求头兜底：调用方不带
+// WithUTMHeader（服务被请求链外复用的形态）时，登录日志 UTM 字段写零值，
 // 不得 panic 登录主流程。
 func TestLoginNonGinCtxNilHeaderNoPanic(t *testing.T) {
 	helper.ResetSessionModeForTest()
@@ -367,4 +366,33 @@ func TestAdminConcurrentRotationSingleWinner(t *testing.T) {
 	require.NoError(t, err)
 	require.NoError(t, store.Check(ctx, userID, newTokens[0]), "胜者新凭证应存活")
 	require.Error(t, store.Check(ctx, userID, oldRefresh), "旧凭证应已失效")
+}
+
+// TestLoginRecordsLoginAudit 登录链写审计列（最后登录时间与 IP）的回归守护。
+func TestLoginRecordsLoginAudit(t *testing.T) {
+	helper.ResetSessionModeForTest()
+	t.Cleanup(func() { helper.ResetSessionModeForTest() })
+
+	loginAccount := "login-audit-t@t.com"
+	createTestUser(t, loginAccount, "audit-pass-123", int8(attr.RoleUser))
+
+	sess, _ := miniUserSess(t)
+	svc := &Service{}
+	// 最后登录时间由被测代码在调用内部取，只断言它落在调用前后之间。两端各
+	// 留 1 秒是库内时间列秒精度（写入时舍入到整秒）的余量，是常量、不随调用
+	// 耗时变化——与调用前时刻比墙钟距离时，负载下登录耗时超过容差会假红。
+	before := time.Now().Add(-time.Second)
+	_, err := svc.Login(newGinCtx(), sess, &CreateTokenRequest{
+		Account: loginAccount, Password: "audit-pass-123",
+	}, WithClientIP("203.0.113.7"))
+	after := time.Now().Add(time.Second)
+	require.NoError(t, err)
+
+	db, _ := global.Database().Get("platform")
+	var got model.User
+	require.NoError(t, db.Where("account = ?", loginAccount).First(&got).Error)
+
+	require.NotNil(t, got.LastLoginAt, "登录应写入最后登录时间")
+	assert.WithinRange(t, *got.LastLoginAt, before, after, "最后登录时间应由本次登录写入（落在登录调用前后之间）")
+	assert.Equal(t, "203.0.113.7", got.LastLoginIP, "登录应写入最后登录 IP")
 }

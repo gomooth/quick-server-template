@@ -20,7 +20,7 @@ max_body_bytes = 10485760
     host = ""
         # HTTP 缓存（缺省关；开启需重启）。规则是白名单：不列 = 不缓存；path 是路由模板（目录隔离下含端口段、域名隔离下不含），
         # 精确或 path+"/" 前缀命中，多条命中取后配置者。缺省规则缓存受保护路由（鉴权之后、键含用户）；
-        # 公开路由须显式 scope = "public"（匿名缓存），指向受保护路由的 public 规则不生效并告警
+        # 用户端/管理端公开路由须显式 scope = "public"（匿名缓存；开放面不支持），指向受保护路由的 public 规则不生效并告警
         [server.user.cache]
         enabled = false
         addr    = "127.0.0.1:6379"
@@ -33,7 +33,7 @@ max_body_bytes = 10485760
         # ttl = 60                           # 可省：缓存时长（秒），<=0 取 default_ttl
         # by_user = true                     # 缺省 true：按用户维度；false = 已登录用户间共享
         # skip_query = ["v", "_t"]           # 可省：不计入缓存键的查询参数
-        # scope = "public"                   # 可省：公开（无鉴权）路由的匿名缓存
+        # scope = "public"                   # 可省：公开（无鉴权）路由的匿名缓存，仅用户端/管理端
         # 会话 Redis DB（与其他端口隔离：同一用户两端登录互不顶号、注销不连坐）
         [server.user.session]
         db = 10
@@ -127,6 +127,9 @@ pprof_addr = "127.0.0.1:6060"
 # idgen_worker_id = 0
 # 会话形态（改后需重启）：stateless=无状态 access+refresh token 双轨（默认）；stateful=有状态滑动过期（redis 会话键顺延）
 session_mode = "stateless"
+# 无状态 access 令牌寿命（秒）：未配置或 <=0 取 1800（30 分钟）。登出只吊销刷新凭证，
+# 已签发的 access 在到期前仍可通过验签——残留窗口上限即此值加验签宽限（30 秒）；改后需重启（不参与热重载）
+access_token_ttl = 1800
 # 密钥：jwt 认证等
 secret = "go-quick-server-template"
     # 管理后台配置

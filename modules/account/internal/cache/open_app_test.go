@@ -8,6 +8,7 @@ import (
 	"io"
 	"log/slog"
 	"path"
+	"sync"
 	"testing"
 	"time"
 
@@ -129,4 +130,44 @@ func TestNewTagSweeperDegradesWhenRedisDisabled(t *testing.T) {
 	t.Cleanup(func() { slog.SetDefault(prev) })
 
 	assert.Nil(t, newTagSweeper())
+}
+
+// TestOpenAPPCacherReusedPerManager 缓存实例记忆：同一命名空间与管理器复用
+// 同一实例（含并发取用），换了缓存管理器或命名空间才各自重建。
+func TestOpenAPPCacherReusedPerManager(t *testing.T) {
+	resetOpenAppCacherForTest()
+	t.Cleanup(resetOpenAppCacherForTest)
+	// 实例构造走扫删降级分支（纯单测进程不装配缓存 Redis），告警走 slog
+	// 默认 logger：测试内换丢弃 handler 防输出噪音
+	prev := slog.Default()
+	slog.SetDefault(slog.New(slog.NewTextHandler(io.Discard, nil)))
+	t.Cleanup(func() { slog.SetDefault(prev) })
+
+	mgr, _, _ := newMiniRedisCache(t)
+	first := cacherFor("openApp", mgr)
+	assert.Same(t, first, cacherFor("openApp", mgr), "同一命名空间与管理器应复用同一实例")
+
+	// 16 个协程各取一次 cacherFor("openApp", mgr) 存入 got[i]，Wait 后逐个：
+	var wg sync.WaitGroup
+	got := make([]dbcache.IDBCache[model.OpenAPP, filter.OpenAPP], 16)
+	for i := range got {
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			got[i] = cacherFor("openApp", mgr)
+		}()
+	}
+	wg.Wait()
+	for _, g := range got {
+		assert.Same(t, first, g, "并发取用应拿到同一实例")
+	}
+
+	other, _, _ := newMiniRedisCache(t)
+	assert.NotSame(t, first, cacherFor("openApp", other), "换了缓存管理器才重建")
+	assert.NotSame(t, first, cacherFor("openApp2", mgr), "不同命名空间各自成实例")
+
+	// 命名空间维度单独判别：上一步记忆槽里的管理器已不同，仅凭管理器判别
+	// 也会重建；记忆槽换回原管理器后，同管理器取另一命名空间仍须重建
+	warm := cacherFor("openApp", mgr)
+	assert.NotSame(t, warm, cacherFor("openApp2", mgr), "同一管理器下不同命名空间应各自成实例")
 }

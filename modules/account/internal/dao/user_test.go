@@ -189,7 +189,7 @@ func TestUpdateRejectsEmptyGenres(t *testing.T) {
 		db.Unscoped().Where("account = ?", account).Delete(&model.User{})
 	})
 
-	err = NewUser().Update(ctx, u, []int8{})
+	err = NewUser().Update(ctx, u.ID, UserChanges{Account: account, Nickname: "空角色拒绝"}, []int8{})
 	assert.True(t, xerror.IsXCode(err, xcode.DBRequestParamError),
 		"空角色列表应在 DAO 层拒绝（DBRequestParamError），实际: %v", err)
 
@@ -223,7 +223,7 @@ func TestUpdateKeepsRoleRowIDs(t *testing.T) {
 	var before model.UserRole
 	require.NoError(t, db.Where("user_id = ?", record.ID).First(&before).Error)
 
-	require.NoError(t, NewUser().Update(ctx, record, []int8{int8(attr.RoleSuper)}))
+	require.NoError(t, NewUser().Update(ctx, record.ID, UserChanges{Account: record.Account, Nickname: "n", State: 1}, []int8{int8(attr.RoleSuper)}))
 
 	var after model.UserRole
 	require.NoError(t, db.Where("user_id = ?", record.ID).First(&after).Error)
@@ -238,7 +238,7 @@ func TestUpdateDropsRemovedRole(t *testing.T) {
 		&model.UserStat{FromPlatformID: attr.UserFromPlatformAccount}))
 	t.Cleanup(func() { cleanupUserRowsByAccount(record.Account) })
 
-	require.NoError(t, NewUser().Update(ctx, record, []int8{int8(attr.RoleUser)}))
+	require.NoError(t, NewUser().Update(ctx, record.ID, UserChanges{Account: record.Account, Nickname: "n", State: 1}, []int8{int8(attr.RoleUser)}))
 
 	db, _ := global.Database().Get("platform")
 	var n int64
@@ -262,10 +262,146 @@ func TestUpdateReplacesSoftDeletedRoleRow(t *testing.T) {
 	require.NoError(t, db.Model(&model.UserRole{}).
 		Where("user_id = ?", record.ID).Update("deleted_at", time.Now()).Error)
 
-	require.NoError(t, NewUser().Update(ctx, record, []int8{int8(attr.RoleSuper)}))
+	require.NoError(t, NewUser().Update(ctx, record.ID, UserChanges{Account: record.Account, Nickname: "n", State: 1}, []int8{int8(attr.RoleSuper)}))
 
 	var n int64
 	require.NoError(t, db.Model(&model.UserRole{}).
 		Where("user_id = ? AND genre = ?", record.ID, uint8(attr.RoleSuper)).Count(&n).Error)
 	assert.EqualValues(t, 1, n, "默认 scope 下超管角色行应恰 1 条")
+}
+
+// seedColumnUpdateUser 建一个有效状态的普通用户（password 为明文，夹具内
+// 哈希后入库），用后按账号清理三表，返回主键。
+func seedColumnUpdateUser(t *testing.T, account, password string) uint {
+	t.Helper()
+	ctx := context.Background()
+	cleanupUserRowsByAccount(account)
+	t.Cleanup(func() { cleanupUserRowsByAccount(account) })
+
+	hash, err := userutil.Sum(password)
+	require.NoError(t, err)
+	record := &model.User{Account: account, Nickname: "按列更新", Password: hash, State: 1}
+	require.NoError(t, NewUser().Create(ctx, []int8{int8(attr.RoleUser)}, record,
+		&model.UserStat{FromPlatformID: attr.UserFromPlatformAccount}))
+	return record.ID
+}
+
+// backdateUpdatedAt 把行的 updated_at 拨旧一小时，返回拨旧后的时刻作为后续
+// 断言的基准。建行时刻距断言时刻只有几百毫秒，不拨旧则「按列更新自动维护
+// updated_at」的断言恒通过、没有判别力。UpdateColumn 置 SkipHooks，gorm
+// 不会把该列改回当前。MySQL 的时间列另有库层 ON UPDATE CURRENT_TIMESTAMP
+// 兜底，断言对「gorm 一侧不维护」只有在没有该兜底的驱动（sqlite 等）上才可判别。
+func backdateUpdatedAt(t *testing.T, id uint) time.Time {
+	t.Helper()
+	db, err := global.Database().Get(DBName())
+	require.NoError(t, err)
+	backdated := time.Now().Add(-time.Hour)
+	res := db.Model(&model.User{}).Where("id = ?", id).UpdateColumn("updated_at", backdated)
+	require.NoError(t, res.Error)
+	require.EqualValues(t, 1, res.RowsAffected, "拨旧 updated_at 应命中 1 行")
+	return backdated
+}
+
+// assertUpdatedAtRefreshed 断言按列更新把 updated_at 维护到了拨旧时刻之后
+// （至少晚 30 分钟）；不维护则值停在拨旧处。基准取拨旧时刻而不是 time.Now()：
+// 与墙钟比距离（几秒容差）时，被测更新在竞态检测与负载下耗时超过容差，就会
+// 在更新成功的情况下假红。
+func assertUpdatedAtRefreshed(t *testing.T, updated, backdated time.Time, msg string) {
+	t.Helper()
+	assert.GreaterOrEqual(t, updated.Sub(backdated), 30*time.Minute, msg)
+}
+
+// 登录链落审计只写最后登录时间与 IP：登录入口读出整行快照后，窗口内并发
+// 的封禁与改密不得被旧快照写回（确定性交错，不开协程）；落审计与改密都会
+// 把拨旧的 updated_at 维护回当前。
+func TestUpdateLoginAuditDoesNotWriteBackStaleRow(t *testing.T) {
+	ctx := context.Background()
+	db, err := global.Database().Get(DBName())
+	require.NoError(t, err)
+
+	id := seedColumnUpdateUser(t, "login-audit-stale", "old-pass-123")
+
+	snapshot, err := NewVWUser().First(ctx, id) // 登录入口的整行快照
+	require.NoError(t, err)
+
+	// 窗口内的并发写（封禁 + 改密），均须无错
+	require.NoError(t, NewUser().Update(ctx, id,
+		UserChanges{Account: "login-audit-stale", Nickname: "按列更新", State: -1}, []int8{int8(attr.RoleUser)}))
+	newHash, err := userutil.Sum("new-pass-123")
+	require.NoError(t, err)
+	backdated := backdateUpdatedAt(t, id)
+	require.NoError(t, NewUser().UpdatePassword(ctx, id, newHash))
+	var afterPwd model.User
+	require.NoError(t, db.Where("id = ?", id).First(&afterPwd).Error)
+	assertUpdatedAtRefreshed(t, afterPwd.UpdatedAt, backdated, "改密应自动维护 updated_at")
+
+	// 登录链落审计
+	backdated = backdateUpdatedAt(t, id)
+	at := time.Now()
+	require.NoError(t, NewUser().UpdateLoginAudit(ctx, snapshot.ID, at, "203.0.113.7"))
+
+	var got model.User
+	require.NoError(t, db.Where("id = ?", id).First(&got).Error)
+
+	assert.EqualValues(t, -1, got.State, "并发封禁不得被登录链写回为有效")
+	require.True(t, userutil.Check("new-pass-123", got.Password), "并发改密不得被登录链写回旧密码")
+	assert.Equal(t, "203.0.113.7", got.LastLoginIP, "最后登录 IP 应写入")
+	require.NotNil(t, got.LastLoginAt)
+	assert.WithinDuration(t, at, *got.LastLoginAt, 5*time.Second, "最后登录时间应写入")
+	assertUpdatedAtRefreshed(t, got.UpdatedAt, backdated, "按列更新应自动维护 updated_at")
+	assert.Equal(t, "按列更新", got.Nickname, "登录链不得改动资料列")
+}
+
+// 修改用户只写资料列与角色行：登录审计列原样保留，变更集密码留空即不改密、
+// 填写即改密；每次更新都把拨旧的 updated_at 维护回当前。
+func TestUpdateLeavesLoginAuditColumnsUntouched(t *testing.T) {
+	ctx := context.Background()
+	db, err := global.Database().Get(DBName())
+	require.NoError(t, err)
+
+	id := seedColumnUpdateUser(t, "modify-audit-keep", "old-pass-123")
+	at := time.Now()
+	require.NoError(t, NewUser().UpdateLoginAudit(ctx, id, at, "198.51.100.9"))
+
+	keep := UserChanges{Account: "modify-audit-keep", Nickname: "改后昵称", AvatarURL: "/a.png",
+		State: 1, CheckedGenre: uint8(attr.RoleUser)}
+	backdated := backdateUpdatedAt(t, id)
+	require.NoError(t, NewUser().Update(ctx, id, keep, []int8{int8(attr.RoleUser)}))
+
+	var got model.User
+	require.NoError(t, db.Where("id = ?", id).First(&got).Error)
+
+	assert.Equal(t, "改后昵称", got.Nickname)
+	assert.Equal(t, "198.51.100.9", got.LastLoginIP, "修改资料不得写回登录审计列")
+	assert.WithinDuration(t, at, *got.LastLoginAt, 5*time.Second)
+	require.True(t, userutil.Check("old-pass-123", got.Password), "Password 留空不得改密")
+	assertUpdatedAtRefreshed(t, got.UpdatedAt, backdated, "修改资料应自动维护 updated_at")
+
+	keep.Password, err = userutil.Sum("new-pass-123")
+	require.NoError(t, err)
+	backdated = backdateUpdatedAt(t, id)
+	require.NoError(t, NewUser().Update(ctx, id, keep, []int8{int8(attr.RoleUser)}))
+
+	require.NoError(t, db.Where("id = ?", id).First(&got).Error)
+
+	require.True(t, userutil.Check("new-pass-123", got.Password), "填写 Password 应更新密码")
+	assert.Equal(t, "198.51.100.9", got.LastLoginIP, "改密同样不得写回登录审计列")
+	assertUpdatedAtRefreshed(t, got.UpdatedAt, backdated, "带密码修改资料应自动维护 updated_at")
+}
+
+// 按列更新方法的入参防线：主键为空拒绝、空密码拒绝。
+func TestColumnUpdateRejectsInvalidInput(t *testing.T) {
+	ctx := context.Background()
+
+	err := NewUser().Update(ctx, 0, UserChanges{Account: "x"}, []int8{int8(attr.RoleUser)})
+	assert.True(t, xerror.IsXCode(err, xcode.DBRecordNotFound), "主键为空应拒绝，实际: %v", err)
+
+	err = NewUser().UpdateLoginAudit(ctx, 0, time.Now(), "203.0.113.7")
+	assert.True(t, xerror.IsXCode(err, xcode.DBRecordNotFound), "主键为空应拒绝，实际: %v", err)
+
+	err = NewUser().UpdatePassword(ctx, 0, "hash")
+	assert.True(t, xerror.IsXCode(err, xcode.DBRecordNotFound), "主键为空应拒绝，实际: %v", err)
+
+	err = NewUser().UpdatePassword(ctx, 1, "")
+	assert.True(t, xerror.IsXCode(err, xcode.DBRequestParamError), "空密码应拒绝，实际: %v", err)
 }

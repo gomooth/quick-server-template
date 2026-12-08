@@ -6,6 +6,7 @@ package auth
 import (
 	"context"
 	"log/slog"
+	"net/http"
 	"time"
 
 	"github.com/gomooth/pkg/http/httpcontext"
@@ -30,6 +31,7 @@ type LoginOptions struct {
 	clientIP  string
 	userAgent string
 	referer   string
+	utmHeader http.Header
 }
 
 type LoginOption func(*LoginOptions)
@@ -44,6 +46,13 @@ func WithUserAgent(ua string) LoginOption {
 
 func WithReferer(ref string) LoginOption {
 	return func(o *LoginOptions) { o.referer = ref }
+}
+
+// WithUTMHeader 传入登录请求的原始请求头，供登录审计行提取 Utm-* 广告归因字段。
+// 调用方（controller）从请求上取出后经此传入——服务层只接收请求自身的上下文，
+// 不再能从上下文还原请求头。
+func WithUTMHeader(h http.Header) LoginOption {
+	return func(o *LoginOptions) { o.utmHeader = h }
 }
 
 func (s *Service) Login(ctx context.Context, sess *Session, in *CreateTokenRequest, opts ...LoginOption) (*TokenEntity, error) {
@@ -103,7 +112,7 @@ func (s *Service) issueToken(ctx context.Context, sess *Session, user *model.VWU
 		accessTk, err := jwt.NewTokenBuilder(secret, jwtUser).
 			WithIssuer(global.Config().App.ID).
 			WithExtendData("face", sess.Face). // 面标识：跨面 access 在对端 guard 面校验拒绝
-			WithExpiration(helper.AccessTokenTTL).
+			WithExpiration(helper.AccessTokenTTL()).
 			Build()
 		if err != nil {
 			return nil, xerror.WrapWithXCode(err, ecode.ErrorAuthFailed)
@@ -124,7 +133,7 @@ func (s *Service) issueToken(ctx context.Context, sess *Session, user *model.VWU
 		if entity.RefreshToken, err = refreshTk.ToString(ctx); err != nil {
 			return nil, xerror.WrapWithXCode(err, ecode.ErrorAuthFailed)
 		}
-		entity.ExpireTime = int64(helper.AccessTokenTTL.Seconds())
+		entity.ExpireTime = int64(helper.AccessTokenTTL().Seconds())
 		entity.RefreshExpire = int64(helper.SessionAbsoluteTTL.Seconds())
 		return entity, nil
 	}
@@ -161,19 +170,16 @@ func (s *Service) makeToken(ctx context.Context, sess *Session, user *model.VWUs
 		return nil, err
 	}
 
-	now := time.Now()
-	user.LastLoginAt = &now
-	user.LastLoginIP = opt.clientIP
-	user.UpdatedAt = now
-	if err := dao.NewUser().Save(ctx, user.ToUser()); nil != err {
+	if err := dao.NewUser().UpdateLoginAudit(ctx, user.ID, time.Now(), opt.clientIP); nil != err {
 		return nil, xerror.WrapWithXCode(err, ecode.ErrorAuthFailed)
 	}
 
-	header := helper.APPHeaderFromContext(ctx)
-	// 非 gin ctx 或请求头解析失败时上者为 nil：登录日志 UTM 属审计辅助字段，
-	// 无 UTM 走零值兜底（生产请求链由 HttpContext 中间件保证），不 panic
-	if header == nil {
-		header = &apptypes.APPHeader{}
+	// Utm-* 归因字段从调用方传入的请求头提取（未传则全零值，不 panic）
+	var utm apptypes.APPHeader
+	if opt.utmHeader != nil {
+		if err := utm.BindHeader(opt.utmHeader); err != nil {
+			slog.WarnContext(ctx, "login utm header bind failed", "err", err)
+		}
 	}
 	if err := dao.NewUserLoginLog().Create(ctx, &model.UserLoginLog{
 		UserID:    user.ID,
@@ -181,11 +187,11 @@ func (s *Service) makeToken(ctx context.Context, sess *Session, user *model.VWUs
 		IP:        opt.clientIP,
 		Referer:   opt.referer,
 
-		UTMSource:   header.UTMSource(),
-		UTMMedium:   header.UTMMedium(),
-		UTMCampaign: header.UTMCampaign(),
-		UTMTerm:     header.UTMTerm(),
-		UTMContent:  header.UTMContent(),
+		UTMSource:   utm.UTMSource(),
+		UTMMedium:   utm.UTMMedium(),
+		UTMCampaign: utm.UTMCampaign(),
+		UTMTerm:     utm.UTMTerm(),
+		UTMContent:  utm.UTMContent(),
 	}); err != nil {
 		// 登录日志失败不连坐登录（审计辅助数据），但留痕排障
 		slog.WarnContext(ctx, "user login log create failed",
@@ -246,9 +252,8 @@ func (s *Service) ChangePwd(ctx context.Context, sess *Session, in *ChangePwdReq
 	if nil != err {
 		return xerror.WrapWithXCode(err, ecode.ErrorPasswordFailed)
 	}
-	user.Password = password
 
-	if err := dao.NewUser().Save(ctx, user.ToUser()); nil != err {
+	if err := dao.NewUser().UpdatePassword(ctx, user.ID, password); nil != err {
 		return xerror.WrapWithXCode(err, ecode.ErrorHandleFailed)
 	}
 

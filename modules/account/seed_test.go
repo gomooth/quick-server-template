@@ -11,6 +11,7 @@ import (
 	"gorm.io/gorm"
 
 	"server-api/internal/global"
+	"server-api/modules/account/internal/dao"
 	"server-api/modules/account/internal/model"
 	adminuser "server-api/modules/account/internal/service/admin/user"
 )
@@ -134,4 +135,24 @@ func TestSeedAdminTableMissingPointsToMigration(t *testing.T) {
 	err = seedAdmin(db, "seed-admin", "seed-pass-123")
 	require.Error(t, err)
 	assert.Contains(t, err.Error(), "建表")
+}
+
+// 种子管理员以固定主键 1 落库后，后续不带主键创建的用户不应撞主键（PostgreSQL
+// 首次启动时迁移的序列对齐先于种子执行，种子落库后必须推进序列）。
+func TestSeedAdminKeepsAutoIncrementUsable(t *testing.T) {
+	clearSeedRows(t)
+	require.NoError(t, migrate(context.Background()))
+	require.NoError(t, SeedAdmin("seed-admin", "seed-pass-123"))
+
+	require.NoError(t, dao.RemoveUserByAccountForTest("after-seed"))
+	t.Cleanup(func() { assert.NoError(t, dao.RemoveUserByAccountForTest("after-seed")) })
+
+	entity, err := new(adminuser.Service).Create(context.Background(), &adminuser.CreateRequest{
+		Account:  "after-seed",
+		Nickname: "after",
+		Password: "after-pass-123",
+		Genres:   []uint8{uint8(RoleUser)},
+	})
+	require.NoError(t, err, "种子后建第一个不带主键的用户不应撞主键")
+	assert.Greater(t, entity.ID, uint(1), "新建用户的主键不应与种子管理员的固定主键 1 相同")
 }

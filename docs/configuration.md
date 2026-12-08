@@ -12,6 +12,7 @@
 
 - 用户端/管理端为独立引擎：各自 addr/host/cache/session，可分进程部署（`-mode=user|admin`）（未守护）。
 - 会话键空间按端口隔离（Redis DB user=10/admin=11）：同一用户两端登录互不顶号、注销不连坐（守护测试：`TestSessionStorePortIsolation`、`TestServerPortSplit`）。
+- access 令牌寿命：`[app].access_token_ttl`（整数秒；未配置或 `<= 0` 取 1800 即 30 分钟；仅无状态形态生效）。登出只吊销刷新凭证，已签发的 access 在到期前仍可通过验签——残留窗口上限即 `[app].access_token_ttl` 加验签宽限（30 秒）（守护测试：`TestLogoutRevokesRefreshButKeepsIssuedAccess`）；启动期首次读取即定形，**改后需重启**、不参与热重载（守护测试：`TestAccessTokenTTLFromConfig`）
 
 ## 端口隔离模式
 
@@ -73,9 +74,16 @@ URL 形态与切换检查单见 `docs/deployment.md`「端口隔离与 URL 约�
 | `rules.ttl` | `default_ttl` | 本规则缓存时长（秒）；`<= 0` 取 `default_ttl` |
 | `rules.by_user` | `true` | 缺省按用户维度（缓存键含用户）；`false` = 已登录用户间共享；公开规则无效；开放面规则写 `false` 启动报错（恒按应用维度） |
 | `rules.skip_query` | 无 | 不计入缓存键的查询参数（`v` 恒不计入） |
-| `rules.scope` | 缺省 | 缺省 = 受保护路由；`public` = 公开路由（匿名缓存） |
+| `rules.scope` | 缺省 | 缺省 = 受保护路由；`public` = 公开路由（匿名缓存，仅用户端/管理端；开放面规则写 `public` 启动报错） |
 
 - 配置解析（守护测试：`TestHTTPCacheConfigParse`）。
+- 路由规则是**白名单**：不列 = 不缓存；只写 `enabled = true` 而无规则时不挂缓存件、全直通（守护测试：`TestHTTPCacheForGuardMountGate`）。
+- 只缓存 GET 的 2xx 响应；缓存键 `httpCache:<端口>:<方法>:<路径>:<查询参数>[:uid=<用户ID>]`——键带端口维度，用户端与管理端互不命中（域名隔离下两端口 URL 路径相同）（守护测试：`TestHTTPCacheForGuardCachesListedRoutesOnly`）。
+- 规则匹配与依赖包同语义：精确或 `path + "/"` 前缀，多条命中取后配置者（守护测试：`TestMatchRouteRule`、`TestHTTPCacheForGuardLastMatchingRuleWins`）；`skip_query` 指定的查询参数不计入键（守护测试：`TestHTTPCacheForGuardSkipsConfiguredQueryFields`）。
+- 时长取值顺序：规则 `ttl` → `default_ttl` → 依赖包默认（守护测试：`TestHTTPCacheForGuardTTL`）。
+- **受保护路由**（规则缺省形态）：缓存件挂在鉴权守卫链尾——未登录 401、无权限 403、跨面令牌都到不了缓存，命中回放不跳过鉴权；用户维度直接取守卫写入的上下文，命中时审计身份已就绪（守护测试：`TestGuardCacheTailAfterAuth`）；令牌刚过期仍在守卫宽限内时照常响应、不再报 500（守护测试：`TestGuardCacheTailExpiredTokenWithinLeeway`）。
+- **公开路由**（`scope = "public"`，仅用户端/管理端）：由引擎级的匿名缓存件处理（缓存键不含用户），只对未挂鉴权守卫的路由生效——规则指向受保护路由时不生效，并按路由告警一次（守护测试：`TestHTTPCacheForPublicSkipsProtectedRoutes`、`TestHTTPCacheForPublicWarnsOnceOnMisconfiguredRule`）。安全闸依赖标准守卫链（`UserGuard()`/`AdminGuard()`）首环的标记；自建鉴权链不受此保护，勿将其路径或前缀纳入 `scope = "public"` 规则。
+- **开放面**：规则的用户维度即应用维度（取验签通过的应用，恒按应用分键）；不支持 `by_user = false` 或 `scope = "public"`（启动报错）；验签失败、应用停用的请求到不了缓存（守护测试：`TestGuardCacheTailPerApp`、`TestGuardCacheTailStoppedAppCannotHit`）。
 
 ## 开放面签名与重放防护
 
@@ -146,7 +154,7 @@ db_connect = "platform"   # 模块使用的数据库连接名（默认 platform�
 db_connect = "platform"
 ```
 
-段内直接写下的键（含嵌套表）进模块的 `Extras`，由模块自行解析。段名无对应模块（拼错或模块未安装）、经隐式中间表写下的嵌套键（如 `[modules.<name>.a.b]`）写了不生效，解析时告警（守护测试：`TestParseConfigWarnsUnknownModuleSections`、`TestParseConfigWarnsUnknownKeys`）。
+段内直接写下的键（含嵌套表；嵌套表须以表头形式声明，如 `[modules.account.xxx]`）进模块的 `Extras`，由模块自行解析。段名无对应模块（拼错或模块未安装）、经隐式中间表写下的嵌套键（如 `[modules.<name>.a.b]`）写了不生效，解析时告警（守护测试：`TestParseConfigWarnsUnknownModuleSections`、`TestParseConfigWarnsUnknownKeys`）。
 
 ## 消费引擎
 
@@ -202,7 +210,7 @@ db_connect = "platform"
 `watch_config_enabled` 的重载是原子整体替换：**可热段**（CORS 白名单、限流/幂等/审计开关、请求体上限、静态资源段——每请求读当前配置的件消费）改后即时生效；**不可热段**（构造期/装配期定型）改后须重启，重载时日志告警「fields requiring restart」列出变更字段（守护测试：`TestConfigReloadEnvChangeWarns`）。新配置段漏登记两表即红（守护测试：`TestHotReloadBoundaryCoversAllSections`）：
 
 - `[app.log]` **整段**（日志级别在 logger 构造期烤进 handler——热改不生效，须重启）
-- `app.env`、`app.id`、`app.secret`、`app.session_mode`、`app.idgen_worker_id`、`app.pprof_*`、`[app.trace]`、`[app.metrics]`、`[app.admin]`
+- `app.env`、`app.id`、`app.secret`、`app.session_mode`、`app.access_token_ttl`、`app.idgen_worker_id`、`app.pprof_*`、`[app.trace]`、`[app.metrics]`、`[app.admin]`
 - `server.<port>.addr` / `isolation` / `[server.<port>].session` / `[server.<port>].cache`（整段：连接、时长与规则挂载期构造）/ 限流限额 / 幂等窗口
 - `[data.persistent]`、`[data.redis]`、`[data.locker]`、`[data.cache]`（连接构造期）
 - `[consumer]` / `[producer]` 的 engine 与各引擎段（运行器接线期）

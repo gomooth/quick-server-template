@@ -37,6 +37,15 @@ func checkedGenreFromRequest(in []uint8) uint8 {
 	return slices.Max(in)
 }
 
+// checkedGenreOnModify 修改用户的当前选择角色：现值仍在新角色集内则保持，
+// 否则取新角色集的最大值（与建用户同口径）。
+func checkedGenreOnModify(current uint8, genres []uint8) uint8 {
+	if slices.Contains(genres, current) {
+		return current
+	}
+	return checkedGenreFromRequest(genres)
+}
+
 func (s *Service) Paginate(ctx context.Context, in *PaginateRequest) ([]*Entity, uint, error) {
 	records, total, err := dao.NewVWUser().Paginate(ctx, dbquery.NewQuery(
 		filter.User{
@@ -92,9 +101,18 @@ func (s *Service) Modify(ctx context.Context, id uint, in *ModifyRequest) (*Enti
 		return nil, xerror.NewXCode(ecode.ErrorBadRequest)
 	}
 
-	record, err := dao.NewVWUser().First(ctx, id, "UserRoles")
+	record, err := dao.NewVWUser().First(ctx, id)
 	if nil != err {
 		return nil, xerror.WrapWithXCode(err, ecode.ErrorRequestData)
+	}
+
+	// 按列变更集：只带本次要写的资料列；当前选择角色按新角色集重算
+	changes := dao.UserChanges{
+		Account:      record.Account,
+		Nickname:     in.Nickname,
+		AvatarURL:    in.AvatarURL,
+		State:        in.State,
+		CheckedGenre: checkedGenreOnModify(record.CheckedGenre, in.Genres),
 	}
 
 	// 修改名称
@@ -107,12 +125,8 @@ func (s *Service) Modify(ctx context.Context, id uint, in *ModifyRequest) (*Enti
 			return nil, err
 		}
 
-		record.Account = in.Account
+		changes.Account = in.Account
 	}
-
-	record.Nickname = in.Nickname
-	record.AvatarURL = in.AvatarURL
-	record.State = in.State
 
 	// 如果密码不为空，则修改密码
 	if len(in.Password) != 0 {
@@ -120,10 +134,10 @@ func (s *Service) Modify(ctx context.Context, id uint, in *ModifyRequest) (*Enti
 		if nil != err {
 			return nil, xerror.WrapWithXCode(err, ecode.ErrorPasswordFailed)
 		}
-		record.Password = pwd
+		changes.Password = pwd
 	}
 
-	if err := dao.NewUser().Update(ctx, record.ToUser(), genresFromRequest(in.Genres)); nil != err {
+	if err := dao.NewUser().Update(ctx, id, changes, genresFromRequest(in.Genres)); nil != err {
 		return nil, xerror.WrapWithXCode(err, ecode.ErrorSavedData)
 	}
 

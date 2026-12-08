@@ -1,5 +1,11 @@
 package apptypes
 
+import (
+	"net/http"
+
+	"github.com/gin-gonic/gin/binding"
+)
+
 // headerDevice 设备相关参数
 type headerDevice struct {
 	DeviceModel string `header:"Device-Model" form:"h_adm"` // 设备型号。如：iPhone 14 Pro
@@ -20,4 +26,10 @@ type APPHeader struct {
 func (c APPHeader) ChannelID() uint {
 	// todo 解析来源渠道
 	return 0
+}
+
+// BindHeader 从请求头绑定各字段（按 `header` 标签，与 gin 的 ShouldBindHeader 同一
+// 绑定器）。供只拿到 http.Header 的调用方使用——不依赖 *gin.Context。
+func (c *APPHeader) BindHeader(h http.Header) error {
+	return binding.Header.Bind(&http.Request{Header: h}, c)
 }

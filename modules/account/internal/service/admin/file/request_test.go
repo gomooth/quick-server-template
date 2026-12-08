@@ -4,6 +4,7 @@ import (
 	"mime/multipart"
 	"testing"
 
+	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 )
 
@@ -94,7 +95,39 @@ func TestUploadRequestValidateSharesWhitelist(t *testing.T) {
 // TestUploadRequestValidateEnforcesWhitelist 简单上传经共用白名单拒绝非法
 // 类型与扩展名（白名单提取前后行为不变）。
 func TestUploadRequestValidateEnforcesWhitelist(t *testing.T) {
-	require.NoError(t, (&UploadRequest{Genre: "pictures", File: &multipart.FileHeader{Filename: "a.png"}}).Validate())
-	require.Error(t, (&UploadRequest{Genre: "pictures", File: &multipart.FileHeader{Filename: "a.exe"}}).Validate())
-	require.Error(t, (&UploadRequest{Genre: "evil", File: &multipart.FileHeader{Filename: "a.png"}}).Validate())
+	require.NoError(t, (&UploadRequest{Genre: "pictures", Business: "articles", File: &multipart.FileHeader{Filename: "a.png"}}).Validate())
+
+	err := (&UploadRequest{Genre: "pictures", Business: "articles", File: &multipart.FileHeader{Filename: "a.exe"}}).Validate()
+	require.Error(t, err)
+	assert.Contains(t, err.Error(), "图片格式不对")
+
+	err = (&UploadRequest{Genre: "evil", Business: "articles", File: &multipart.FileHeader{Filename: "a.png"}}).Validate()
+	require.Error(t, err)
+	assert.Contains(t, err.Error(), "不支持的上传类型")
+}
+
+// TestUploadRequestsRejectUnknownBusiness 三个上传通道在请求层校验 business
+// 白名单，放行允许值、拒绝空值与未知取值。
+func TestUploadRequestsRejectUnknownBusiness(t *testing.T) {
+	okFile := &multipart.FileHeader{Filename: "a.png"}
+
+	for _, business := range []string{"articles", "icons", "banners"} {
+		require.NoError(t, (&UploadRequest{Genre: "pictures", Business: business, File: okFile}).Validate(), "简单上传 business=%q", business)
+		require.NoError(t, (&Base64Request{Genre: "pictures", Business: business, Filename: "a.png", Format: "image/png", Data: "QUFB"}).Validate(), "base64 上传 business=%q", business)
+		require.NoError(t, (&ChunkRequest{Genre: "pictures", Business: business, File: okFile, FileId: 7, ChunksTotal: 3, ChunkNumber: 0}).Validate(), "分块上传 business=%q", business)
+	}
+
+	for _, business := range []string{"", "evil", "Articles"} {
+		err := (&UploadRequest{Genre: "pictures", Business: business, File: okFile}).Validate()
+		require.Error(t, err, "简单上传 business=%q 应拒绝", business)
+		assert.Contains(t, err.Error(), "不支持的上传业务")
+
+		err = (&Base64Request{Genre: "pictures", Business: business, Filename: "a.png", Format: "image/png", Data: "QUFB"}).Validate()
+		require.Error(t, err, "base64 上传 business=%q 应拒绝", business)
+		assert.Contains(t, err.Error(), "不支持的上传业务", "base64 上传 business=%q", business)
+
+		err = (&ChunkRequest{Genre: "pictures", Business: business, File: okFile, FileId: 7, ChunksTotal: 3, ChunkNumber: 0}).Validate()
+		require.Error(t, err, "分块上传 business=%q 应拒绝", business)
+		assert.Contains(t, err.Error(), "不支持的上传业务", "分块上传 business=%q", business)
+	}
 }

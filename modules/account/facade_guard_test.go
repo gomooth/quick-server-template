@@ -22,9 +22,9 @@ import (
 )
 
 // TestAdminGuardInjectedSection 管理端守卫角色段登记位（链形状契约）：
-// 出厂链长度与形态不变；登记的角色校验件占角色段——起始位恒为链中第 4 件
-// （RESTFul、JWT、面绑定 faceGuard 之后），每多登记一件链长加一；复位后回
-// 出厂形态。
+// 出厂链长度与形态不变；登记的角色校验件占角色段——起始位恒为链中第 5 件
+// （受保护标记、RESTFul、JWT、面绑定 faceGuard 之后），每多登记一件链长加一；
+// 复位后回出厂形态。
 func TestAdminGuardInjectedSection(t *testing.T) {
 	// 注册即挂清理：消除复跑迭代间的跑序耦合（测试专用复位；生产禁用）
 	t.Cleanup(registry.ResetForTest)
@@ -38,7 +38,7 @@ func TestAdminGuardInjectedSection(t *testing.T) {
 
 	base := helper.AdminGuard()
 	baseLen := len(base)
-	require.GreaterOrEqual(t, baseLen, 4, "守卫链应至少含 RESTFul/JWT/面绑定/角色段四件")
+	require.GreaterOrEqual(t, baseLen, 5, "守卫链应至少含受保护标记/RESTFul/JWT/面绑定/角色段五件")
 	assert.Empty(t, registry.AdminRoleChecks(), "默认态不应有登记")
 
 	// 登记一件：替换出厂角色段，链长度不变
@@ -48,31 +48,31 @@ func TestAdminGuardInjectedSection(t *testing.T) {
 	})
 
 	chain := helper.AdminGuard()
-	assert.Len(t, chain, baseLen, "登记一件：替换出厂角色段，链长度应不变")
-	chain[3](newCtx())
-	assert.True(t, hit, "登记件应位于角色段位（链中第 4 件）且可执行")
+	require.Len(t, chain, baseLen, "登记一件：替换出厂角色段，链长度应不变")
+	chain[4](newCtx())
+	assert.True(t, hit, "登记件应位于角色段位（链中第 5 件）且可执行")
 
-	// 再登记一件：链长加一，两件按注册序占第 4、5 位
+	// 再登记一件：链长加一，两件按注册序占第 5、6 位（index 4、5，首环为受保护路由标记）
 	var secondHit bool
 	registry.RegisterAdminRoleCheck(func() gin.HandlerFunc {
 		return func(c *gin.Context) { secondHit = true }
 	})
 
 	two := helper.AdminGuard()
-	assert.Len(t, two, baseLen+1, "每多登记一件角色校验件，链长加一")
+	require.Len(t, two, baseLen+1, "每多登记一件角色校验件，链长加一")
 	hit = false
-	two[3](newCtx())
-	assert.True(t, hit, "先登记的校验件位于第 4 件")
 	two[4](newCtx())
-	assert.True(t, secondHit, "后登记的校验件紧随其后（第 5 件）")
+	assert.True(t, hit, "先登记的校验件位于第 5 件")
+	two[5](newCtx())
+	assert.True(t, secondHit, "后登记的校验件紧随其后（第 6 件）")
 
-	// 复位后回出厂形态：链长度恢复且第 4 位不再是登记件（hit 不再触发）
+	// 复位后回出厂形态：链长度恢复且第 5 位（index 4，首环为受保护路由标记）不再是登记件（hit 不再触发）
 	registry.ResetForTest()
 	restored := helper.AdminGuard()
-	assert.Len(t, restored, baseLen, "复位后链长度恢复出厂")
+	require.Len(t, restored, baseLen, "复位后链长度恢复出厂")
 
 	hit = false
-	restored[3](newCtx())
+	restored[4](newCtx())
 	assert.False(t, hit, "复位后角色段回出厂 WithRole（非登记件）")
 }
 
@@ -86,6 +86,9 @@ func TestAdminGuardComposesRoleChecks(t *testing.T) {
 	t.Cleanup(helper.ResetSessionModeForTest)
 
 	gin.SetMode(gin.TestMode)
+	// order 由服务端处理协程追加、测试主协程读取，二者无显式同步：依赖
+	// httptest.Server.Close 的 happens-before 边——Close 等待在途请求处理
+	// 协程退出后才返回，其后的读取（status 返回后的断言）安全
 	var order []string
 	pass := func(name string) func() gin.HandlerFunc {
 		return func() gin.HandlerFunc {

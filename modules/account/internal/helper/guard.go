@@ -10,27 +10,34 @@ import (
 	"github.com/gomooth/xerror"
 	"github.com/gomooth/xerror/xcode"
 
+	"server-api/internal/config"
 	"server-api/internal/global"
 	"server-api/internal/registry"
 	"server-api/modules/account/internal/attr"
+	accountmw "server-api/modules/account/internal/middleware"
 	sharedaudit "server-api/shared/audit"
 )
 
 // AdminGuard 管理端口受保护组中间件链（面壳组与 auth 域受保护组共用同一组合，前缀经 facepath）；
-// 改端口安全策略只动这里。形态经 SessionMode 切换（helper/jwt_option.go）：
-// stateless（默认）= 无状态 access+refresh 双轨（access 30 分钟短寿命，401 后
-// 凭 refresh token 调刷新端点换新）；stateful = 有状态滑动过期（Check 顺延空闲窗口）。
+// 改端口安全策略只动这里。链形：受保护标记 → RESTFul → JWT → 面绑定 → 角色段 →
+// 审计身份注入 → HTTP 缓存（[server.admin.cache] 启用且含受保护规则时才挂）。
+// 首环标记供引擎级的匿名缓存件识别受保护路由；形态经 SessionMode 切换（helper/jwt_option.go）：
+// stateless（默认）= 无状态 access+refresh 双轨（access 寿命经 [app].access_token_ttl
+// 可配、缺省 30 分钟，401 后凭 refresh token 调刷新端点换新）；stateful = 有状态
+// 滑动过期（Check 顺延空闲窗口）。
 // 角色段经 registry 注入位反转：未登记=出厂 WithRole 枚举校验；授权模块（如 RBAC）
 // Register 相位登记的角色校验件按注册序全部挂载、任一拒绝即止（登记非空时出厂默认
 // 不叠加；注入位契约见 internal/registry RegisterAdminRoleCheck）。
-// 链尾 identity setter 为审计中间件写入操作者身份（sharedaudit.IdentityKey——模块→模块
-// 的解耦键，平台侧不 import 模块）。
+// 身份注入为审计中间件写入操作者身份（sharedaudit.IdentityKey——模块→模块
+// 的解耦键，平台侧不 import 模块）；链尾缓存件在鉴权与身份注入之后：
+// 未登录/无权限请求到不了缓存，命中回放时审计身份已就绪。
 func AdminGuard() []gin.HandlerFunc {
 	if SessionMode() == SessionModeStateful {
 		return statefulAdminGuard()
 	}
 
 	chain := []gin.HandlerFunc{
+		accountmw.ProtectedRouteMark,
 		middleware.RESTFul(global.ApiVersionLatest),
 		middleware.JWTWith(
 			[]byte(global.Config().App.Secret),
@@ -39,11 +46,13 @@ func AdminGuard() []gin.HandlerFunc {
 	}
 	chain = append(chain, faceGuard("admin"))
 	chain = appendRoleSegment(chain)
-	return append(chain, auditIdentitySetter())
+	chain = append(chain, auditIdentitySetter())
+	return withHTTPCacheTail(chain, "admin", global.Config().Server.Admin.Cache)
 }
 
 func statefulAdminGuard() []gin.HandlerFunc {
 	chain := []gin.HandlerFunc{
+		accountmw.ProtectedRouteMark,
 		middleware.RESTFul(global.ApiVersionLatest),
 		middleware.JWTStatefulWith(
 			[]byte(global.Config().App.Secret),
@@ -54,7 +63,8 @@ func statefulAdminGuard() []gin.HandlerFunc {
 	}
 	chain = append(chain, faceGuard("admin"))
 	chain = appendRoleSegment(chain)
-	return append(chain, auditIdentitySetter())
+	chain = append(chain, auditIdentitySetter())
+	return withHTTPCacheTail(chain, "admin", global.Config().Server.Admin.Cache)
 }
 
 func appendRoleSegment(chain []gin.HandlerFunc) []gin.HandlerFunc {
@@ -69,13 +79,16 @@ func appendRoleSegment(chain []gin.HandlerFunc) []gin.HandlerFunc {
 }
 
 // UserGuard 用户端口受保护组中间件链（链同构：单端登录 + RoleUser；
-// auth 域受保护组与未来用户端业务域共用）。形态切换同 AdminGuard。
+// auth 域受保护组与未来用户端业务域共用）。链形：受保护标记 → RESTFul → JWT →
+// 面绑定 → RoleUser → 审计身份注入 → HTTP 缓存（[server.user.cache] 启用且含
+// 受保护规则时才挂）。首环标记、形态切换与链尾缓存件语义同 AdminGuard。
 func UserGuard() []gin.HandlerFunc {
 	if SessionMode() == SessionModeStateful {
 		return statefulUserGuard()
 	}
 
-	return []gin.HandlerFunc{
+	chain := []gin.HandlerFunc{
+		accountmw.ProtectedRouteMark,
 		middleware.RESTFul(global.ApiVersionLatest),
 		middleware.JWTWith(
 			[]byte(global.Config().App.Secret),
@@ -85,10 +98,12 @@ func UserGuard() []gin.HandlerFunc {
 		middleware.WithRole(attr.RoleUser),
 		auditIdentitySetter(),
 	}
+	return withHTTPCacheTail(chain, "user", global.Config().Server.User.Cache)
 }
 
 func statefulUserGuard() []gin.HandlerFunc {
-	return []gin.HandlerFunc{
+	chain := []gin.HandlerFunc{
+		accountmw.ProtectedRouteMark,
 		middleware.RESTFul(global.ApiVersionLatest),
 		middleware.JWTStatefulWith(
 			[]byte(global.Config().App.Secret),
@@ -100,7 +115,19 @@ func statefulUserGuard() []gin.HandlerFunc {
 		middleware.WithRole(attr.RoleUser),
 		auditIdentitySetter(),
 	}
+	return withHTTPCacheTail(chain, "user", global.Config().Server.User.Cache)
 }
+
+// withHTTPCacheTail 按端口配置在守卫链尾追加 HTTP 缓存件（enabled 且含受保护规则才挂）。
+func withHTTPCacheTail(chain []gin.HandlerFunc, port string, cnf config.HTTPCacheConfig) []gin.HandlerFunc {
+	if cache, ok := accountmw.HTTPCacheForGuard(port, cnf, contextUserID); ok {
+		return append(chain, cache)
+	}
+	return chain
+}
+
+// contextUserID 缓存键的用户分量：守卫已把用户写入上下文，零二次解析。
+func contextUserID(c *gin.Context) (uint, error) { return UserFromContext(c).GetID(), nil }
 
 // faceGuard 面绑定校验（guard 链内、JWT 解析之后零二次验签）：token 携带
 // 签发面 face claim（issueToken 写入），与端口面不匹配即 401——Roles()

@@ -277,3 +277,45 @@ func TestModifyAcceptsDuplicateGenres(t *testing.T) {
 	require.NoError(t, db.Unscoped().Model(&model.UserRole{}).Where("user_id = ?", created.ID).Count(&n).Error)
 	assert.EqualValues(t, 1, n, "user_roles 中该用户应恰 1 行")
 }
+
+// TestModifyRecalculatesCheckedGenre 修改用户后重算当前选择角色：现值仍在
+// 新角色集内则保持，否则取新角色集的最大值（与建用户同口径）。
+func TestModifyRecalculatesCheckedGenre(t *testing.T) {
+	setupDB(t)
+	removeUserByAccount(t, "checked-genre-1")
+	t.Cleanup(func() { removeUserByAccount(t, "checked-genre-1") })
+
+	ctx := context.Background()
+	svc := new(Service)
+	created, err := svc.Create(ctx, &CreateRequest{
+		Account: "checked-genre-1", Password: "123456", Nickname: "n",
+		Genres: []uint8{uint8(attr.RoleUser), uint8(attr.RoleSuper)},
+	})
+	require.NoError(t, err)
+	require.Equal(t, uint8(attr.RoleSuper), created.CheckedGenre) // 建用户取最大值
+
+	got, err := svc.Modify(ctx, created.ID, &ModifyRequest{
+		Account: "checked-genre-1", Nickname: "n", State: 1,
+		Genres: []uint8{uint8(attr.RoleUser), uint8(attr.RoleSuper)},
+	})
+	require.NoError(t, err)
+	assert.Equal(t, uint8(attr.RoleSuper), got.CheckedGenre, "现值仍在新角色集内应保持") // Modify Genres=[0,1]
+
+	got, err = svc.Modify(ctx, created.ID, &ModifyRequest{
+		Account: "checked-genre-1", Nickname: "n", State: 1,
+		Genres: []uint8{uint8(attr.RoleUser)},
+	})
+	require.NoError(t, err)
+	assert.Equal(t, uint8(attr.RoleUser), got.CheckedGenre, "现值不在新角色集内应取新角色集最大值") // Modify Genres=[0]
+
+	stored, err := dao.NewVWUser().First(ctx, created.ID)
+	require.NoError(t, err)
+	assert.Equal(t, attr.RoleUser, stored.CurrentRole(), "降级后当前选择角色不应仍是超管")
+
+	got, err = svc.Modify(ctx, created.ID, &ModifyRequest{
+		Account: "checked-genre-1", Nickname: "n", State: 1,
+		Genres: []uint8{uint8(attr.RoleUser), uint8(attr.RoleSuper)},
+	})
+	require.NoError(t, err)
+	assert.Equal(t, uint8(attr.RoleUser), got.CheckedGenre, "现值（普通用户）仍在新角色集内应保持，不被抬为超管") // 再 Modify Genres=[0,1]
+}

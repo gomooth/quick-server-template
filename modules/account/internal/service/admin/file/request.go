@@ -23,8 +23,21 @@ func (in *UploadRequest) Validate() error {
 	if in.File == nil {
 		return xerror.New("请选择上传文件")
 	}
+	if err := validateUploadBusiness(in.Business); err != nil {
+		return err
+	}
 
 	return validateUploadType(in.Genre, in.File.Filename)
+}
+
+// validateUploadBusiness 路径参数 :business 是对外静态目录的一级子目录，白名单之外的取值在请求层拒绝。
+func validateUploadBusiness(business string) error {
+	switch business {
+	case "articles", "icons", "banners":
+		return nil
+	default:
+		return xerror.New("不支持的上传业务")
+	}
 }
 
 // validateUploadType 文件类型与扩展名白名单：简单上传与分块上传共用（分块
@@ -85,6 +98,9 @@ func (in *Base64Request) Validate() error {
 	if n := len(in.Data); base64.StdEncoding.DecodedLen(n)-base64TailPadding(in.Data) > base64MaxDecodedBytes {
 		return xerror.New("base64 内容超出尺寸上限（10MiB）")
 	}
+	if err := validateUploadBusiness(in.Business); err != nil {
+		return err
+	}
 
 	switch in.Genre {
 	case "pictures":
@@ -119,6 +135,9 @@ const maxChunkCount = 100
 func (in *ChunkRequest) Validate() error {
 	if in.File == nil {
 		return xerror.New("请选择上传文件")
+	}
+	if err := validateUploadBusiness(in.Business); err != nil {
+		return err
 	}
 
 	if in.FileId == 0 ||

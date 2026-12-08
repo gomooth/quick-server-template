@@ -18,6 +18,7 @@ var unhotReloadable = []struct {
 	{"app.id", func(a, b *ProjectConfig) bool { return a.App.ID == b.App.ID }},
 	{"app.secret", func(a, b *ProjectConfig) bool { return a.App.Secret == b.App.Secret }},
 	{"app.session_mode", func(a, b *ProjectConfig) bool { return a.App.SessionMode == b.App.SessionMode }},
+	{"app.access_token_ttl", func(a, b *ProjectConfig) bool { return a.App.AccessTokenTTL == b.App.AccessTokenTTL }},
 	{"app.idgen_worker_id", func(a, b *ProjectConfig) bool { return a.App.IDGenWorkerID == b.App.IDGenWorkerID }},
 	// app.log 整段：级别在 logger 构造期烤进 handler（InitLogger 仅启动期
 	// 调用，重载无人重建）——热改级别不生效且无告警曾是排障盲区

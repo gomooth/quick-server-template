@@ -109,6 +109,7 @@ func TestAuthNonceRequired(t *testing.T) {
 // TestAuthNonceReplayRejected 同签名请求原样重放：首次 200、第二次 401+11013
 // （nonce 已用——重放窗口封口的核心断言）。
 func TestAuthNonceReplayRejected(t *testing.T) {
+	skipWithoutAppCache(t)
 	srv, appID, secret := nonceTestEnv(t)
 	nonce := fmt.Sprintf("nonce-%d-%d", time.Now().UnixNano(), time.Now().UnixMilli())
 
@@ -184,6 +185,7 @@ func TestNonceGuardMemorySeen(t *testing.T) {
 // 实际必须携带 Sign 头，行为矛盾）；其余头（App-Id/版本/类型/时间戳）
 // 仍必填。
 func TestAuthWithoutSignSkipsSignHeaderRequirement(t *testing.T) {
+	skipWithoutAppCache(t)
 	dao.SetupAccountTablesForTest()
 	appID, secret := "nosign-test-app", "nosign-test-secret"
 	db, _ := global.Database().Get("platform")

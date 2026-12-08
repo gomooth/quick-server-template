@@ -73,6 +73,18 @@ func (e *featureTestEnv) putJSON(t *testing.T, path, token, body string) (int, m
 	return resp.StatusCode, m
 }
 
+// deleteJSON 带 Authorization 的 DELETE 请求。
+func (e *featureTestEnv) deleteJSON(t *testing.T, path, token string) int {
+	t.Helper()
+	req, err := http.NewRequest(http.MethodDelete, e.srv.URL+path, nil)
+	require.NoError(t, err)
+	req.Header.Set("Authorization", "Bearer "+token)
+	resp, err := http.DefaultClient.Do(req)
+	require.NoError(t, err)
+	defer resp.Body.Close()
+	return resp.StatusCode
+}
+
 // TestChangePwdUserFaceInvalidatesSession 改密吊销链（user 面，现状零覆盖）：
 // 改密成功 → 旧 refresh token 刷新被拒（防改密后凭残留 refresh 续命）。
 func TestChangePwdUserFaceInvalidatesSession(t *testing.T) {
@@ -165,4 +177,25 @@ func TestUserSecondLoginKicksOldRefreshToken(t *testing.T) {
 
 	code, _ = env.postJSON(t, "/user/account/auth/tokens/refresh", `{"refreshToken":"`+refreshA+`"}`)
 	assert.Equal(t, http.StatusUnauthorized, code, "软单端：第一设备 refresh 应被第二设备登录踢掉")
+}
+
+// TestLogoutRevokesRefreshButKeepsIssuedAccess 无状态登出语义：登出只吊销
+// refresh 凭证（旧 refresh 续命返回 401），已签发的 access 在到期前仍通过验签。
+func TestLogoutRevokesRefreshButKeepsIssuedAccess(t *testing.T) {
+	flushLoginRateLimitKeys(t)
+	if !config.Current().Data.Redis.Enabled {
+		t.Skip("redis 未启用（sqlite 开箱形态）——本用例需 refresh store")
+	}
+	loginAccount := "user-logout-access-t@t.com"
+	createGuardFlowUser(t, loginAccount, "logout-pass-123", "登出语义测试", int8(RoleUser))
+
+	env := newFeatureTestEnv(userapi.Register)
+	t.Cleanup(func() { env.srv.Close() })
+
+	access, refresh := env.login(t, "/user/account/auth/tokens", loginAccount, "logout-pass-123")
+
+	require.Equal(t, http.StatusNoContent, env.deleteJSON(t, "/user/account/auth/tokens", access), "登出应 204")
+	code, _ := env.postJSON(t, "/user/account/auth/tokens/refresh", `{"refreshToken":"`+refresh+`"}`)
+	assert.Equal(t, http.StatusUnauthorized, code, "登出后旧 refresh 不得续命")
+	assert.Equal(t, http.StatusNoContent, env.deleteJSON(t, "/user/account/auth/tokens", access), "已签发的 access 在到期前仍通过验签（登出不吊销存量 access）")
 }

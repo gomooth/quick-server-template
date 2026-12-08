@@ -141,7 +141,7 @@ location /openapi/  { proxy_pass http://127.0.0.1:8002; }   # 三方开放面（
 
 ### 跨实例机制（为什么成立）
 
-- **无状态会话（默认）**：access token 自包含（JWT），任一实例可独立验签；刷新与登出经共享 Redis 全局生效（未守护——跨实例部署语义经冒烟实证，非仓内测试锚）
+- **无状态会话（默认）**：access token 自包含（JWT），任一实例可独立验签；登出只吊销刷新凭证——刷新凭证的吊销经共享 Redis 全局生效，已签发的 access 在到期前各实例照常验签放行——残留窗口上限即 `[app].access_token_ttl` 加验签宽限（30 秒）（`[app].access_token_ttl` 默认 30 分钟）（未守护——跨实例部署语义经冒烟实证，非仓内测试锚）
 - **有状态会话**（`app.session_mode = "stateful"`）：会话存共享 Redis（按端口隔离键空间 user=DB10 / admin=DB11（守护测试：`TestSessionStorePortIsolation`））——登录实例签发的凭证在其他实例同样可用，登出后所有实例立即可见（未守护——跨实例生效属部署拓扑）
 - **种子与迁移**：每个实例启动都会执行，幂等设计允许多实例双跑（守护测试：`TestAccountMigrationRegisteredAndRunnable`）——双跑幂等语义（未守护）
 
