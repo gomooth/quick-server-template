@@ -1,6 +1,8 @@
 package bootstrap
 
 import (
+	"bytes"
+	"log/slog"
 	"os"
 	"path/filepath"
 	"regexp"
@@ -20,7 +22,7 @@ import (
 func TestReloadConfigReadsLocalFile(t *testing.T) {
 	origPath, err := testhelper.ConfigPathOrExample()
 	require.NoError(t, err)
-	t.Cleanup(func() { _ = global.ParseConfig(origPath) })
+	t.Cleanup(func() { _, _ = global.ParseConfig(origPath) })
 
 	raw, err := os.ReadFile(origPath)
 	require.NoError(t, err)
@@ -36,7 +38,8 @@ func TestReloadConfigReadsLocalFile(t *testing.T) {
 	}
 
 	writeLevel("debug")
-	require.NoError(t, global.ParseConfig(local))
+	_, err = global.ParseConfig(local)
+	require.NoError(t, err)
 	require.Equal(t, "debug", global.Config().App.Log.Level, "基线装载")
 
 	// 修改本地文件 → 重载 → 新值生效（读本地磁盘，非重新解析原始路径）
@@ -68,4 +71,25 @@ func TestBootWatcherUsesLocalFile(t *testing.T) {
 		"回调不得把原始 flag 值（可能为远程 URL）传进重载")
 	assert.Equal(t, 1, strings.Count(src, "global.GetConfigFilename("),
 		"Boot 内 GetConfigFilename 应恰一次（头部解析；watcher 块不得二次解析）")
+}
+
+// TestReloadConfigEmitsWarnings 热重载的配置告警经默认日志器输出（与应用
+// 日志同一出口）：解析函数只返回告警，重载回调负责输出——出口不得回退到
+// 解析期直接输出。
+func TestReloadConfigEmitsWarnings(t *testing.T) {
+	origPath, err := testhelper.ConfigPathOrExample()
+	require.NoError(t, err)
+
+	var buf bytes.Buffer
+	saved := slog.Default()
+	slog.SetDefault(slog.New(slog.NewTextHandler(&buf, nil)))
+	t.Cleanup(func() { slog.SetDefault(saved) })
+	t.Cleanup(func() { _, _ = global.ParseConfig(origPath) })
+
+	dir := t.TempDir()
+	local := filepath.Join(dir, "config.toml")
+	require.NoError(t, os.WriteFile(local, []byte("[app]\nid = \"x\"\n\n[server.admin.rate_limt]\nip_per_minute = 1\n"), 0o644))
+
+	require.NoError(t, reloadConfig(local))
+	assert.Contains(t, buf.String(), "server.admin.rate_limt.ip_per_minute", "重载告警应经默认日志器输出")
 }

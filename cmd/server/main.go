@@ -9,6 +9,7 @@ import (
 	"runtime/debug"
 
 	"server-api/internal/bootstrap"
+	"server-api/internal/config"
 	"server-api/internal/global"
 	"server-api/internal/registry"
 	"server-api/internal/server/queuer"
@@ -93,6 +94,10 @@ func main() {
 
 	// 装配清单：登记各模块的面/任务/命令/消费者（含 cmd 模式的命令注册）
 	modules.RegisterAll()
+
+	// 模块名交给配置解析：[modules.<名>] 段名无对应模块即告警。须先于首次
+	// 解析配置（命令形态与服务形态共用同一解析入口，热重载同样生效）
+	config.RegisterModuleNames(modules.ConfigSectionNames())
 
 	// 端口探针（三端口统一在装配层登记，不进 modules 清单——清单归 mooth 独占
 	// 生成；user/admin 用全量 Register（探针 + /storage 静态），openapi 机器面

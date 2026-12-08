@@ -151,7 +151,7 @@ facade 出口——域内聚布局见 modules/account 模块 README）。
 ```
 cmd/server/main.go → modules.RegisterAll()   # fwmod.IModule 切片循环：Register 登记面/任务/命令/消费者/钩子/迁移 + Release 挂链
   → bootstrap.Boot(cnf)
-    → initialize：ParseConfig → InitLogger → InitDataBase（DB→Locker→Redis→Cache）
+    → initialize：ParseConfig → InitLogger → 配置告警输出（进应用日志）→ InitDataBase（DB→Locker→Redis→Cache）
     → registerPlatformMigrations（平台 store 表）→ MigrateData（registry.Migrations 统一执行）
     → registry.BootHooks()（管理员种子等）
     → app.Manager 注册运行器（-mode 决定：all=user+admin+openapi+cron+consumer）

@@ -38,9 +38,12 @@ var unhotReloadable = []struct {
 	{"server.openapi.isolation", func(a, b *ProjectConfig) bool { return a.Server.OpenAPI.Isolation == b.Server.OpenAPI.Isolation }},
 	{"server.user.session.db", func(a, b *ProjectConfig) bool { return a.Server.User.Session.DB == b.Server.User.Session.DB }},
 	{"server.admin.session.db", func(a, b *ProjectConfig) bool { return a.Server.Admin.Session.DB == b.Server.Admin.Session.DB }},
-	// cache 连接三元组挂载期构造（enabled 门控同为挂载期）——整段不可热
+	// cache 整段挂载期构造（连接、时长与路由规则随缓存件定型）——不可热
 	{"server.user.cache", func(a, b *ProjectConfig) bool { return reflect.DeepEqual(a.Server.User.Cache, b.Server.User.Cache) }},
 	{"server.admin.cache", func(a, b *ProjectConfig) bool { return reflect.DeepEqual(a.Server.Admin.Cache, b.Server.Admin.Cache) }},
+	{"server.openapi.cache", func(a, b *ProjectConfig) bool {
+		return reflect.DeepEqual(a.Server.OpenAPI.Cache, b.Server.OpenAPI.Cache)
+	}},
 	// rate_limit 限额挂载期读（enabled 每请求读=真可热，字段级拆分不误报）
 	{"server.user.rate_limit.ip_per_minute", func(a, b *ProjectConfig) bool {
 		return a.Server.User.RateLimit.IPPerMinute == b.Server.User.RateLimit.IPPerMinute

@@ -80,6 +80,6 @@ func TestCIConfigParsesAndValidates(t *testing.T) {
 	raw, err := os.ReadFile(filepath.Join(root, "storage/config/config.ci.toml"))
 	require.NoError(t, err)
 
-	_, err = config.ParseConfig(raw)
+	_, _, err = config.ParseConfig(raw)
 	require.NoError(t, err)
 }

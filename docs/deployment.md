@@ -106,7 +106,7 @@ location /openapi/  { proxy_pass http://127.0.0.1:8002; }   # 三方开放面（
 
 **模式切换检查单**（切换前逐项核对）：
 
-- 路径键控的中间件配置（如 HTTP 缓存的路由规则键）以前缀匹配——域名模式下端口无公共前缀，此类配置需随之调整
+- HTTP 缓存规则的 `path` 是路由模板（gin FullPath）：目录隔离下带端口段（`/user/account/users/:id`），域名隔离下无端口段（`/account/users/:id`）——切换隔离模式须同步改规则（语义见 `docs/configuration.md`「HTTP 缓存」）
 - 网关/反向代理的路由规则（前缀分流 ↔ Host 分流）
 - 前端调用方的路径常量
 

@@ -2,6 +2,7 @@ package api
 
 import (
 	"encoding/json"
+	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"testing"
@@ -81,4 +82,24 @@ func TestEndpointRouteAbsentInProd(t *testing.T) {
 	w := httptest.NewRecorder()
 	r.ServeHTTP(w, httptest.NewRequest(http.MethodPost, "/endpoint", nil))
 	assert.Equal(t, http.StatusNotFound, w.Code, "生产环境不应挂载请求回显端点")
+}
+
+// TestEndpointRouteAbsentForUnrecognizedEnv 环境标识未识别的取值（拼错、
+// 未配置）按生产形态处理，不应挂载请求回显端点（请求落 404）。
+func TestEndpointRouteAbsentForUnrecognizedEnv(t *testing.T) {
+	for _, env := range []string{"dev", ""} {
+		t.Run(fmt.Sprintf("env=%q", env), func(t *testing.T) {
+			saved := config.Current().App.Env
+			config.Current().App.Env = env
+			t.Cleanup(func() { config.Current().App.Env = saved })
+
+			gin.SetMode(gin.TestMode)
+			r := gin.New()
+			RegisterProbes(r)
+
+			w := httptest.NewRecorder()
+			r.ServeHTTP(w, httptest.NewRequest(http.MethodPost, "/endpoint", nil))
+			assert.Equal(t, http.StatusNotFound, w.Code, "未识别取值按生产形态处理，不应挂载请求回显端点")
+		})
+	}
 }

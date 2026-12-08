@@ -105,7 +105,7 @@ func SetupTestWithOptions(opts SetupOptions) error {
 	}
 
 	// 2. 解析配置
-	if err := global.ParseConfig(configPath); err != nil {
+	if _, err := global.ParseConfig(configPath); err != nil {
 		return err
 	}
 

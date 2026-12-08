@@ -27,7 +27,8 @@ import (
 func initialize(cnf Param, localname string) error {
 	// 加载配置（localname 由调用方一次解析：远程 URL 已下载落盘、显式
 	// 本地路径快速返回——此处不再二次解析）
-	if err := global.ParseConfig(localname); nil != err {
+	warnings, err := global.ParseConfig(localname)
+	if nil != err {
 		return fmt.Errorf("parser config file failed: %w", err)
 	}
 
@@ -35,6 +36,10 @@ func initialize(cnf Param, localname string) error {
 	if err := global.InitLogger(cnf.LogCategory()); err != nil {
 		return fmt.Errorf("init logger failed: %w", err)
 	}
+
+	// 配置告警在日志器就位后输出——解析先于日志初始化，直接输出只到标准
+	// 错误流、进不了文件日志
+	config.LogWarnings(warnings)
 
 	// 初始化 ID 生成器（配置越界启动即报；多实例部署须各配不同
 	// idgen_worker_id——见 docs/configuration.md）
@@ -175,9 +180,11 @@ func failRelease(err error) error {
 // Env().IsProd() 判定而 gin mode 已定型）。
 func reloadConfig(filename string) error {
 	old := config.Current()
-	if err := global.ParseConfig(filename); err != nil {
+	warnings, err := global.ParseConfig(filename)
+	if err != nil {
 		return err
 	}
+	config.LogWarnings(warnings)
 	if changed := config.DiffUnhotReloadable(old, config.Current()); len(changed) > 0 {
 		slog.Warn("config reloaded with fields requiring restart", "fields", strings.Join(changed, ", "))
 	}

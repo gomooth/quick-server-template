@@ -27,7 +27,7 @@ URL 形态与切换检查单见 `docs/deployment.md`「端口隔离与 URL 约�
 `[server.user].cors` / `[server.admin].cors`（仅 `origins` 一键；openapi 为机器面不走 Setup 链，不涉及）：
 
 - 条目形如 `https://admin.example.com` 或 `https://*.example.com`（单层子域通配，见 `config.OriginMatcher`）（守护测试：`TestOriginMatcher`、`TestOriginMatcherEmpty`）。
-- **prod fail-secure**：prod 且 `origins` 未配置 = 拒绝所有跨域请求（启动时 warn 一条）——要放开跨域必须显式配白名单；非 prod 环境全放行；无 `Origin` 头的请求（非 CORS 请求）不受白名单影响（守护测试：`TestCORSModes`、`TestCORSNonProdAllowsAll`、`TestCORSPassesNoOriginRequests`）。
+- **prod fail-secure**：prod 且 `origins` 未配置 = 拒绝所有跨域请求（启动时 warn 一条）——要放开跨域必须显式配白名单；仅显式的本地/测试环境全放行，环境标识未识别的取值（未配置、拼错）同样按生产形态处理（见「环境变量」）；无 `Origin` 头的请求（非 CORS 请求）不受白名单影响（守护测试：`TestCORSModes`、`TestCORSNonProdAllowsAll`、`TestCORSUnrecognizedEnvRejectsCrossOrigin`、`TestCORSPassesNoOriginRequests`）。
 - 白名单每请求读当前配置——**支持热重载**（未守护）。
 
 ## 登录限流
@@ -59,6 +59,23 @@ URL 形态与切换检查单见 `docs/deployment.md`「端口隔离与 URL 约�
 - 用户端与管理端启用入参净化的路由（缺省不净化，开启方式见 `docs/notes.md`「入参不做 HTML 净化」）：入参过滤器在链上先于本件，请求体先被它按自有上限读取——JSON/表单 10MiB、多部分表单单段 32MiB，超限返回 400；该上限不随 `max_body_bytes` 变化。缺省（不净化）时过滤器整件跳过，不受影响（未守护）。
 - 上限按请求体的字节数计，base64 上传的编码膨胀（约 4/3）计入（未守护）。
 - 分块上传每块各受此限；合并后的文件上限另计（见 `docs/notes.md`「分块上传」）（未守护）。
+
+## HTTP 缓存
+
+`[server.user].cache` / `[server.admin].cache` / `[server.openapi.cache]`（三端口同构；缺省关、显式开；整段挂载期构造，**改后需重启**）：
+
+| 键 | 默认 | 语义 |
+|---|---|---|
+| `enabled` | `false` | 缺省关；开启需重启（挂载是启动期动作） |
+| `addr` / `auth` / `db` | — | 缓存 Redis 连接（独立于主 `[data.redis]`） |
+| `default_ttl` | `300` | 规则未写 `ttl` 时的缓存时长（秒）；`<= 0` 取依赖包默认 5 分钟 |
+| `rules.path` | 必填 | 路由模板（gin FullPath）：目录隔离带端口段（`/user/account/users/:id`），域名隔离无端口段（`/account/users/:id`）；精确或 `path + "/"` 前缀命中，多条命中取后配置者——配置顺序即优先级；空或不以 `/` 开头启动报错（守护测试：`TestValidateHTTPCacheRules`） |
+| `rules.ttl` | `default_ttl` | 本规则缓存时长（秒）；`<= 0` 取 `default_ttl` |
+| `rules.by_user` | `true` | 缺省按用户维度（缓存键含用户）；`false` = 已登录用户间共享；公开规则无效；开放面规则写 `false` 启动报错（恒按应用维度） |
+| `rules.skip_query` | 无 | 不计入缓存键的查询参数（`v` 恒不计入） |
+| `rules.scope` | 缺省 | 缺省 = 受保护路由；`public` = 公开路由（匿名缓存） |
+
+- 配置解析（守护测试：`TestHTTPCacheConfigParse`）。
 
 ## 开放面签名与重放防护
 
@@ -112,7 +129,7 @@ Redis 未启用不挂载；运行期故障放行+告警
 
 - **迁移门控**：`audit_logs` 表所有权归 audit 模块（`modules/audit/migrate.go`，连接名经 `[modules.audit].db_connect` 缺省 platform）——启动时 `enabled=false`/未配置即不执行 AutoMigrate（全新库不建表）；**启用审计需重启**（迁移与查询面随启动态）（守护测试：`TestMigrateEnabledGate`）。运行期热开 `enabled` 而表未建 → 写入失败走逐批 error 日志丢批路径（不 panic 不阻塞请求）（未守护）。
 
-- 行字段：Port/Method/Route（路由模式，404 回退原始路径）/Status/LatencyMs/IP/UA/身份（guard 注入；登录端点回退 body 的 `account`）/TraceID（trace 关闭时零值）/参数快照（BodyDigest）。探针（`/ping`、`/healthz`、`/readyz`、`/endpoint`）与 `/storage` 静态资源免记（守护测试：`TestAuditMiddlewareRecords`、`TestAuditMiddlewareFormBody`、`TestAuditMiddlewareOversizedBodyNotTruncated`、`TestAuditMiddlewareSkipsFreeRoutes`）。`/endpoint` 是请求回显调试端点，仅在非生产环境挂载（守护测试：`TestEndpointRouteAbsentInProd`）。
+- 行字段：Port/Method/Route（路由模式，404 回退原始路径）/Status/LatencyMs/IP/UA/身份（guard 注入；登录端点回退 body 的 `account`）/TraceID（trace 关闭时零值）/参数快照（BodyDigest）。探针（`/ping`、`/healthz`、`/readyz`、`/endpoint`）与 `/storage` 静态资源免记（守护测试：`TestAuditMiddlewareRecords`、`TestAuditMiddlewareFormBody`、`TestAuditMiddlewareOversizedBodyNotTruncated`、`TestAuditMiddlewareSkipsFreeRoutes`）。`/endpoint` 是请求回显调试端点，仅在非生产环境挂载（守护测试：`TestEndpointRouteAbsentInProd`、`TestEndpointRouteAbsentForUnrecognizedEnv`）。
 - 参数快照脱敏：GET 取 query、其余方法取 body（预读护栏：multipart 豁免退回 query；Content-Length 超 1MB 上限或未知即跳过预读——请求体原样到达 handler、快照退回 query）——body 形态与 CT 声明解耦（`{`/`[` 开头走 JSON 键扫描，其余 k=v 形态走键名脱敏路径，畸形 CT 不绕过键掩码）：敏感键（归一化包含匹配——键名小写、去 `_`/`-` 后含 `password`/`passwd`/`secret`/`token`/`authorization`/`apikey` 任一，或恰为 `key`；驼峰 `oldPassword`、`access_token` 等变体全命中）值掩 `****`，其余值 PII 掩码（手机号留前 3 后 4、身份证留前 4 后 4）；快照 ≤512 字节（守护测试：`TestSanitizeParams`、`TestSanitizeParamsSensitiveKeyVariants`、`TestDigestOfBodyShapeRouting`）。
 - 异步批量落库不阻塞请求（缓冲 1024、攒批 64 条或 500ms）——**容忍丢条**：缓冲满即丢弃（原子计数、每 256 次告警一条，首条即告警）；落库失败即丢批（逐批 error 日志、无计数），均不反压业务；强合规项目自行加密落库（守护测试：`TestWriterDropWhenFull`、`TestWriterTickerFlush`）。
 
@@ -124,6 +141,8 @@ db_connect = "platform"   # 模块使用的数据库连接名（默认 platform�
 [modules.audit]           # 审计模块同款（audit_logs 表可迁独立库）
 db_connect = "platform"
 ```
+
+段内直接写下的键（含嵌套表）进模块的 `Extras`，由模块自行解析。段名无对应模块（拼错或模块未安装）、经隐式中间表写下的嵌套键（如 `[modules.<name>.a.b]`）写了不生效，解析时告警（守护测试：`TestParseConfigWarnsUnknownModuleSections`、`TestParseConfigWarnsUnknownKeys`）。
 
 ## 消费引擎
 
@@ -180,7 +199,7 @@ db_connect = "platform"
 
 - `[app.log]` **整段**（日志级别在 logger 构造期烤进 handler——热改不生效，须重启）
 - `app.env`、`app.id`、`app.secret`、`app.session_mode`、`app.idgen_worker_id`、`app.pprof_*`、`[app.trace]`、`[app.metrics]`、`[app.admin]`
-- `server.<port>.addr` / `isolation` / `[server.<port>].session` / `[server.<port>].cache`（连接挂载期构造）/ 限流限额 / 幂等窗口
+- `server.<port>.addr` / `isolation` / `[server.<port>].session` / `[server.<port>].cache`（整段：连接、时长与规则挂载期构造）/ 限流限额 / 幂等窗口
 - `[data.persistent]`、`[data.redis]`、`[data.locker]`、`[data.cache]`（连接构造期）
 - `[consumer]` / `[producer]` 的 engine 与各引擎段（运行器接线期）
 
@@ -198,7 +217,7 @@ db_connect = "platform"
 export TEST_CONFIG_PATH=/path/to/config.toml   # 仅测试进程生效（testhelper 配置发现优先级之一）
 ```
 
-环境标识（`global.Env()` 的 prod/local/test 判定，驱动 CORS fail-secure 等安全缺省）读 `[app].env` 配置值，不读 `APP_ENV` 环境变量（守护测试：`TestEnvClassifies`）。
+环境标识（`global.Env()` 的 prod/local/test 判定，驱动 CORS fail-secure、出厂密钥拦截、调试开关、`/endpoint` 挂载等）读 `[app].env` 配置值，不读 `APP_ENV` 环境变量。合法取值（大小写不敏感）：`prod`/`production`=生产、`local`/`localhost`=本地、`test`/`qa`=测试；**只有显式的本地与测试才是非生产**，其余取值（未配置、拼错如 `dev`/`staging`）一律按生产形态处理并在解析时告警，出厂密钥未更换则启动报错（守护测试：`TestEnvClassifies`、`TestEnvClass`、`TestValidate_UnrecognizedEnvWarns`、`TestValidate_DefaultSecretRejectedInProd`）。
 
 ## 三个清理/监听开关的交互
 
@@ -214,4 +233,4 @@ export TEST_CONFIG_PATH=/path/to/config.toml   # 仅测试进程生效（testhel
 ./main -conf=config.toml -mode=user
 ```
 
-未识别的键（结构体没有对应字段的键——拼错的键、已退役的键与段）不生效，解析时告警并列出键名，只告警不报错：存量配置带退役键不会导致启动失败；`[modules.<name>]` 段内的键属模块私有配置通道，不在告警之列（守护测试：`TestParseConfigWarnsUnknownKeys`）。启动与热重载都经同一解析入口，两处都会告警（未守护）。
+未识别的键（结构体没有对应字段的键——拼错的键、已退役的键与段）不生效，解析时告警并列出键名，只告警不报错：存量配置带退役键不会导致启动失败。`[modules.<name>]` 段内直接写下的键属模块私有配置通道，不在告警之列；段名无对应模块、经隐式中间表写下的嵌套键同样告警（守护测试：`TestParseConfigWarnsUnknownKeys`、`TestParseConfigWarnsUnknownModuleSections`）。环境标识未识别、链路采样率未配的告警同走此通道。启动与热重载都经同一解析入口：启动期告警在日志初始化之后输出到应用日志（配置解析先于日志初始化，直接输出只到标准错误流、进不了文件日志），热重载同路径（守护测试：`TestReloadConfigEmitsWarnings`、`TestServerLifecycleConfigWarningsInAppLog`）。

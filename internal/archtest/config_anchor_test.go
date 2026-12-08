@@ -24,7 +24,7 @@ func TestExampleSecretAnchorsDefault(t *testing.T) {
 	raw, err := os.ReadFile(filepath.Join(root, "storage", "config", "config.example.toml"))
 	require.NoError(t, err)
 
-	cnf, err := config.ParseConfig(raw)
+	cnf, _, err := config.ParseConfig(raw)
 	require.NoError(t, err)
 	assert.Equal(t, config.DefaultExampleSecret, cnf.App.Secret,
 		"example 出厂 secret 与 DefaultExampleSecret 常量须同源（弱凭据闸锚点）")

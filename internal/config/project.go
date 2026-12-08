@@ -26,9 +26,7 @@ type ProjectConfig struct {
 			Path string `toml:"path"` // 资源上传目录
 		} `toml:"resource"`
 
-		// OpenAPI 三方开放面（:8002，AppID + 签名；请求缓存走主
-		// [data.redis]——历史 [server.openapi.cache] 段全仓零消费已退役，
-		// 存量配置带旧段忽略并告警）
+		// OpenAPI 三方开放面（:8002，AppID + 签名）
 		OpenAPI struct {
 			Addr string `toml:"addr"`
 			Host string `toml:"host"`
@@ -50,6 +48,9 @@ type ProjectConfig struct {
 				Enabled       bool `toml:"enabled"`
 				WindowSeconds int  `toml:"window_seconds"` // 判重窗口（秒），<=0 取 86400
 			} `toml:"idempotency"`
+
+			// Cache 开放面 HTTP 缓存，与 user/admin 同构，缺省关、显式开，整段挂载期构造改后需重启
+			Cache HTTPCacheConfig `toml:"cache"`
 		} `toml:"openapi"`
 	} `toml:"server"`
 
@@ -93,7 +94,7 @@ type ProjectConfig struct {
 	App struct {
 		ID                 string `toml:"id"`
 		Name               string `toml:"name"`
-		Env                string `toml:"env"`                  // 系统环境: prod/production-生产环境，local-本地环境
+		Env                string `toml:"env"`                  // 环境标识（大小写不敏感）：prod/production=生产，local/localhost=本地，test/qa=测试；其余取值与未配置按生产形态处理（合法取值表见 env.go）
 		ClearExampleFile   bool   `toml:"clear_example_file"`   // 是否自动删除样例文件
 		ClearConfigFile    bool   `toml:"clear_config_file"`    // 启动后是否自动删除配置文件
 		WatchConfigEnabled bool   `toml:"watch_config_enabled"` // 监听配置文件变更，自动更新配置
@@ -159,7 +160,7 @@ type httpServerConfig struct {
 	Host string `toml:"host"`
 
 	// Cache 缓存配置
-	Cache redisConfig `toml:"cache"`
+	Cache HTTPCacheConfig `toml:"cache"`
 
 	// CORS 跨域白名单（[server.<port>].cors；prod 未配置 = 拒绝跨域 + 启动 warn）
 	CORS corsConfig `toml:"cors"`
@@ -280,6 +281,42 @@ type redisConfig struct {
 	Addr     string `toml:"addr"` // 地址
 	Password string `toml:"auth"` // 密码
 	DB       int    `toml:"db"`   // 数据库
+}
+
+// HTTPCacheScopePublic HTTP 缓存规则的公开路由作用域标识。
+const HTTPCacheScopePublic = "public"
+
+// HTTPCacheConfig 端口 HTTP 缓存配置（[server.<port>.cache]，三端口同构，
+// 缺省关、显式开，整段挂载期构造改后需重启）。
+type HTTPCacheConfig struct {
+	Enabled    bool            `toml:"enabled"` // 缺省关，显式开
+	Addr       string          `toml:"addr"`
+	Password   string          `toml:"auth"`
+	DB         int             `toml:"db"`
+	DefaultTTL int             `toml:"default_ttl"` // 秒；<=0 取依赖包默认 5 分钟
+	Rules      []HTTPCacheRule `toml:"rules"`
+}
+
+// HTTPCacheRule 端口 HTTP 缓存路由规则。
+type HTTPCacheRule struct {
+	Path      string   `toml:"path"`       // 路由模板（gin FullPath），精确或 path+"/" 前缀，多条命中取后者
+	TTL       int      `toml:"ttl"`        // 秒；<=0 取 default_ttl
+	ByUser    *bool    `toml:"by_user"`    // nil=按用户维度；false=已登录用户间共享
+	SkipQuery []string `toml:"skip_query"` // 不计入缓存键的查询参数
+	Scope     string   `toml:"scope"`      // ""=受保护路由；"public"=公开路由
+}
+
+// ByUserEnabled 规则是否按用户维度隔离缓存键（未写即 true）。
+func (r HTTPCacheRule) ByUserEnabled() bool {
+	if r.ByUser == nil {
+		return true
+	}
+	return *r.ByUser
+}
+
+// IsPublic 规则是否作用于公开路由。
+func (r HTTPCacheRule) IsPublic() bool {
+	return r.Scope == HTTPCacheScopePublic
 }
 
 type consumerConfig struct {

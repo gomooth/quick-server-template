@@ -44,7 +44,7 @@ func cachedOriginMatcher(origins []string) func(string) bool {
 }
 
 // CORS 端口跨域中间件：
-//   - 非 prod：全放行
+//   - 本地/测试环境（[app].env 显式为 local/localhost/test/qa）：全放行；其余取值按生产处理
 //   - prod 且 origin 为空（无 Origin 头，非 CORS 请求）：放行，不受白名单影响
 //   - prod 且 origins 未配置：fail-secure 拒绝所有跨域（构造时 warn 一条）
 //   - prod 且 origins 非空：OriginMatcher 白名单匹配，每请求经
@@ -63,7 +63,7 @@ func CORS(port string) gin.HandlerFunc {
 				return true
 			}
 
-			// 非生产环境全放行
+			// 本地/测试环境全放行（未识别取值按生产处理）
 			if !global.Env().IsProd() {
 				return true
 			}

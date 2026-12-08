@@ -113,3 +113,19 @@ func tomlName(f reflect.StructField) string {
 	}
 	return strings.ToLower(f.Name)
 }
+
+func TestHTTPCacheSectionsNotHotReloadable(t *testing.T) {
+	old := &ProjectConfig{}
+
+	cur := &ProjectConfig{}
+	cur.Server.User.Cache.Enabled = true
+	assert.Contains(t, DiffUnhotReloadable(old, cur), "server.user.cache")
+
+	cur = &ProjectConfig{}
+	cur.Server.Admin.Cache.Rules = []HTTPCacheRule{{Path: "/admin/account/users"}}
+	assert.Contains(t, DiffUnhotReloadable(old, cur), "server.admin.cache")
+
+	cur = &ProjectConfig{}
+	cur.Server.OpenAPI.Cache.DefaultTTL = 60
+	assert.Contains(t, DiffUnhotReloadable(old, cur), "server.openapi.cache")
+}
