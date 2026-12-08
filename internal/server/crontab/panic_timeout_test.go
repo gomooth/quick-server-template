@@ -92,6 +92,7 @@ func TestJobPanicSavedToFailedJobs(t *testing.T) {
 	reason := latestFailedJobReason(t, db, jobName)
 	assert.True(t, strings.HasPrefix(reason, "panic: "), "panic 轮的原因应以「panic: 」开头（实际：%q）", reason)
 	assert.Contains(t, reason, "unit: job panic")
+	assert.Contains(t, reason, "TestJobPanicSavedToFailedJobs", "落库原因应保留任务体栈帧，不得被列宽截断")
 }
 
 // TestJobTimeoutSavedToFailedJobs 单轮任务超时后落 failed_jobs，原因列以「超时：」开头。

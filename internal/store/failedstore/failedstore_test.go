@@ -109,6 +109,7 @@ func TestListAndMarkListenerFailures(t *testing.T) {
 	require.Len(t, recs, 2, "分页 limit=2")
 	assert.Equal(t, "fl-test-topic-3", recs[0].Topic, "DESC 序首行为最新")
 	assert.False(t, recs[0].Handled)
+	assert.Equal(t, "fl-test-group", recs[0].Group, "消费组应按列名映射回填")
 
 	// jobs 目标互不串
 	_, jobTotal, err := failedstore.ListFailures(ctx, db, "jobs", 0, 10)
@@ -190,4 +191,71 @@ func TestFailureReason(t *testing.T) {
 	assert.True(t, strings.HasPrefix(reason, "panic: boom (job \"unit.job\")\n"),
 		"应以可读错误消息加换行开头，实际：%q", reason)
 	assert.Contains(t, reason, "failedstore_test.TestFailureReason")
+}
+
+// TestSaveFailureKeepsLongContent 两张失败表的内容列（args/payload/errors、
+// msg/failed_payload/failed_reason）须完整保存超过 256 字节的长内容，不得截断。
+func TestSaveFailureKeepsLongContent(t *testing.T) {
+	db, err := global.Database().Get("platform")
+	require.NoError(t, err)
+	require.NoError(t, db.AutoMigrate(failedstore.MigrateModels()...))
+
+	const (
+		jobName = "fl-long-content-job"
+		topic   = "fl-long-content-topic"
+	)
+	clean := func() {
+		_ = db.Exec("DELETE FROM failed_jobs WHERE job_name = ?", jobName).Error
+		_ = db.Exec("DELETE FROM failed_listeners WHERE topic = ?", topic).Error
+	}
+	clean()
+	t.Cleanup(clean)
+
+	makeLong := func(prefix, suffix string, total int) string {
+		bodyLen := total - len(prefix) - len(suffix)
+		require.Positive(t, bodyLen)
+		return prefix + strings.Repeat("x", bodyLen) + suffix
+	}
+
+	longArgs := makeLong(`["arg-head:`, `:arg-tail"]`, 2000)
+	longPayload := makeLong(`{"payload":"`, `","end":true}`, 2000)
+	longErrors := makeLong("panic: boom (job \"fl-long-content-job\")\nserver-api/frame.go:1\n", "\nserver-api/tail_frame.go:999", 2000)
+	longMsg := makeLong(`{"msg":"`, `","tail":"end"}`, 2000)
+	longListenerPayload := makeLong(`{"err_payload":"`, `","done":true}`, 2000)
+	longReason := makeLong("handler failed\nserver-api/consumer.go:10\n", "\nserver-api/consumer_tail.go:888", 2000)
+
+	ctx := context.Background()
+	require.NoError(t, failedstore.SaveJobFailure(ctx, db, failedstore.JobFailure{
+		Name:    jobName,
+		Args:    longArgs,
+		Payload: longPayload,
+		Errors:  longErrors,
+	}))
+	require.NoError(t, failedstore.SaveListenerFailure(ctx, db, failedstore.ListenerFailure{
+		Group:   "fl-long-group",
+		Topic:   topic,
+		Msg:     longMsg,
+		Payload: longListenerPayload,
+		Reason:  longReason,
+	}))
+
+	var gotArgs, gotPayload, gotErrors string
+	require.NoError(t, db.Table("failed_jobs").
+		Where("job_name = ?", jobName).
+		Order("id DESC").Limit(1).
+		Select("job_args", "payload", "errors").
+		Row().Scan(&gotArgs, &gotPayload, &gotErrors))
+	assert.Equal(t, longArgs, gotArgs, "failed_jobs.job_args 应完整保存 2000 字节内容")
+	assert.Equal(t, longPayload, gotPayload, "failed_jobs.payload 应完整保存 2000 字节内容")
+	assert.Equal(t, longErrors, gotErrors, "failed_jobs.errors 应完整保存 2000 字节内容")
+
+	var gotMsg, gotListenerPayload, gotReason string
+	require.NoError(t, db.Table("failed_listeners").
+		Where("topic = ?", topic).
+		Order("id DESC").Limit(1).
+		Select("msg", "failed_payload", "failed_reason").
+		Row().Scan(&gotMsg, &gotListenerPayload, &gotReason))
+	assert.Equal(t, longMsg, gotMsg, "failed_listeners.msg 应完整保存 2000 字节内容")
+	assert.Equal(t, longListenerPayload, gotListenerPayload, "failed_listeners.failed_payload 应完整保存 2000 字节内容")
+	assert.Equal(t, longReason, gotReason, "failed_listeners.failed_reason 应完整保存 2000 字节内容")
 }

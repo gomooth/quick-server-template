@@ -40,9 +40,9 @@ type failedJob struct {
 	ID uint `gorm:"primaryKey"`
 
 	JobName     string
-	JobArgs     string
-	Payload     string
-	Errors      string
+	JobArgs     string `gorm:"type:text"`
+	Payload     string `gorm:"type:text"`
+	Errors      string `gorm:"type:text"`
 	Handled     bool
 	HandledAt   *int64
 	Compensated bool
@@ -57,9 +57,9 @@ type failedListener struct {
 
 	ConsumeGroup  string
 	Topic         string
-	Msg           string
-	FailedPayload string
-	FailedReason  string
+	Msg           string `gorm:"type:text"`
+	FailedPayload string `gorm:"type:text"`
+	FailedReason  string `gorm:"type:text"`
 	Handled       bool
 	HandledAt     *int64
 	Compensated   bool
