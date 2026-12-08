@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"github.com/gin-gonic/gin"
+	"github.com/gomooth/mq"
 )
 
 // Port 端口名：一张受众面一个端口，各端口鉴权独立。
@@ -249,13 +250,17 @@ func CommandByName(name string) (Command, bool) {
 	return c, ok
 }
 
-// Consumer 消费者登记项：Engine ∈ {redis, kafka, httpsqs, rabbitmq}，
-// Handle 为归一化消息处理签名（引擎适配由 queuer 运行器完成）。
+// Consumer 消费者登记项：Engine ∈ {redis, kafka, httpsqs, rabbitmq}。
+// 处理器二选一：Handle 为归一化消息处理签名（引擎适配由 queuer 运行器完成）；
+// Handler 为原生 mq.IHandler——运行器把引擎给的原始消息原样交给它（引擎
+// 身份与专有字段保留），它若另实现 mq.DeadLetterHandler 即承载业务死信
+// （重试耗尽后先于平台落库被调用）。两者同时登记或都留空，运行器启动报错。
 type Consumer struct {
-	Engine string
-	Topic  string
-	Group  string
-	Handle func(ctx context.Context, topic string, payload []byte) error
+	Engine  string
+	Topic   string
+	Group   string
+	Handle  func(ctx context.Context, topic string, payload []byte) error
+	Handler mq.IHandler
 }
 
 // RegisterConsumer 登记消费者。

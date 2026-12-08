@@ -28,6 +28,7 @@ type JobFailure struct {
 
 // ListenerFailure 消息消费失败记录（纯数据，无持久化依赖）。
 type ListenerFailure struct {
+	Engine  string // 来源引擎
 	Group   string // consumer group
 	Topic   string // 主题
 	Msg     string // 原始消息
@@ -55,6 +56,7 @@ type failedJob struct {
 type failedListener struct {
 	gorm.Model
 
+	Engine        string
 	ConsumeGroup  string
 	Topic         string
 	Msg           string `gorm:"type:text"`
@@ -91,26 +93,50 @@ func SaveJobFailure(ctx context.Context, db *gorm.DB, in JobFailure) error {
 	}).Error
 }
 
+// ErrDBNil 数据库连接句柄为空时返回。
+var ErrDBNil = errors.New("failedstore: db is nil")
+
 // SaveListenerFailure 写入失败消费记录。
 func SaveListenerFailure(ctx context.Context, db *gorm.DB, in ListenerFailure) error {
+	return saveListener(ctx, db, in, false)
+}
+
+// SaveListenerFailureCompensated 写入已补偿的消费失败留痕记录（置 handled/compensated/handled_at，
+// 不出现在未处理失败列表中）。
+func SaveListenerFailureCompensated(ctx context.Context, db *gorm.DB, in ListenerFailure) error {
+	return saveListener(ctx, db, in, true)
+}
+
+func saveListener(ctx context.Context, db *gorm.DB, in ListenerFailure, compensated bool) error {
 	if db == nil {
-		return nil
+		return ErrDBNil
 	}
-	return db.WithContext(ctx).Create(&failedListener{
+	row := failedListener{
+		Engine:        in.Engine,
 		ConsumeGroup:  in.Group,
 		Topic:         in.Topic,
 		Msg:           in.Msg,
 		FailedPayload: in.Payload,
 		FailedReason:  in.Reason,
-	}).Error
+	}
+	if compensated {
+		now := time.Now().Unix()
+		row.Handled = true
+		row.HandledAt = &now
+		row.Compensated = true
+	}
+	return db.WithContext(ctx).Create(&row).Error
 }
 
 // FailureRecord 失败记录查询行（list 命令输出面；jobs/listeners 共用，
 // listener 行的 Group 有值、job 行的 Name 有值）。
 type FailureRecord struct {
-	ID          uint64
-	Name        string // job 行
-	Group       string // listener 行
+	ID     uint64
+	Name   string // job 行
+	Engine string // listener 行
+	// listener 行；列名经 tag 映射，不把它别名为保留字 `group`——
+	// 反引号是 MySQL 专属的标识符引用，PostgreSQL 上即语法错。
+	Group       string `gorm:"column:consume_group"`
 	Topic       string
 	Msg         string
 	Reason      string
@@ -130,7 +156,7 @@ func ListFailures(ctx context.Context, db *gorm.DB, target string, offset, limit
 		selectCols = "id, job_name AS name, job_args AS msg, errors AS reason, handled, compensated"
 	case "listeners":
 		table = "failed_listeners"
-		selectCols = "id, consume_group AS `group`, topic, msg, failed_reason AS reason, handled, compensated"
+		selectCols = "id, engine, consume_group, topic, msg, failed_reason AS reason, handled, compensated"
 	default:
 		return nil, 0, xerror.Errorf("failedstore: unknown target %q", target)
 	}
@@ -194,6 +220,7 @@ func GetListenerFailure(ctx context.Context, db *gorm.DB, id uint64) (*ListenerF
 		return nil, err
 	}
 	return &ListenerFailure{
+		Engine:  row.Engine,
 		Group:   row.ConsumeGroup,
 		Topic:   row.Topic,
 		Msg:     row.Msg,

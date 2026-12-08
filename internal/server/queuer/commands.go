@@ -1,15 +1,17 @@
 // commands.go 失败闭环平台命令（经本包登记——
 // 依赖已聚（registry/mqhelper/failedstore/global），语义归消费运行器域）：
 //
-//	./main -mode=cmd -cmd.name=failed:list   [-cmd.args=target:listeners,page:1,size:20]
-//	./main -mode=cmd -cmd.name=failed:replay -cmd.args=target:listeners,id:12
-//	./main -mode=cmd -cmd.name=failed:replay -cmd.args=target:jobs,name:example.simple
-//	./main -mode=cmd -cmd.name=failed:mark   -cmd.args=target:listeners,id:12[,compensated:true]
-//	./main -mode=cmd -cmd.name=failed:mark   -cmd.args=target:jobs,id:8[,compensated:true]
+// 多个参数重复写 -cmd.args（每条按首个冒号切分，不按逗号拆分）：
 //
-// replay 的生产者按 [consumer].engine 构造（消费方在哪条总线就投回哪条，
-// 与 [producer].engine 独立、两段不一致也不投错）；不做自动重试/自动重放
-// （毒消息人工确认前置，反目标）。
+//	./main -mode=cmd -cmd.name=failed:list   [-cmd.args=target:listeners -cmd.args=page:1 -cmd.args=size:20]
+//	./main -mode=cmd -cmd.name=failed:replay -cmd.args=target:listeners -cmd.args=id:12
+//	./main -mode=cmd -cmd.name=failed:replay -cmd.args=target:jobs -cmd.args=name:example.simple
+//	./main -mode=cmd -cmd.name=failed:mark   -cmd.args=target:listeners -cmd.args=id:12 [-cmd.args=compensated:true]
+//	./main -mode=cmd -cmd.name=failed:mark   -cmd.args=target:jobs -cmd.args=id:8 [-cmd.args=compensated:true]
+//
+// replay 的生产者按失败记录的来源引擎构造（存量记录无来源引擎时按
+// [consumer].engine；消费方在哪条总线就投回哪条，与 [producer].engine 独立）；
+// 不做自动重试/自动重放（毒消息人工确认前置，反目标）。
 package queuer
 
 import (
@@ -62,7 +64,7 @@ func runList(ctx context.Context, args map[string]string) error {
 			fmt.Printf("  #%d job=%s args=%s reason=%s\n", r.ID, r.Name, r.Msg, r.Reason)
 			continue
 		}
-		fmt.Printf("  #%d group=%s topic=%s msg=%s reason=%s\n", r.ID, r.Group, r.Topic, r.Msg, r.Reason)
+		fmt.Printf("  #%d engine=%s group=%s topic=%s msg=%s reason=%s\n", r.ID, r.Engine, r.Group, r.Topic, r.Msg, r.Reason)
 	}
 	return nil
 }
@@ -75,14 +77,14 @@ func runReplay(ctx context.Context, args map[string]string) error {
 		target = "listeners"
 	}
 
-	locker, err := global.Locker()
+	locker, err := replayLockerFn()
 	if err != nil {
 		return err
 	}
 	key := "jobTask:failed:replay"
 	if err := locker.Lock(ctx, key); err != nil {
-		slog.WarnContext(ctx, "skip, get lock failed", "key", key, "err", err)
-		return nil
+		// 静默成功会让调用方误以为已重放
+		return xerror.Wrapf(err, "failed:replay is running elsewhere (lock %s held)", key)
 	}
 	// 解锁不得用已取消的命令 ctx（cmd.timeout 包裹后退出路径 ctx 已取消，
 	// 脚本调用失败即锁残留挡后续重放）——同 crontab 轮次教训先例
@@ -117,7 +119,11 @@ func replayListener(ctx context.Context, idArg string) error {
 		return fmt.Errorf("listener failure #%d not found", id)
 	}
 
-	engine := normalizeEngine(config.Current().Consumer.Engine)
+	engine := rec.Engine
+	if engine == "" {
+		// 存量记录无来源引擎，回退当下配置
+		engine = normalizeEngine(config.Current().Consumer.Engine)
+	}
 	producer, err := mqhelper.EngineProducer(engine)
 	if err != nil {
 		return fmt.Errorf("replay needs consumer engine %q: %w", engine, err)
@@ -135,8 +141,9 @@ func replayListener(ctx context.Context, idArg string) error {
 	return nil
 }
 
-// replayLockerFn 锁获取注入缝（缺省 global.Locker；测试注入桩——
-// redislock 同实例本地重入，跨实例互斥语义归家族仓，本包只测分支逻辑）。
+// replayLockerFn 重放命令的锁实例注入缝（命令级互斥锁与 job 重放的调度同键锁共用；
+// 缺省 global.Locker；测试注入桩——同实例本地重入，跨实例互斥语义归 locker 仓，
+// 本包只测分支逻辑）。
 var replayLockerFn = global.Locker
 
 // replayJob 按 JobName 从 registry 取当前 Run 闭包重触发一次：经 pkg
@@ -187,9 +194,9 @@ func replayJob(ctx context.Context, name string) error {
 }
 
 // replayFuncJob 将 registry 的 Run 函数适配为 job.ICommandJob（crontab
-// 同款形态；端口包互不 import，两处容忍不抽共享）。panic 本地 recover：
-// pkg 包装链的 failedSaver 在 panic 路径不可达（recover 抢先吞栈）——
-// 此处捕获转错误并补落库，失败闭环在 panic 类上闭合。
+// 同款形态；端口包互不 import，两处容忍不抽共享）。panic 本地转错误：
+// pkg 包装链的失败登记只在任务返回错误时触发，此处捕获后交回包装链登记
+// （与定时轮的任务适配层同构）。
 type replayFuncJob struct {
 	name string
 	run  func(context.Context) error
@@ -198,8 +205,7 @@ type replayFuncJob struct {
 func (f replayFuncJob) Run(ctx context.Context, _ ...string) (err error) {
 	defer func() {
 		if r := recover(); r != nil {
-			err = xerror.Errorf("replay job %q panic: %v", f.name, r)
-			replayFailedSaver(f.name)(ctx, f.name, nil, err)
+			err = xerror.Errorf("panic: %v (replay job %q)", r, f.name)
 		}
 	}()
 	return f.run(ctx)
@@ -221,7 +227,7 @@ func replayFailedSaver(name string) func(ctx context.Context, jobName string, in
 			Name:    name,
 			Args:    string(argsBytes),
 			Payload: string(payloadBytes),
-			Errors:  xerror.StackTrace(err),
+			Errors:  failedstore.FailureReason(err),
 		}); serr != nil {
 			slog.ErrorContext(ctx, "replay job failed saver failed", "err", serr)
 		}

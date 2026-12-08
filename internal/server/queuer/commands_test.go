@@ -7,6 +7,7 @@ import (
 	"testing"
 
 	"github.com/alicebob/miniredis/v2"
+	"github.com/gomooth/locker"
 	"github.com/gomooth/mq"
 	goredis "github.com/redis/go-redis/v9"
 	"github.com/stretchr/testify/assert"
@@ -250,4 +251,52 @@ func TestRunMarkJobs(t *testing.T) {
 	require.NoError(t, db.Raw("SELECT compensated FROM failed_jobs WHERE id = ?", id).Scan(&comp).Error)
 	assert.True(t, comp, "compensated=true 应落库")
 	require.NoError(t, failedstore.MarkJobHandled(ctx, db, 999999, false), "不存在 id 应幂等不报错")
+}
+
+// TestReplayListenerUsesRecordedEngine 重放应优先按失败记录的来源引擎投递，
+// 即使当下 [consumer].engine 已切到另一条总线也不投错。
+func TestReplayListenerUsesRecordedEngine(t *testing.T) {
+	db := failedListenersDB(t, "fl-recorded-test")
+
+	savedLocker := replayLockerFn
+	replayLockerFn = func() (locker.ILocker, error) { return passthroughLocker{}, nil }
+	t.Cleanup(func() { replayLockerFn = savedLocker })
+
+	t.Cleanup(func() { unregisterProducerForQueuerTest("fl-recorded-bus") })
+	rec := &replayRecorder{engine: "fl-recorded-bus", mu: make(chan struct{}, 1)}
+	mqhelper.RegisterProducer("fl-recorded-bus", func() (mq.IProducer, error) {
+		return rec.producer(), nil
+	})
+
+	t.Cleanup(func() { unregisterProducerForQueuerTest("fl-config-bus") })
+	other := &replayRecorder{engine: "fl-config-bus", mu: make(chan struct{}, 1)}
+	mqhelper.RegisterProducer("fl-config-bus", func() (mq.IProducer, error) {
+		return other.producer(), nil
+	})
+
+	savedEngine := config.Current().Consumer.Engine
+	config.Current().Consumer.Engine = "fl-config-bus"
+	t.Cleanup(func() { config.Current().Consumer.Engine = savedEngine })
+
+	ctx := context.Background()
+	require.NoError(t, failedstore.SaveListenerFailure(ctx, db, failedstore.ListenerFailure{
+		Engine: "fl-recorded-bus", Group: "g", Topic: "fl-recorded-test", Msg: "recorded-body", Reason: "boom",
+	}))
+	recs, _, err := failedstore.ListFailures(ctx, db, "listeners", 0, 50)
+	require.NoError(t, err)
+	var id uint64
+	for _, r := range recs {
+		if r.Topic == "fl-recorded-test" {
+			id = r.ID
+		}
+	}
+	require.NotZero(t, id)
+
+	require.NoError(t, runReplay(ctx, map[string]string{
+		"target": "listeners", "id": itoa(id),
+	}))
+
+	assert.Equal(t, int32(1), rec.calls.Load(), "重放应使用记录的来源引擎")
+	assert.Equal(t, int32(0), other.calls.Load(), "不应使用当下配置的消费引擎")
+	assert.Equal(t, []byte("recorded-body"), rec.body.Load(), "投原始 Msg")
 }

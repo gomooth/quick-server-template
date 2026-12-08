@@ -8,6 +8,7 @@ import (
 	"testing"
 
 	"github.com/gomooth/xerror"
+	"github.com/gomooth/xerror/xcode"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
@@ -22,7 +23,7 @@ func TestMain(m *testing.M) { testhelper.RunMain(m, testhelper.SetupTestWithDB) 
 func TestSaveJobFailureRoundtrip(t *testing.T) {
 	db, err := global.Database().Get("platform")
 	require.NoError(t, err)
-	require.NoError(t, db.AutoMigrate(failedstore.MigrateModels()...))
+	require.NoError(t, testhelper.MigrateTablesForTest(db, failedstore.MigrateTables()))
 
 	ctx := context.Background()
 	in := failedstore.JobFailure{
@@ -47,10 +48,11 @@ func TestSaveJobFailureRoundtrip(t *testing.T) {
 func TestSaveListenerFailureRoundtrip(t *testing.T) {
 	db, err := global.Database().Get("platform")
 	require.NoError(t, err)
-	require.NoError(t, db.AutoMigrate(failedstore.MigrateModels()...))
+	require.NoError(t, testhelper.MigrateTablesForTest(db, failedstore.MigrateTables()))
 
 	ctx := context.Background()
 	in := failedstore.ListenerFailure{
+		Engine:  "test-engine",
 		Group:   "test-group",
 		Topic:   "test-topic",
 		Msg:     "hello",
@@ -59,10 +61,11 @@ func TestSaveListenerFailureRoundtrip(t *testing.T) {
 	}
 	require.NoError(t, failedstore.SaveListenerFailure(ctx, db, in))
 
-	var group, topic, reason string
+	var engine, group, topic, reason string
 	row := db.Table("failed_listeners").Where("consume_group = ? AND topic = ?", "test-group", "test-topic").
-		Select("consume_group", "topic", "failed_reason").Row()
-	require.NoError(t, row.Scan(&group, &topic, &reason))
+		Select("engine", "consume_group", "topic", "failed_reason").Row()
+	require.NoError(t, row.Scan(&engine, &group, &topic, &reason))
+	assert.Equal(t, "test-engine", engine, "来源引擎应落列")
 	assert.Equal(t, "test-group", group)
 	assert.Equal(t, "test-topic", topic)
 	assert.Equal(t, "handler panic", reason)
@@ -73,7 +76,7 @@ func TestSaveListenerFailureRoundtrip(t *testing.T) {
 func TestListAndMarkListenerFailures(t *testing.T) {
 	db, err := global.Database().Get("platform")
 	require.NoError(t, err)
-	require.NoError(t, db.AutoMigrate(failedstore.MigrateModels()...))
+	require.NoError(t, testhelper.MigrateTablesForTest(db, failedstore.MigrateTables()))
 	t.Cleanup(func() {
 		db.Exec("DELETE FROM failed_listeners WHERE topic LIKE 'fl-test%'")
 		db.Exec("DELETE FROM failed_jobs WHERE job_name LIKE 'fl-test%'")
@@ -92,6 +95,7 @@ func TestListAndMarkListenerFailures(t *testing.T) {
 	ctx := context.Background()
 	for i := 1; i <= 3; i++ {
 		require.NoError(t, failedstore.SaveListenerFailure(ctx, db, failedstore.ListenerFailure{
+			Engine: "fl-test-engine",
 			Group:  "fl-test-group",
 			Topic:  fmt.Sprintf("fl-test-topic-%d", i),
 			Msg:    fmt.Sprintf("msg-%d", i),
@@ -109,6 +113,7 @@ func TestListAndMarkListenerFailures(t *testing.T) {
 	require.Len(t, recs, 2, "分页 limit=2")
 	assert.Equal(t, "fl-test-topic-3", recs[0].Topic, "DESC 序首行为最新")
 	assert.False(t, recs[0].Handled)
+	assert.Equal(t, "fl-test-engine", recs[0].Engine, "来源引擎应按列名映射回填")
 	assert.Equal(t, "fl-test-group", recs[0].Group, "消费组应按列名映射回填")
 
 	// jobs 目标互不串
@@ -147,12 +152,12 @@ func TestListFailuresBadTarget(t *testing.T) {
 func TestGetListenerFailure(t *testing.T) {
 	db, err := global.Database().Get("platform")
 	require.NoError(t, err)
-	require.NoError(t, db.AutoMigrate(failedstore.MigrateModels()...))
+	require.NoError(t, testhelper.MigrateTablesForTest(db, failedstore.MigrateTables()))
 	t.Cleanup(func() { db.Exec("DELETE FROM failed_listeners WHERE topic = 'fl-get-test'") })
 
 	ctx := context.Background()
 	require.NoError(t, failedstore.SaveListenerFailure(ctx, db, failedstore.ListenerFailure{
-		Group: "fl-get-group", Topic: "fl-get-test", Msg: "original-msg", Reason: "boom",
+		Engine: "fl-get-engine", Group: "fl-get-group", Topic: "fl-get-test", Msg: "original-msg", Reason: "boom",
 	}))
 
 	recs, _, err := failedstore.ListFailures(ctx, db, "listeners", 0, 50)
@@ -169,6 +174,7 @@ func TestGetListenerFailure(t *testing.T) {
 	got, err := failedstore.GetListenerFailure(ctx, db, id)
 	require.NoError(t, err)
 	require.NotNil(t, got)
+	assert.Equal(t, "fl-get-engine", got.Engine, "按 id 取记录应回填来源引擎")
 	assert.Equal(t, "fl-get-test", got.Topic)
 	assert.Equal(t, "original-msg", got.Msg)
 	assert.Equal(t, "fl-get-group", got.Group)
@@ -191,6 +197,22 @@ func TestFailureReason(t *testing.T) {
 	assert.True(t, strings.HasPrefix(reason, "panic: boom (job \"unit.job\")\n"),
 		"应以可读错误消息加换行开头，实际：%q", reason)
 	assert.Contains(t, reason, "failedstore_test.TestFailureReason")
+
+	// 带业务码的 XError：取不含错误码前缀的可读文案 + 调用栈
+	coded := xerror.NewXCode(xcode.NewWithMessage(19999, "业务处理失败"))
+	codedReason := failedstore.FailureReason(coded)
+	assert.True(t, strings.HasPrefix(codedReason, "业务处理失败\n"),
+		"带业务码的 XError 应去掉错误码前缀，实际：%q", codedReason)
+	assert.NotContains(t, codedReason, "19999")
+	assert.Contains(t, codedReason, "failedstore_test.TestFailureReason")
+
+	// 包装超时的 XError：超时前缀与调用栈并存
+	wrapped := xerror.Wrap(context.DeadlineExceeded, "op")
+	wrappedReason := failedstore.FailureReason(wrapped)
+	assert.True(t, strings.HasPrefix(wrappedReason, "超时："),
+		"包装超时的 XError 应带「超时：」前缀，实际：%q", wrappedReason)
+	assert.Contains(t, wrappedReason, "op")
+	assert.Contains(t, wrappedReason, "failedstore_test.TestFailureReason")
 }
 
 // TestSaveFailureKeepsLongContent 两张失败表的内容列（args/payload/errors、
@@ -198,7 +220,7 @@ func TestFailureReason(t *testing.T) {
 func TestSaveFailureKeepsLongContent(t *testing.T) {
 	db, err := global.Database().Get("platform")
 	require.NoError(t, err)
-	require.NoError(t, db.AutoMigrate(failedstore.MigrateModels()...))
+	require.NoError(t, testhelper.MigrateTablesForTest(db, failedstore.MigrateTables()))
 
 	const (
 		jobName = "fl-long-content-job"
@@ -258,4 +280,53 @@ func TestSaveFailureKeepsLongContent(t *testing.T) {
 	assert.Equal(t, longMsg, gotMsg, "failed_listeners.msg 应完整保存 2000 字节内容")
 	assert.Equal(t, longListenerPayload, gotListenerPayload, "failed_listeners.failed_payload 应完整保存 2000 字节内容")
 	assert.Equal(t, longReason, gotReason, "failed_listeners.failed_reason 应完整保存 2000 字节内容")
+}
+
+// TestSaveListenerFailureNilDBNotSuccess 空 db 句柄写入应返回 ErrDBNil，不得静默成功。
+func TestSaveListenerFailureNilDBNotSuccess(t *testing.T) {
+	ctx := context.Background()
+	in := failedstore.ListenerFailure{Topic: "t"}
+
+	assert.ErrorIs(t, failedstore.SaveListenerFailure(ctx, nil, in), failedstore.ErrDBNil)
+	assert.ErrorIs(t, failedstore.SaveListenerFailureCompensated(ctx, nil, in), failedstore.ErrDBNil)
+}
+
+// TestSaveListenerFailureCompensatedHiddenFromList 已补偿留痕写入后置 handled/compensated/handled_at，
+// 且不出现在未处理失败列表中。
+func TestSaveListenerFailureCompensatedHiddenFromList(t *testing.T) {
+	db, err := global.Database().Get("platform")
+	require.NoError(t, err)
+	require.NoError(t, testhelper.MigrateTablesForTest(db, failedstore.MigrateTables()))
+
+	const topic = "test-compensated-topic"
+	clean := func() {
+		_ = db.Exec("DELETE FROM failed_listeners WHERE topic = ?", topic).Error
+	}
+	clean()
+	t.Cleanup(clean)
+
+	ctx := context.Background()
+	require.NoError(t, failedstore.SaveListenerFailureCompensated(ctx, db, failedstore.ListenerFailure{
+		Group:  "g",
+		Topic:  topic,
+		Msg:    "m",
+		Reason: "r",
+	}))
+
+	var handled, compensated bool
+	var handledAt *int64
+	require.NoError(t, db.Table("failed_listeners").
+		Where("topic = ?", topic).
+		Order("id DESC").Limit(1).
+		Select("handled", "compensated", "handled_at").
+		Row().Scan(&handled, &compensated, &handledAt))
+	assert.True(t, handled)
+	assert.True(t, compensated)
+	assert.NotNil(t, handledAt)
+
+	recs, _, err := failedstore.ListFailures(ctx, db, "listeners", 0, 500)
+	require.NoError(t, err)
+	for _, r := range recs {
+		assert.NotEqual(t, topic, r.Topic, "已补偿留痕不应出现在未处理列表")
+	}
 }

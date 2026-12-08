@@ -3,7 +3,6 @@ package queuer
 import (
 	"context"
 	"testing"
-	"time"
 
 	"github.com/gomooth/mq"
 	"github.com/stretchr/testify/assert"
@@ -234,24 +233,145 @@ func (f *fakeShutdownRecorder) HealthCheck(ctx context.Context) error {
 }
 func (f *fakeShutdownRecorder) Count() uint { return 1 }
 
-// TestKafkaRunStateFlagTTLAndClear kafka 在线标记生命周期：TTL 存在
-// （60s——crash 残留自然过期）+ Shutdown 显删（TTL 兜底+续期主径）。
-func TestKafkaRunStateFlagTTLAndClear(t *testing.T) {
-	s := &server{engine: "kafka", ctx: context.Background()}
-	require.True(t, config.Current().Data.Redis.Enabled, "前置：redis 启用")
+// recordingEngine 记录 Register 调用的消费者处理函数与选项。
+type recordingEngine struct {
+	fakeConsumeServerShell
+	handlers []mq.IHandler
+	opts     [][]mq.RegisterOption
+}
+
+func (r *recordingEngine) Register(dest string, handler mq.IHandler, opts ...mq.RegisterOption) error {
+	r.handlers = append(r.handlers, handler)
+	r.opts = append(r.opts, opts)
+	return nil
+}
+
+// useEngine 复位 registry 并设置当前消费引擎名，测试结束后恢复。
+func useEngine(t *testing.T, engine string) {
+	t.Helper()
+	registry.ResetForTest()
+	t.Cleanup(registry.ResetForTest)
+	saved := config.Current().Consumer.Engine
+	config.Current().Consumer.Engine = engine
+	t.Cleanup(func() { config.Current().Consumer.Engine = saved })
+}
+
+// fakeErrEngine Shutdown 返回预设错误的引擎替身。
+type fakeErrEngine struct {
+	fakeConsumeServerShell
+}
+
+func (f *fakeErrEngine) Shutdown(ctx context.Context) error { return assert.AnError }
+
+func TestConsumerStartWritesNoRunStateFlag(t *testing.T) {
+	if !config.Current().Data.Redis.Enabled {
+		t.Skip("redis 未启用，跳过在线标记未写入断言")
+	}
+	t.Cleanup(func() { mqhelper.UnregisterEngineForTest(kafkaEngine) })
+	useEngine(t, kafkaEngine)
+
+	mqhelper.RegisterEngine(kafkaEngine, func() (mq.IConsumeServer, error) {
+		return &fakeConsumeServerShell{}, nil
+	})
+	registry.RegisterConsumer(registry.Consumer{
+		Engine: kafkaEngine,
+		Topic:  "unit.kafka-topic",
+		Group:  "unit-group",
+		Handle: func(ctx context.Context, topic string, payload []byte) error { return nil },
+	})
 
 	ctx := context.Background()
-	require.NoError(t, s.setRunStateFlag(ctx))
 	client, err := global.RedisClient()
 	require.NoError(t, err)
-	key := global.GetServerRunningFlagKey("consumer", "queuer")
-	ttl, err := client.TTL(ctx, key).Result()
-	require.NoError(t, err)
-	assert.Greater(t, ttl, 30*time.Second, "在线标记应带 TTL（crash 自然过期）")
+	t.Cleanup(func() { _ = client.Del(ctx, "serverRunningState:consumer:queuer").Err() })
 
-	s.flagKeep = make(chan struct{})
-	require.NoError(t, s.clearRunStateFlag(ctx))
-	exists, err := client.Exists(ctx, key).Result()
+	svr := New(ctx)
+	require.NoError(t, svr.Start(ctx))
+	t.Cleanup(func() { assert.NoError(t, svr.Shutdown(ctx)) })
+
+	keys, err := client.Keys(ctx, "serverRunningState:*").Result()
 	require.NoError(t, err)
-	assert.Zero(t, exists, "停机应显删在线标记")
+	assert.Empty(t, keys, "消费运行器启动后不应写任何在线标记")
+}
+
+func TestQueuerShutdownReturnsEngineError(t *testing.T) {
+	err := (&server{engine: kafkaEngine, svr: &fakeErrEngine{}}).Shutdown(context.Background())
+	assert.ErrorIs(t, err, assert.AnError)
+}
+
+func TestKafkaConsumerGroupPassedThrough(t *testing.T) {
+	t.Cleanup(func() { mqhelper.UnregisterEngineForTest(kafkaEngine) })
+	useEngine(t, kafkaEngine)
+
+	rec := &recordingEngine{}
+	mqhelper.RegisterEngine(kafkaEngine, func() (mq.IConsumeServer, error) {
+		return rec, nil
+	})
+	registry.RegisterConsumer(registry.Consumer{
+		Engine: kafkaEngine,
+		Topic:  "unit.kafka-topic",
+		Group:  "unit-group",
+		Handle: func(ctx context.Context, topic string, payload []byte) error { return nil },
+	})
+
+	ctx := context.Background()
+	svr := New(ctx)
+	require.NoError(t, svr.Start(ctx))
+	t.Cleanup(func() { assert.NoError(t, svr.Shutdown(ctx)) })
+
+	require.Len(t, rec.opts, 1)
+	assert.Equal(t, "unit-group", mq.ApplyRegisterOptions(rec.opts[0]).Group)
+}
+
+func TestNonKafkaConsumerGroupNotPassed(t *testing.T) {
+	const engine = "test-no-group-engine"
+	t.Cleanup(func() { mqhelper.UnregisterEngineForTest(engine) })
+	useEngine(t, engine)
+
+	rec := &recordingEngine{}
+	mqhelper.RegisterEngine(engine, func() (mq.IConsumeServer, error) {
+		return rec, nil
+	})
+	registry.RegisterConsumer(registry.Consumer{
+		Engine: engine,
+		Topic:  "unit.no-group-topic",
+		Group:  "unit-group",
+		Handle: func(ctx context.Context, topic string, payload []byte) error { return nil },
+	})
+
+	ctx := context.Background()
+	svr := New(ctx)
+	require.NoError(t, svr.Start(ctx))
+	t.Cleanup(func() { assert.NoError(t, svr.Shutdown(ctx)) })
+
+	require.Len(t, rec.opts, 1)
+	assert.Empty(t, rec.opts[0], "非 kafka 引擎不得透传消费组选项")
+}
+
+// TestQueuerStartValidatesHandlersBeforeBuildingEngine 消费者 Handle/Handler 二选一
+// 校验须在构造引擎之前完成：存在非法登记项时不得建连或半注册。
+func TestQueuerStartValidatesHandlersBeforeBuildingEngine(t *testing.T) {
+	const engine = "test-validate-before-build"
+	t.Cleanup(func() { mqhelper.UnregisterEngineForTest(engine) })
+	useEngine(t, engine)
+
+	built := 0
+	mqhelper.RegisterEngine(engine, func() (mq.IConsumeServer, error) {
+		built++
+		return &recordingEngine{}, nil
+	})
+	registry.RegisterConsumer(registry.Consumer{
+		Engine: engine,
+		Topic:  "unit.valid-first",
+		Handle: func(ctx context.Context, topic string, payload []byte) error { return nil },
+	})
+	registry.RegisterConsumer(registry.Consumer{
+		Engine: engine,
+		Topic:  "unit.invalid-second",
+	})
+
+	err := New(context.Background()).Start(context.Background())
+	require.Error(t, err)
+	assert.Contains(t, err.Error(), "unit.invalid-second")
+	assert.Zero(t, built, "参数校验失败时不应构造引擎")
 }

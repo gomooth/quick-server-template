@@ -19,17 +19,42 @@ import (
 	"server-api/testhelper"
 )
 
-// heldLocker 恒被占的锁桩（模拟他实例持锁——redislock 同实例本地重入，
-// 跨实例互斥语义归家族仓，此处只注入「Lock 失败」分支）。
-type heldLocker struct{}
+// passthroughLocker 全放行的锁桩（测试注入：隔离分布式锁，只验证重放逻辑）。
+type passthroughLocker struct{}
 
-func (heldLocker) Lock(ctx context.Context, key string) error    { return assert.AnError }
-func (heldLocker) TryLock(ctx context.Context, key string) error { return assert.AnError }
-func (heldLocker) UnLock(ctx context.Context, key string) error  { return nil }
-func (heldLocker) Close() error                                  { return nil }
-func (heldLocker) Wait() error                                   { return nil }
+func (passthroughLocker) Lock(ctx context.Context, key string) error    { return nil }
+func (passthroughLocker) TryLock(ctx context.Context, key string) error { return nil }
+func (passthroughLocker) UnLock(ctx context.Context, key string) error  { return nil }
+func (passthroughLocker) Close() error                                  { return nil }
+func (passthroughLocker) Wait() error                                   { return nil }
 
-var _ locker.ILocker = heldLocker{}
+var _ locker.ILocker = passthroughLocker{}
+
+// keyedHeldLocker 只拒绝指定键的锁桩（模拟他实例持有特定键——同实例本地重入，
+// 跨实例互斥语义归 locker 仓，此处只注入指定键的 Lock 失败分支）。
+type keyedHeldLocker struct {
+	held string
+}
+
+func (l keyedHeldLocker) Lock(ctx context.Context, key string) error {
+	if key == l.held {
+		return assert.AnError
+	}
+	return nil
+}
+
+func (l keyedHeldLocker) TryLock(ctx context.Context, key string) error {
+	if key == l.held {
+		return assert.AnError
+	}
+	return nil
+}
+
+func (keyedHeldLocker) UnLock(ctx context.Context, key string) error { return nil }
+func (keyedHeldLocker) Close() error                                 { return nil }
+func (keyedHeldLocker) Wait() error                                  { return nil }
+
+var _ locker.ILocker = keyedHeldLocker{}
 
 // TestReplayJobFailureSavedToFailedJobs 重放失败必须落 failed_jobs
 // （闭环自愈：重放失败不落库=失败记录链路自断，毒任务永远无法补偿）。
@@ -70,7 +95,7 @@ func TestReplayJobLockHeldReturnsError(t *testing.T) {
 	ctx := context.Background()
 
 	saved := replayLockerFn
-	replayLockerFn = func() (locker.ILocker, error) { return heldLocker{}, nil }
+	replayLockerFn = func() (locker.ILocker, error) { return keyedHeldLocker{held: "jobTask:fl-replay-locked-job"}, nil }
 	t.Cleanup(func() { replayLockerFn = saved })
 
 	jobName := "fl-replay-locked-job"
@@ -84,6 +109,7 @@ func TestReplayJobLockHeldReturnsError(t *testing.T) {
 	err := runReplay(ctx, map[string]string{"target": "jobs", "name": jobName})
 	require.Error(t, err, "锁占用（调度器在跑同名任务）时重放应拒绝")
 	assert.Contains(t, err.Error(), "running", "拒绝理由应指明任务在运行")
+	assert.Contains(t, err.Error(), "jobTask:fl-replay-locked-job", "拒绝理由应点名被占用的锁键")
 	assert.Zero(t, fired.Load(), "锁占用时任务不得被执行")
 }
 
@@ -117,4 +143,27 @@ func TestReplayJobPanicSavedToFailedJobs(t *testing.T) {
 	var count int64
 	require.NoError(t, db.Raw("SELECT COUNT(*) FROM failed_jobs WHERE job_name = ?", jobName).Scan(&count).Error)
 	assert.Equal(t, int64(1), count, "panic 重放应恰好落一条失败记录（适配层转错误后由包装链登记一次）")
+}
+
+// TestReplayCommandLockHeldReturnsError 重放命令级互斥锁被占用时必须显式报错，
+// 不得静默返回成功或执行重放。
+func TestReplayCommandLockHeldReturnsError(t *testing.T) {
+	t.Cleanup(registry.ResetForTest)
+	ctx := context.Background()
+
+	saved := replayLockerFn
+	replayLockerFn = func() (locker.ILocker, error) { return keyedHeldLocker{held: "jobTask:failed:replay"}, nil }
+	t.Cleanup(func() { replayLockerFn = saved })
+
+	var fired atomic.Int32
+	registry.RegisterJob(registry.Job{
+		Name: "fl-replay-busy-job",
+		Spec: "* * * * *",
+		Run:  func(ctx context.Context) error { fired.Add(1); return nil },
+	})
+
+	err := runReplay(ctx, map[string]string{"target": "jobs", "name": "fl-replay-busy-job"})
+	require.Error(t, err, "重放锁被占用应报错而非静默成功")
+	assert.Contains(t, err.Error(), "jobTask:failed:replay")
+	assert.Zero(t, fired.Load(), "锁被占用时不得执行重放")
 }

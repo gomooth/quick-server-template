@@ -85,8 +85,8 @@ func (m *module) Register() {
 
 kafka 引擎的 consumer group 经 `Group` 字段传入（内部转 `mq.WithGroup()`）。
 
-- 消费失败的落库（failed_listener）与重试耗尽由平台 engines.go 统一注入
-  FailedHandler（**四引擎统一，不变**），模块无需自理
+- 重试耗尽的落库（failed_listeners）由平台统一处理（**四引擎同一条路径**），重试策略取引擎缺省，模块无需自理；
+  需要业务补偿时处理器实现 `mq.DeadLetterHandler` 并改经 `Handler` 字段登记（原始消息透传，`Handle` 形态不带引擎身份）
 - `mqhelper.BridgeHandler`（平台适配器 `internal/mqhelper`）将 `mq.IHandler` 适配为
   registry 的归一化 Handle 签名——模块不再自带局部适配函数
 

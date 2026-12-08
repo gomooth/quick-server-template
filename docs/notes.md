@@ -55,16 +55,15 @@
 |---|---|---|
 | HTTP handler panic（三端口） | 存活，返回 500 | `httpserver.Recovery` 落 Error 日志（method/path/ip/panic/stack/trace_id）；断连（EPIPE/ECONNRESET）与哨兵（`http.ErrAbortHandler`）降级 Warn 短行不打堆栈 |
 | 定时任务 panic | 存活 | 运行器把 panic 转为该轮失败：日志带堆栈与轮次 trace_id，失败记录落 `failed_jobs`（可按名重放）；指标按 `job.run.total{result=error}` 计数 |
-| MQ 消费 handler panic（redis/httpsqs） | 存活 | 消息级日志（trace_id+堆栈）+ 消费循环退避自愈重启（指数退避封顶 30s、停机不重启），消息不确认留待重投 |
-| MQ 消费 handler panic（kafka） | 存活 | 消息级就地消化（不提交、分区重投），重试 worker 同自愈；退避压毒消息回流频率 |
-| MQ 消费 handler panic（rabbit） | 存活 | 消息级消化 + `Nack(requeue=true)` 重回队列，循环继续；停机窗口不确认不拒绝（unacked 由 broker 断连重投） |
+| MQ 消费 handler panic（四引擎） | 存活 | 平台桥接层把 panic 当一次处理失败：按引擎重试策略重试，耗尽后落 `failed_listeners` 并确认消息；重试与安置期间所在队列/分区的其他消息等待（各引擎时长与安置失败时的行为见 `docs/mq.md`「毒消息与失败安置」）（守护测试：`TestRedisEnginePoisonMessageSettled`） |
+| MQ 引擎内部 panic（非业务处理器） | 存活 | 引擎自愈：redis/httpsqs 消费循环退避重启，kafka/rabbit 就地消化后重投；该消息不确认留待重投（未守护——驱动仓域行为） |
 | 一次性命令 panic | 受控退出 | 转失败上抛（非零退出码）+ 日志带堆栈 |
 | 启动期 panic（配置加载后） | 受控退出 | 尽量落一条文件日志后非零退出 |
 
 注意事项：
 
 - **HTTP panic 的 trace_id 为显式提取**：panic 展开时 span 已结束，框架 logger 的自动注入（门为 span 是否在录）不再生效，`Recovery` 内直取 SpanContext 拼入日志属性——两种机制并存是结构使然，非冗余。
-- **毒消息（poison message）风险**：同一条消息因自身内容反复触发 panic 时，kafka/rabbit 会持续重投。现有缓解为消息级退避（约 1s）+ panic 日志限频（每 256 条报一条），根因死信化（计数超阈送失败落库/死信）未实现；发现单消息循环 panic 时应人工介入。
+- **毒消息（poison message）**：同一条消息让处理器反复 panic 或返回错误时，各引擎缺省重试 3 次，耗尽即落 `failed_listeners`、消息确认、队列继续；修复处理器后用 `failed:replay` 重放。**失败表不可用时**（数据库故障）安置就地退避重试（1 秒起、封顶 30 秒）并限频告警，期间该队列/分区停在这条消息后面，落库成功后才确认，处理器不会重复执行；停机时取消重试，消息不确认、保留待重投；httpsqs 消息已读走，此时无法保留（守护测试：`TestRedisEngineSettleFailureRetriesInPlace`）（其余引擎为实跑与驱动源码结论，未守护）。
 - **panic 请求的访问日志与指标缺口**：`HttpLogger`/`Metrics` 中间件在 panic 展开时跳过（无 defer），该请求无访问日志行、无 `http.server.requests` 打点——Recovery 日志已含 method/path，感知不缺角；如需补齐另行评估。
 - **业务自建 goroutine** 的 panic 不在任何恢复层内，会直接终止进程（stderr + 非零退出）。需要自愈时参照 MQ 引擎的自愈 goroutine 模式（`gomooth/mq/engine` 的 `GoRestart`）。
 - 配置加载（`InitLogger`）之前的启动 panic 结构上无法落文件日志，仅 stderr——部署侧兜底建议见 `docs/deployment.md`「日志采集兜底」。
