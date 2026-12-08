@@ -133,6 +133,10 @@ Redis 未启用不挂载；运行期故障放行+告警
 - 参数快照脱敏：GET 取 query、其余方法取 body（预读护栏：multipart 豁免退回 query；Content-Length 超 1MB 上限或未知即跳过预读——请求体原样到达 handler、快照退回 query）——body 形态与 CT 声明解耦（`{`/`[` 开头走 JSON 键扫描，其余 k=v 形态走键名脱敏路径，畸形 CT 不绕过键掩码）：敏感键（归一化包含匹配——键名小写、去 `_`/`-` 后含 `password`/`passwd`/`secret`/`token`/`authorization`/`apikey` 任一，或恰为 `key`；驼峰 `oldPassword`、`access_token` 等变体全命中）值掩 `****`，其余值 PII 掩码（手机号留前 3 后 4、身份证留前 4 后 4）；快照 ≤512 字节（守护测试：`TestSanitizeParams`、`TestSanitizeParamsSensitiveKeyVariants`、`TestDigestOfBodyShapeRouting`）。
 - 异步批量落库不阻塞请求（缓冲 1024、攒批 64 条或 500ms）——**容忍丢条**：缓冲满即丢弃（原子计数、每 256 次告警一条，首条即告警）；落库失败即丢批（逐批 error 日志、无计数），均不反压业务；强合规项目自行加密落库（守护测试：`TestWriterDropWhenFull`、`TestWriterTickerFlush`）。
 
+## 数据库方言
+
+`[[data.persistent.connects]]` 的 `type` 取 `sqlite`（出厂，开箱即用）、`mysql`（含 `tidb`）或 `postgres`，连接串形态见样例配置的三段示例。模板支持并实测的数据库：SQLite3、MySQL 5.7+、PostgreSQL 14+——三种方言经同一迁移入口建表，表注释、`updated_at` 自动刷新、索引命名由入口按方言处理（守护测试：`TestAutoMigratePostgreSQLTableAndComments`、`TestAutoMigratePostgreSQLUpdatedAtTrigger`、`TestAutoMigrateAddsOnUpdateForMySQL`）。`[data.persistent]` 整段不可热重载。各方言的行为差异（字符串比较大小写、变长列长度校验、自增序列）见 `docs/deployment.md`「数据库方言」。
+
 ## 模块私有段
 
 ```toml

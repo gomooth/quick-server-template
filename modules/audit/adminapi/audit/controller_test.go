@@ -31,7 +31,7 @@ func setupAuditAPITest(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := db.AutoMigrate(&model.AuditLog{}); err != nil {
+	if err := dao.SetupAuditTablesForTest(); err != nil {
 		t.Fatal(err)
 	}
 	cleanup := func() { db.Exec("DELETE FROM audit_logs WHERE route LIKE '/audit-api-t%'") }

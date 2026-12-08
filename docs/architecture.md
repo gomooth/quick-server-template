@@ -165,9 +165,10 @@ cmd/server/main.go → modules.RegisterAll()   # fwmod.IModule 切片循环：Re
 `modules/<m>/migrate.go` 经 `registry.RegisterMigration` 登记（操作模型即 DDL
 权威，无迁移侧副本）；平台 store（failedstore/langstore）由 bootstrap 统一
 登记。`global.MigrateData` 在 `auto_migrate` 门控下按注册顺序统一执行。
-迁移经 `database.AutoMigrateWithComment` 走统一入口：MySQL 表注释、
-sqlite 跳注释、**禁建外键**（has-many 关联不落 FK 约束，仅存 id 软引用）、
-索引一律 gorm 自动命名（sqlite 索引名为库级全局，显式命名跨表撞名）（守护测试：`TestAccountMigrationRegisteredAndRunnable`、`TestMigrationRegistration`、`TestPlatformMigrateTablesConstant`、`TestAutoMigrateAddsOnUpdateForMySQL`、`TestAutoMigrateOnUpdateSqliteNoop`、`TestAutoMigrateSkipsForeignKey`、`TestModuleManifestMatchesTree`）。
+迁移经 `database.AutoMigrateWithComment` 走统一入口：MySQL 表注释与时间列补丁、
+PostgreSQL 表注释 + `updated_at` 触发器 + 自增序列对齐、sqlite 跳注释与补丁、
+**禁建外键**（has-many 关联不落 FK 约束，仅存 id 软引用）、
+索引一律 gorm 自动命名（sqlite 索引名为库级全局、PostgreSQL 为 schema 级全局，显式命名跨表撞名）（守护测试：`TestAccountMigrationRegisteredAndRunnable`、`TestMigrationRegistration`、`TestPlatformMigrateTablesConstant`、`TestAutoMigrateAddsOnUpdateForMySQL`、`TestAutoMigrateOnUpdateSqliteNoop`、`TestAutoMigrateSkipsForeignKey`、`TestAutoMigratePostgreSQLTableAndComments`、`TestAutoMigratePostgreSQLUpdatedAtTrigger`、`TestAutoMigratePostgreSQLAlignsSequence`、`TestModuleManifestMatchesTree`）。
 
 cmd 模式：`bootstrap.Command` → `registry.CommandByName` → 执行（cmd.timeout 可包裹超时）→ `global.Release`（未守护）。
 

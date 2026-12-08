@@ -40,7 +40,7 @@ func TestFailedSaverForBindsJobName(t *testing.T) {
 	db, err := global.Database().Get("platform")
 	require.NoError(t, err)
 	// 测试路径不自跑注册迁移链——本用例所需表自建（先例 :TestFailedSaverPersistsUnderJobSpan）
-	require.NoError(t, db.AutoMigrate(failedstore.MigrateModels()...))
+	require.NoError(t, testhelper.MigrateTablesForTest(db, failedstore.MigrateTables()))
 
 	s := New(context.Background()).(*server)
 	fn := s.failedSaverFor("test.fail-job")
@@ -73,7 +73,7 @@ func TestFailedSaverPersistsUnderJobSpan(t *testing.T) {
 
 	db, err := gorm.Open(gormsqlite.Open(filepath.Join(t.TempDir(), "span.db")), &gorm.Config{Plugins: map[string]gorm.Plugin{plugin.Name(): plugin}})
 	require.NoError(t, err)
-	require.NoError(t, db.AutoMigrate(failedstore.MigrateModels()...))
+	require.NoError(t, testhelper.MigrateTablesForTest(db, failedstore.MigrateTables()))
 
 	// 轮次 span 的 ctx 下执行 create——db create span 应以轮次 span 为父
 	ctx, round := pkgtelemetry.Tracer("job").Start(context.Background(), "fake-round")
@@ -112,7 +112,7 @@ func TestFailedSaverPersistsUnderCancelledCtx(t *testing.T) {
 	db, err := global.Database().Get("platform")
 	require.NoError(t, err, "platform 连接应可用")
 	// 测试路径不自跑注册迁移链——本用例所需表自建（先例 :TestFailedSaverPersistsUnderJobSpan）
-	require.NoError(t, db.AutoMigrate(failedstore.MigrateModels()...))
+	require.NoError(t, testhelper.MigrateTablesForTest(db, failedstore.MigrateTables()))
 	cleanFailedJobs := func() {
 		_ = db.Exec("DELETE FROM failed_jobs WHERE job_name = ?", "job-cancelled").Error
 	}
@@ -188,7 +188,7 @@ func TestFailedSaverSpanThroughGlobalDB(t *testing.T) {
 	db, err := global.Database().Get("platform")
 	require.NoError(t, err)
 	// 测试路径不自跑注册迁移链——本用例所需表自建（先例 :TestFailedSaverPersistsUnderJobSpan）
-	require.NoError(t, db.AutoMigrate(failedstore.MigrateModels()...))
+	require.NoError(t, testhelper.MigrateTablesForTest(db, failedstore.MigrateTables()))
 
 	ctx, round := pkgtelemetry.Tracer("job").Start(context.Background(), "fake-round-span")
 	defer round.End()

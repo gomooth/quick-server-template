@@ -16,6 +16,7 @@ import (
 	"server-api/internal/global"
 	"server-api/internal/registry"
 	"server-api/internal/store/failedstore"
+	"server-api/testhelper"
 )
 
 // heldLocker 恒被占的锁桩（模拟他实例持锁——redislock 同实例本地重入，
@@ -41,7 +42,7 @@ func TestReplayJobFailureSavedToFailedJobs(t *testing.T) {
 
 	db, err := global.Database().Get("platform")
 	require.NoError(t, err)
-	require.NoError(t, db.AutoMigrate(failedstore.MigrateModels()...))
+	require.NoError(t, testhelper.MigrateTablesForTest(db, failedstore.MigrateTables()))
 	jobName := "fl-replay-fail-job"
 	t.Cleanup(func() { _ = db.Exec("DELETE FROM failed_jobs WHERE job_name = ?", jobName).Error })
 
@@ -98,7 +99,7 @@ func TestReplayJobPanicSavedToFailedJobs(t *testing.T) {
 
 	db, err := global.Database().Get("platform")
 	require.NoError(t, err)
-	require.NoError(t, db.AutoMigrate(failedstore.MigrateModels()...))
+	require.NoError(t, testhelper.MigrateTablesForTest(db, failedstore.MigrateTables()))
 	jobName := "fl-replay-panic-job"
 	t.Cleanup(func() { _ = db.Exec("DELETE FROM failed_jobs WHERE job_name = ?", jobName).Error })
 

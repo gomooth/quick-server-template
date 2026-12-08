@@ -70,6 +70,10 @@ docker compose up -d      # 起伴生 Redis（127.0.0.1:6379，数据落命名�
 ./main -mode=all          # :8001 管理端登录 admin（初始密码见 [app.admin]）
 ```
 
+## 数据库
+
+出厂 SQLite，开箱即用（仅开发联调）。生产可切 MySQL 5.7+ 或 PostgreSQL 14+，两者均经迁移入口在真实实例上实测（守护测试：`TestAutoMigratePostgreSQLTableAndComments`、`TestAutoMigrateAddsOnUpdateForMySQL`）。切换方式：`storage/config/config.toml` 的 `[[data.persistent.connects]]` 改 `type` 与 `dsn`（样例配置内有三段示例）。各方言的行为差异（如账号比较在 MySQL 缺省排序规则下不区分大小写、在 PostgreSQL 与 SQLite 上区分）见 `docs/deployment.md`「数据库方言」。
+
 ## 新增业务模块（脚手架）
 
 ```shell

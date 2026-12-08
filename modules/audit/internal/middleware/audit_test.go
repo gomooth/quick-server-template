@@ -519,7 +519,7 @@ func TestWriterDropWhenFull(t *testing.T) {
 func TestAuditFlushOnRelease(t *testing.T) {
 	db, err := global.Database().Get(dao.DBName())
 	require.NoError(t, err)
-	require.NoError(t, db.AutoMigrate(&model.AuditLog{}))
+	require.NoError(t, dao.SetupAuditTablesForTest())
 	cleanup := func() { db.Exec("DELETE FROM audit_logs WHERE route LIKE '/audit-flush%'") }
 	cleanup()
 	t.Cleanup(cleanup)
@@ -578,7 +578,7 @@ func (l *lockedBuffer) String() string {
 func TestAuditFlushRespectsCtx(t *testing.T) {
 	db, err := global.Database().Get(dao.DBName())
 	require.NoError(t, err)
-	require.NoError(t, db.AutoMigrate(&model.AuditLog{}))
+	require.NoError(t, dao.SetupAuditTablesForTest())
 	cleanup := func() { db.Exec("DELETE FROM audit_logs WHERE route LIKE '/audit-flush-ctx%'") }
 	cleanup()
 	t.Cleanup(cleanup)
@@ -638,7 +638,7 @@ func TestAuditFlushRespectsCtx(t *testing.T) {
 func TestWriterTickerFlush(t *testing.T) {
 	db, err := global.Database().Get(dao.DBName())
 	require.NoError(t, err)
-	require.NoError(t, db.AutoMigrate(&model.AuditLog{}))
+	require.NoError(t, dao.SetupAuditTablesForTest())
 	cleanup := func() { db.Exec("DELETE FROM audit_logs WHERE route LIKE '/audit-mount%'") }
 	cleanup()
 	t.Cleanup(cleanup)

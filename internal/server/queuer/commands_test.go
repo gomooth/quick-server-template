@@ -17,6 +17,7 @@ import (
 	"server-api/internal/mqhelper"
 	"server-api/internal/registry"
 	"server-api/internal/store/failedstore"
+	"server-api/testhelper"
 )
 
 // replayRecorder 记录假生产者的 Produce 调用（断言 replay 投回的总线与目标）。
@@ -61,7 +62,7 @@ func TestReplayListenerUsesConsumerEngine(t *testing.T) {
 	}
 	db, err := global.Database().Get("platform")
 	require.NoError(t, err)
-	require.NoError(t, db.AutoMigrate(failedstore.MigrateModels()...))
+	require.NoError(t, testhelper.MigrateTablesForTest(db, failedstore.MigrateTables()))
 	t.Cleanup(func() { db.Exec("DELETE FROM failed_listeners WHERE topic = 'fl-replay-test'") })
 
 	// 假生产者挂在「消费引擎」名下（而非业务 engine）

@@ -24,7 +24,7 @@ func setupAuditAPITest(t *testing.T) {
 	t.Helper()
 	db, err := global.Database().Get(dao.DBName())
 	require.NoError(t, err)
-	require.NoError(t, db.AutoMigrate(&model.AuditLog{}))
+	require.NoError(t, dao.SetupAuditTablesForTest())
 	cleanup := func() { db.Exec("DELETE FROM audit_logs WHERE route LIKE '/audit-api-t%'") }
 	cleanup()
 	t.Cleanup(cleanup)

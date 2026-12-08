@@ -204,7 +204,7 @@ secret = "go-quick-server-template"
         # log_mode    = false
         # max_life_time = 3600
 
-        # PostgreSQL 示例：
+        # PostgreSQL 示例（14 及以上；迁移入口自动落表注释并建 updated_at 触发器）：
         # [[data.persistent.connects]]
         # name        = "platform"
         # type        = "postgres"

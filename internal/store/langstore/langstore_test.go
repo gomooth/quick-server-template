@@ -18,7 +18,7 @@ func TestMain(m *testing.M) { testhelper.RunMain(m, testhelper.SetupTestWithDB) 
 func TestLoadAllRoundtrip(t *testing.T) {
 	db, err := global.Database().Get("platform")
 	require.NoError(t, err)
-	require.NoError(t, db.AutoMigrate(langstore.MigrateModels()...))
+	require.NoError(t, testhelper.MigrateTablesForTest(db, langstore.MigrateTables()))
 
 	ctx := context.Background()
 
@@ -61,7 +61,7 @@ func TestLoadAllRoundtrip(t *testing.T) {
 func TestDistinctLangs(t *testing.T) {
 	db, err := global.Database().Get("platform")
 	require.NoError(t, err)
-	require.NoError(t, db.AutoMigrate(langstore.MigrateModels()...))
+	require.NoError(t, testhelper.MigrateTablesForTest(db, langstore.MigrateTables()))
 
 	ctx := context.Background()
 	cleanup := func() { db.Exec("DELETE FROM langs WHERE code >= 992000") }
@@ -100,7 +100,7 @@ func TestDistinctLangs(t *testing.T) {
 func TestLoadAllPaginated(t *testing.T) {
 	db, err := global.Database().Get("platform")
 	require.NoError(t, err)
-	require.NoError(t, db.AutoMigrate(langstore.MigrateModels()...))
+	require.NoError(t, testhelper.MigrateTablesForTest(db, langstore.MigrateTables()))
 
 	ctx := context.Background()
 	cleanup := func() { db.Exec("DELETE FROM langs WHERE code >= 991000") }
