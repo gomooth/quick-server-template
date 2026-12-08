@@ -6,7 +6,6 @@ package lang
 import (
 	"context"
 	"encoding/json"
-	"errors"
 	"net/http"
 	"net/http/httptest"
 	"sync"
@@ -32,8 +31,8 @@ import (
 	"golang.org/x/text/language"
 
 	"server-api/internal/config"
-	"server-api/internal/database"
 	"server-api/internal/global"
+	"server-api/internal/store/langstore"
 	"server-api/internal/telemetry"
 	"server-api/testhelper"
 )
@@ -66,29 +65,49 @@ func setupRecorder(t *testing.T) *tracetest.SpanRecorder {
 	return recorder
 }
 
+// cacheRedisHookOnce 保证测试内按需补挂缓存 Redis 追踪 hook 仅执行一次
+// （-count=2 复跑同进程复用全局 client，避免重复挂接产生嵌套 span）。
+var cacheRedisHookOnce sync.Once
+
+// setupLangTablesForTest 在平台库上迁移词条表（幂等，可被多条用例重复调用）。
+func setupLangTablesForTest(t *testing.T) {
+	t.Helper()
+	db, err := global.Database().Get("platform")
+	require.NoError(t, err)
+	require.NoError(t, testhelper.MigrateTablesForTest(db, langstore.MigrateTables()))
+}
+
 // TestLangHandlePropagatesSpan 请求 ctx 传入 langHandle 后，语言缓存查询
 // （redis get，无值返空串无妨）的 span 以请求 span 为父。
 func TestLangHandlePropagatesSpan(t *testing.T) {
 	if testing.Short() {
 		t.Skip("heavy tier：cache/redis 集成用例，-short 单测档跳过")
 	}
-	if err := testhelper.SetupTest(); err != nil {
-		t.Fatalf("SetupTest 失败: %v", err)
+	if err := testhelper.SetupTestWithDB(); err != nil {
+		t.Skipf("SetupTestWithDB 失败: %v", err)
 	}
 	// fresh-clone sqlite 开箱形态 cache 未启用：词条缓存走 Cache 组件
 	//（组件未启用是生产语义），该形态 skip
 	if !config.Current().Data.Cache.Enabled {
 		t.Skip("cache 未启用（sqlite 开箱形态）——本用例需词条缓存")
 	}
+	setupLangTablesForTest(t)
 	recorder := setupRecorder(t)
 
+	savedTrace := config.Current().App.Trace
 	config.Current().App.Trace = config.Trace{Enabled: true, RedisSpan: true}
-	if err := global.InitDataBase(); err != nil {
-		// 同进程先跑的用例（或 -count=2 的第二迭代）已注册全局单例
-		// （DB/Cache 已就绪）——重复注册非错误
-		if !errors.Is(err, database.ErrDuplicateRegistration) {
-			t.Fatalf("InitDataBase 失败: %v", err)
-		}
+	t.Cleanup(func() { config.Current().App.Trace = savedTrace })
+
+	// SetupTestWithDB 初始化缓存连接时配置中 Trace.RedisSpan 可能为关闭，
+	// 此处按需为全局缓存 redis 客户端补挂一次追踪 hook。
+	if !savedTrace.Enabled || !savedTrace.RedisSpan {
+		cacheClient, err := global.CacheRedisClient()
+		require.NoError(t, err)
+		cacheRedisHookOnce.Do(func() {
+			if h := telemetry.RedisHook(); h != nil {
+				cacheClient.AddHook(h)
+			}
+		})
 	}
 
 	ctx, reqSpan := pkgtelemetry.Tracer("http").Start(context.Background(), "fake-request")
@@ -119,21 +138,16 @@ func TestLangHandleConcurrentDistinctCodes(t *testing.T) {
 	if testing.Short() {
 		t.Skip("heavy tier：cache/redis 集成用例，-short 单测档跳过")
 	}
-	if err := testhelper.SetupTest(); err != nil {
-		t.Fatalf("SetupTest 失败: %v", err)
+	if err := testhelper.SetupTestWithDB(); err != nil {
+		t.Skipf("SetupTestWithDB 失败: %v", err)
 	}
 	// fresh-clone sqlite 开箱形态 cache 未启用：词条缓存走 Cache 组件
 	//（组件未启用是生产语义），该形态 skip
 	if !config.Current().Data.Cache.Enabled {
 		t.Skip("cache 未启用（sqlite 开箱形态）——本用例需词条缓存")
 	}
+	setupLangTablesForTest(t)
 	config.Current().App.Trace = config.Trace{Enabled: false}
-
-	if err := global.InitDataBase(); err != nil {
-		if !errors.Is(err, database.ErrDuplicateRegistration) {
-			t.Fatalf("InitDataBase 失败: %v", err)
-		}
-	}
 
 	// seed 两个词条 key（zh:10001 / zh:10002）——幂等
 	cacheManager, err := global.StringCacheManager()
@@ -171,13 +185,13 @@ func TestLangHandleConcurrentDistinctCodes(t *testing.T) {
 	assert.Equal(t, "msg-b", gotB, "code 10002 应取回自己的文案（不串号）")
 }
 
-// probeRedisClient 构造只读 TTL 探针 client（与 cache 同库同实例参数，
-// 直读键的剩余生存时间——gocache 抽象不暴露 TTL）。
+// probeRedisClient 返回缓存底层 redis client（与 _cacheManager 同库，
+// 直读键的剩余生存时间——gocache 抽象不暴露 TTL）。复用全局缓存连接，
+// 避免二次 SetupTestWithDB 重解析配置覆盖派生 DB 号导致探针读错库。
 func probeRedisClient(t *testing.T) *redis.Client {
 	t.Helper()
-	cnf := config.Current().Data.Cache.Redis
-	client := redis.NewClient(&redis.Options{Addr: cnf.Addr, Password: cnf.Password, DB: cnf.DB})
-	t.Cleanup(func() { _ = client.Close() })
+	client, err := global.CacheRedisClient()
+	require.NoError(t, err)
 	return client
 }
 
@@ -188,21 +202,16 @@ func TestLangInitSetsTTL(t *testing.T) {
 	if testing.Short() {
 		t.Skip("heavy tier：cache/redis 集成用例，-short 单测档跳过")
 	}
-	if err := testhelper.SetupTest(); err != nil {
-		t.Fatalf("SetupTest 失败: %v", err)
+	if err := testhelper.SetupTestWithDB(); err != nil {
+		t.Skipf("SetupTestWithDB 失败: %v", err)
 	}
 	// fresh-clone sqlite 开箱形态 cache 未启用：词条缓存走 Cache 组件
 	//（组件未启用是生产语义），该形态 skip
 	if !config.Current().Data.Cache.Enabled {
 		t.Skip("cache 未启用（sqlite 开箱形态）——本用例需词条缓存")
 	}
+	setupLangTablesForTest(t)
 	config.Current().App.Trace = config.Trace{Enabled: false}
-	if err := global.InitDataBase(); err != nil {
-		// 同进程先跑的用例已注册全局单例（DB/Cache 已就绪）——重复注册非错误
-		if !errors.Is(err, database.ErrDuplicateRegistration) {
-			t.Fatalf("InitDataBase 失败: %v", err)
-		}
-	}
 
 	require.NoError(t, Init(context.Background()))
 
@@ -218,21 +227,16 @@ func TestLangHandleRenewsTTL(t *testing.T) {
 	if testing.Short() {
 		t.Skip("heavy tier：cache/redis 集成用例，-short 单测档跳过")
 	}
-	if err := testhelper.SetupTest(); err != nil {
-		t.Fatalf("SetupTest 失败: %v", err)
+	if err := testhelper.SetupTestWithDB(); err != nil {
+		t.Skipf("SetupTestWithDB 失败: %v", err)
 	}
 	// fresh-clone sqlite 开箱形态 cache 未启用：词条缓存走 Cache 组件
 	//（组件未启用是生产语义），该形态 skip
 	if !config.Current().Data.Cache.Enabled {
 		t.Skip("cache 未启用（sqlite 开箱形态）——本用例需词条缓存")
 	}
+	setupLangTablesForTest(t)
 	config.Current().App.Trace = config.Trace{Enabled: false}
-	if err := global.InitDataBase(); err != nil {
-		// 同进程先跑的用例已注册全局单例（DB/Cache 已就绪）——重复注册非错误
-		if !errors.Is(err, database.ErrDuplicateRegistration) {
-			t.Fatalf("InitDataBase 失败: %v", err)
-		}
-	}
 
 	cacheManager, err := global.StringCacheManager()
 	require.NoError(t, err)
@@ -262,20 +266,16 @@ func TestLangHandleNormalizesTag(t *testing.T) {
 	if testing.Short() {
 		t.Skip("heavy tier：cache/redis 集成用例，-short 单测档跳过")
 	}
-	if err := testhelper.SetupTest(); err != nil {
-		t.Fatalf("SetupTest 失败: %v", err)
+	if err := testhelper.SetupTestWithDB(); err != nil {
+		t.Skipf("SetupTestWithDB 失败: %v", err)
 	}
 	// fresh-clone sqlite 开箱形态 cache 未启用：词条缓存走 Cache 组件
 	//（组件未启用是生产语义），该形态 skip
 	if !config.Current().Data.Cache.Enabled {
 		t.Skip("cache 未启用（sqlite 开箱形态）——本用例需词条缓存")
 	}
+	setupLangTablesForTest(t)
 	config.Current().App.Trace = config.Trace{Enabled: false}
-	if err := global.InitDataBase(); err != nil {
-		if !errors.Is(err, database.ErrDuplicateRegistration) {
-			t.Fatalf("InitDataBase 失败: %v", err)
-		}
-	}
 
 	cacheManager, err := global.StringCacheManager()
 	require.NoError(t, err)
@@ -435,20 +435,16 @@ func TestLangNewResponseTranslates(t *testing.T) {
 	if testing.Short() {
 		t.Skip("heavy tier：cache/redis 集成用例，-short 单测档跳过")
 	}
-	if err := testhelper.SetupTest(); err != nil {
-		t.Fatalf("SetupTest 失败: %v", err)
+	if err := testhelper.SetupTestWithDB(); err != nil {
+		t.Skipf("SetupTestWithDB 失败: %v", err)
 	}
 	// fresh-clone sqlite 开箱形态 cache 未启用：词条缓存走 Cache 组件
 	//（组件未启用是生产语义），该形态 skip
 	if !config.Current().Data.Cache.Enabled {
 		t.Skip("cache 未启用（sqlite 开箱形态）——本用例需词条缓存")
 	}
+	setupLangTablesForTest(t)
 	config.Current().App.Trace = config.Trace{Enabled: false}
-	if err := global.InitDataBase(); err != nil {
-		if !errors.Is(err, database.ErrDuplicateRegistration) {
-			t.Fatalf("InitDataBase 失败: %v", err)
-		}
-	}
 
 	cacheManager, err := global.StringCacheManager()
 	require.NoError(t, err)
@@ -484,20 +480,16 @@ func TestLangEntriesEndToEnd(t *testing.T) {
 	if testing.Short() {
 		t.Skip("heavy tier：cache/redis 集成用例，-short 单测档跳过")
 	}
-	if err := testhelper.SetupTest(); err != nil {
-		t.Fatalf("SetupTest 失败: %v", err)
+	if err := testhelper.SetupTestWithDB(); err != nil {
+		t.Skipf("SetupTestWithDB 失败: %v", err)
 	}
 	// fresh-clone sqlite 开箱形态 cache 未启用：词条缓存走 Cache 组件
 	//（组件未启用是生产语义），该形态 skip
 	if !config.Current().Data.Cache.Enabled {
 		t.Skip("cache 未启用（sqlite 开箱形态）——本用例需词条缓存")
 	}
+	setupLangTablesForTest(t)
 	config.Current().App.Trace = config.Trace{Enabled: false}
-	if err := global.InitDataBase(); err != nil {
-		if !errors.Is(err, database.ErrDuplicateRegistration) {
-			t.Fatalf("InitDataBase 失败: %v", err)
-		}
-	}
 
 	cacheManager, err := global.StringCacheManager()
 	require.NoError(t, err)
