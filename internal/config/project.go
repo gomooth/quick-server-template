@@ -2,6 +2,7 @@ package config
 
 import (
 	"sort"
+	"time"
 
 	"server-api/internal/logger"
 )
@@ -89,6 +90,8 @@ type ProjectConfig struct {
 	Consumer consumerConfig `toml:"consumer"`
 	// Producer
 	Producer producerConfig `toml:"producer"`
+	// Job 定时任务配置
+	Job jobConfig `toml:"job"`
 
 	// App 配置
 	App struct {
@@ -365,4 +368,13 @@ type producerConfig struct {
 		URL      string `toml:"url"`
 		Exchange string `toml:"exchange"`
 	} `toml:"rabbitmq"`
+}
+
+// DefaultJobTimeout 定时任务单轮执行默认超时（未配置 [job].timeout 时生效）。
+const DefaultJobTimeout = 3600 * time.Second
+
+// jobConfig 定时任务配置（[job]）。Timeout 为 *int64：指针区分未配置（nil，取缺省
+// DefaultJobTimeout）与显式 0（关闭）；启动期读入任务包装链，改动需重启。
+type jobConfig struct {
+	Timeout *int64 `toml:"timeout"`
 }

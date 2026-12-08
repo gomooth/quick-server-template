@@ -267,3 +267,10 @@ secret = "go-quick-server-template"
     auth    = ""
     db      = 3
 
+
+# 定时任务
+[job]
+    # 单轮任务执行超时（秒）：未配置取 3600（1 小时），0 = 关闭；任务登记项声明 Timeout 时以任务为准。
+    # 超时轮记入 failed_jobs（./main -mode=cmd -cmd.name=failed:list -cmd.args=target:jobs 可查）。改动需重启。
+    timeout = 3600
+

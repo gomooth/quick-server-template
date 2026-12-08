@@ -8,6 +8,7 @@ import (
 	"log/slog"
 	"sort"
 	"sync"
+	"time"
 
 	"github.com/gin-gonic/gin"
 )
@@ -204,7 +205,9 @@ func PortMiddlewares(port Port) []func() []gin.HandlerFunc {
 type Job struct {
 	Name string
 	Spec string
-	Run  func(ctx context.Context) error
+	// Timeout 单轮执行超时（可选，>0 时优先于 [job].timeout；任务体须使用传入的 ctx 才受超时约束）。
+	Timeout time.Duration
+	Run     func(ctx context.Context) error
 }
 
 // RegisterJob 登记定时任务（crontab 运行器统一包装日志/失败落库）。

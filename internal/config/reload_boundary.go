@@ -76,6 +76,8 @@ var unhotReloadable = []struct {
 	{"producer.redis", func(a, b *ProjectConfig) bool { return reflect.DeepEqual(a.Producer.Redis, b.Producer.Redis) }},
 	{"producer.httpsqs", func(a, b *ProjectConfig) bool { return reflect.DeepEqual(a.Producer.HTTPSQS, b.Producer.HTTPSQS) }},
 	{"producer.rabbitmq", func(a, b *ProjectConfig) bool { return reflect.DeepEqual(a.Producer.RabbitMQ, b.Producer.RabbitMQ) }},
+	// 超时在 crontab 启动期读入任务包装链，重载无人重建包装链
+	{"job.timeout", func(a, b *ProjectConfig) bool { return reflect.DeepEqual(a.Job.Timeout, b.Job.Timeout) }},
 }
 
 // DiffUnhotReloadable 返回 old→new 间发生变化的不可热重载字段路径列表

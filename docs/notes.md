@@ -27,6 +27,8 @@
 - **rate_limit 的 `enabled` 缺省=开、audit 的 `enabled` 缺省=关**：rate_limit `*bool` nil=开（安全默认，显式 `false` 才关）（守护测试：`TestLoginRateLimitMounted`、`TestLoginRateLimitDefaultLimits`、`TestLoginRateLimitDisabled`）；audit 普通 bool 默认关（用户裁定 2026-11-28，显式 `true` 才开），且 **false/缺省启动不建表**（迁移门控随启动态——启用审计需重启）（守护测试：`TestAuditEnabledGate`、`TestMigrateEnabledGate`、`TestAuditMiddlewareDisabled`）；运行期热开而表未建=写失败丢批（不阻塞请求）（未守护）
 - **审计容忍丢条**：异步批量落库，缓冲满即丢弃（原子计数、每 256 次告警一条，首条即告警）；落库失败即丢批（逐批 error 日志、无计数），均不反压业务——审计不是强一致账本，强合规项目自行加密落库（守护测试：`TestWriterDropWhenFull`、`TestWriterTickerFlush`、`TestAuditFlushOnRelease`、`TestAuditFlushRespectsCtx`）
 - **存量 `failed_jobs` 记录不可按名重放**：修复前落库的 `JobName` 为常量 `crontab.funcJob`（所有 job 包同一适配器），按名无法定位原任务；修复后落库为 registry 真名（只保增量）（守护测试：`TestFailedSaverForBindsJobName`、`TestReplayJobTriggersByName`）
+- **定时任务默认 1 小时超时**：`[job] timeout`（整数秒，未配置取 3600，`0` 关闭），任务登记项声明 `Timeout` 时以任务为准；超时经轮次 ctx 取消传达——任务体必须使用传入的 ctx，内部另建 `context.Background()` 的任务不受约束。超时轮记入 `failed_jobs`（原因列以「超时：」开头），可按名重放（守护测试：`TestJobTimeoutSavedToFailedJobs`、`TestJobTimeoutPrecedence`、`TestWrapAppliesTimeoutToRoundCtx`）
+- **定时任务 panic 转失败入表**：任务体 panic 由运行器转为该轮失败，落 `failed_jobs`（可按名重放；原因列以「panic: 」开头、后接调用栈），日志带堆栈；指标按 `result=error` 计数（守护测试：`TestJobPanicSavedToFailedJobs`）
 - **cron 锁 TTL 语义**：gomooth/locker v0.2.0 redislock TTL=30s + 看门狗 10s 续期——持有者存活不过期（超长任务安全）、崩溃 ≤30s 释放，无需人工清理崩溃残留锁（未守护）
 - **分块上传**：管理端分块上传的块编号从 0 起——`uploader-chunk-number` 首块为 0、末块为 `uploader-chunks-total - 1`（与 huge-uploader 的约定一致，无需前端额外配置）（守护测试：`TestChunkRequestValidateAcceptsZeroBasedRange`、`TestFinalizeChunkMergesZeroBasedChunks`）；分块数上限 100（守护测试：`TestChunkRequestValidateAcceptsUpperBounds`、`TestChunkRequestValidateRejectsOutOfRange`）；单块大小受请求体上限约束（`[server].max_body_bytes`，缺省 10MiB）——前端库 huge-uploader 缺省分块 10,000,000 字节，在缺省上限内（未守护）；合并后的文件上限 200MiB（守护测试：`TestFinalizeChunkRejectsOversizedResult`）；合并由末块触发，缺块时报「分块未上传完整」，补齐后重发末块即触发合并（守护测试：`TestFinalizeChunkRetriesAfterMissingChunks`）；客户端对同一文件应串行上传——服务端不对同一 FileId 的并发合并加互斥（未守护）
 - **HTTP 缓存开启后须配规则**：`[server.<port>].cache` 只写 `enabled = true` 不会缓存任何响应——规则是白名单；`path` 是路由模板而非 URL 前缀，多条命中取后配置者；整段改后需重启（守护测试：`TestHTTPCacheForGuardMountGate`、`TestHTTPCacheForGuardCachesListedRoutesOnly`）
@@ -36,7 +38,7 @@
 - 数据库连接池 `max_idle=10`、`max_open=100` 为默认值，高负载场景需要调整（未守护）
 - 避免 N+1 查询，使用 GORM Preload
 - 热点数据用模块 `internal/cache` 层缓存，设置合理过期时间（默认 15 分钟，防止缓存永存）（未守护）
-- Job 防并发默认由 crontab 运行器自动加分布式锁（键 `jobTask:{任务名}`，需启用 locker）（守护测试：`TestLockedJobRunsAndReleases`、`TestLockedJobRunsWhenLockerUnavailable`、`TestLockedJobPanicStillReleases`）；仅特殊键语义（跨任务互斥、与命令共键）才在任务体内用 `global.Locker()` 自理（键 `jobTask:{业务域}:{动作}`）
+- Job 防重入默认由 crontab 运行器承担：跨实例靠分布式锁（键 `jobTask:{任务名}`，需启用 locker），同进程靠运行器内的任务名级互斥——分布式锁对同一实例可重入，拦不住同进程重叠，上一轮未结束即本轮跳过（守护测试：`TestLockedJobRunsAndReleases`、`TestLockedJobRunsWhenLockerUnavailable`、`TestLockedJobSkipsOverlappingRound`、`TestLockedJobPanicStillReleases`）；仅特殊键语义（跨任务互斥、与命令共键）才在任务体内用 `global.Locker()` 自理（键 `jobTask:{业务域}:{动作}`）。任务体不响应取消时，超时返还后进程互斥随本轮释放、下一轮可开始（未守护）
 - OpenAPI 限流随端口装配（`internal/server/openapiport` 的 `ipRateLimit()`，IP 50 次/秒；Redis 未启用自动降级直通，运行期故障 fail-open 放行）保护后端（守护测试：`TestFaceMiddlewarePassthroughWhenRedisDisabled`、`TestIPRateLimitStoreErrFailOpen`）
 - **idgen 多实例部署须各配不同 `[app].idgen_worker_id`**：同 ID 双实例序列独立必撞 ID（越界启动报错有守护，同值多实例无运行期检测——部署纪律，未守护）
 
@@ -52,7 +54,7 @@
 | 场景 | 进程 | 行为 |
 |---|---|---|
 | HTTP handler panic（三端口） | 存活，返回 500 | `httpserver.Recovery` 落 Error 日志（method/path/ip/panic/stack/trace_id）；断连（EPIPE/ECONNRESET）与哨兵（`http.ErrAbortHandler`）降级 Warn 短行不打堆栈 |
-| 定时任务 panic | 存活 | 日志带堆栈与轮次 trace_id，span 标记 Error；指标 `job.run.total{result=panic}` 计数 |
+| 定时任务 panic | 存活 | 运行器把 panic 转为该轮失败：日志带堆栈与轮次 trace_id，失败记录落 `failed_jobs`（可按名重放）；指标按 `job.run.total{result=error}` 计数 |
 | MQ 消费 handler panic（redis/httpsqs） | 存活 | 消息级日志（trace_id+堆栈）+ 消费循环退避自愈重启（指数退避封顶 30s、停机不重启），消息不确认留待重投 |
 | MQ 消费 handler panic（kafka） | 存活 | 消息级就地消化（不提交、分区重投），重试 worker 同自愈；退避压毒消息回流频率 |
 | MQ 消费 handler panic（rabbit） | 存活 | 消息级消化 + `Nack(requeue=true)` 重回队列，循环继续；停机窗口不确认不拒绝（unacked 由 broker 断连重投） |

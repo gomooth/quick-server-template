@@ -2,9 +2,12 @@ package failedstore_test
 
 import (
 	"context"
+	"errors"
 	"fmt"
+	"strings"
 	"testing"
 
+	"github.com/gomooth/xerror"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
@@ -172,4 +175,19 @@ func TestGetListenerFailure(t *testing.T) {
 	none, err := failedstore.GetListenerFailure(ctx, db, 99999999)
 	require.NoError(t, err)
 	assert.Nil(t, none, "不存在的 id 返回 nil")
+}
+
+// TestFailureReason 失败原因格式化：可读原因在前（超时/取消带中文前缀）、
+// 调用栈在后；nil 返回空串。
+func TestFailureReason(t *testing.T) {
+	assert.Equal(t, "", failedstore.FailureReason(nil))
+	assert.Equal(t, "boom", failedstore.FailureReason(errors.New("boom")))
+	assert.True(t, strings.HasPrefix(failedstore.FailureReason(context.DeadlineExceeded), "超时："))
+	assert.True(t, strings.HasPrefix(failedstore.FailureReason(context.Canceled), "取消："))
+
+	panicErr := xerror.Errorf("panic: %v (job %q)", "boom", "unit.job")
+	reason := failedstore.FailureReason(panicErr)
+	assert.True(t, strings.HasPrefix(reason, "panic: boom (job \"unit.job\")\n"),
+		"应以可读错误消息加换行开头，实际：%q", reason)
+	assert.Contains(t, reason, "failedstore_test.TestFailureReason")
 }

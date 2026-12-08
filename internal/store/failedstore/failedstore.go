@@ -11,6 +11,7 @@ package failedstore
 import (
 	"context"
 	"errors"
+	"strings"
 	"time"
 
 	"github.com/gomooth/xerror"
@@ -199,4 +200,32 @@ func GetListenerFailure(ctx context.Context, db *gorm.DB, id uint64) (*ListenerF
 		Payload: row.FailedPayload,
 		Reason:  row.FailedReason,
 	}, nil
+}
+
+// FailureReason 将错误格式化为失败记录的原因列文本：可读原因在前（命中超时/取消时
+// 分别加「超时：」「取消：」前缀，XError 取不含错误码的 ChainMessage），调用栈在后
+// （存在则换行追加）；err 为 nil 时返回空串。
+func FailureReason(err error) string {
+	if err == nil {
+		return ""
+	}
+
+	msg := err.Error()
+	if xe, ok := xerror.AsXError(err); ok {
+		if cm := xe.ChainMessage(); cm != "" {
+			msg = cm
+		}
+	}
+
+	switch {
+	case errors.Is(err, context.DeadlineExceeded):
+		msg = "超时：" + msg
+	case errors.Is(err, context.Canceled):
+		msg = "取消：" + msg
+	}
+
+	if stack := strings.TrimSpace(xerror.StackTrace(err)); stack != "" {
+		return msg + "\n" + stack
+	}
+	return msg
 }

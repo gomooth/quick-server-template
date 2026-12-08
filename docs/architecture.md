@@ -44,7 +44,7 @@
 │       ├── userport/        # :8000 用户端（JWT，会话 DB10）
 │       ├── adminport/       # :8001 管理端（JWT，会话 DB11，键空间隔离）
 │       ├── openapiport/     # :8002 三方开放面（AppID+签名）
-│       ├── crontab/         # cron 运行器（registry.Jobs，logger/失败落库包装）
+│       ├── crontab/         # cron 运行器（registry.Jobs；防重入 + 日志/失败落库/超时包装）
 │       └── queuer/          # 消费运行器（[consumer].engine 决定 redis/kafka）
 ├── shared/                  # 跨领域横切（零 gorm：持久化归平台 store / 模块）
 │   ├── lang/                # i18n 纯逻辑（加载器+lang:reload 命令，表经 langstore；词条 lang/langs/）

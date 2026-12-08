@@ -156,6 +156,15 @@ db_connect = "platform"
 
 段内直接写下的键（含嵌套表；嵌套表须以表头形式声明，如 `[modules.account.xxx]`）进模块的 `Extras`，由模块自行解析。段名无对应模块（拼错或模块未安装）、经隐式中间表写下的嵌套键（如 `[modules.<name>.a.b]`）写了不生效，解析时告警（守护测试：`TestParseConfigWarnsUnknownModuleSections`、`TestParseConfigWarnsUnknownKeys`）。
 
+## 定时任务
+
+| 键 | 默认 | 语义 |
+|---|---|---|
+| `job.timeout` | `3600`（未配置即取此值） | 单轮任务执行超时（整数秒）；`0` 关闭；任务登记项声明 `Timeout` 时以任务为准。超时轮记入 `failed_jobs`，原因列以「超时：」开头（守护测试：`TestJobTimeoutSavedToFailedJobs`、`TestJobTimeoutPrecedence`）；负数取值启动报错（守护测试：`TestValidateRejectsNegativeJobTimeout`） |
+
+- **本段不支持热重载，改动需重启**：超时在 crontab 启动期读入任务包装链。
+- 超时经轮次 ctx 取消传达：任务体须使用传入的 ctx（内部另建 `context.Background()` 的任务不受约束）（守护测试：`TestWrapAppliesTimeoutToRoundCtx`）。
+
 ## 消费引擎
 
 `[consumer].engine`：`redis`（默认）/ `kafka` / `httpsqs` / `rabbitmq`——由 queuer 运行器读取，
@@ -214,6 +223,7 @@ db_connect = "platform"
 - `server.<port>.addr` / `isolation` / `[server.<port>].session` / `[server.<port>].cache`（整段：连接、时长与规则挂载期构造）/ 限流限额 / 幂等窗口
 - `[data.persistent]`、`[data.redis]`、`[data.locker]`、`[data.cache]`（连接构造期）
 - `[consumer]` / `[producer]` 的 engine 与各引擎段（运行器接线期）
+- `[job]`（任务超时在 crontab 启动期读入任务包装链）
 
 ## 多源配置
 

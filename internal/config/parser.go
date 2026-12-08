@@ -7,6 +7,7 @@ import (
 	"path"
 	"sort"
 	"strings"
+	"time"
 
 	"github.com/BurntSushi/toml"
 	"github.com/gomooth/pkg/storage"
@@ -221,6 +222,11 @@ func (cnf *ProjectConfig) validate() ([]Warning, error) {
 				return nil, xerror.Errorf("[server.%s].cache.rules[%d].by_user 不支持 false（开放面缓存恒按应用维度，by_user 只在用户端/管理端的规则里有意义）", portRules.port, i)
 			}
 		}
+	}
+
+	// 定时任务超时取值校验（>=0 的整数秒；0=关闭，缺省 DefaultJobTimeout）
+	if cnf.Job.Timeout != nil && *cnf.Job.Timeout < 0 {
+		return nil, xerror.Errorf("[job].timeout 非法取值 %d（合法：>=0 的整数秒，0 = 关闭；缺省 %d）", *cnf.Job.Timeout, int64(DefaultJobTimeout/time.Second))
 	}
 
 	// 持久存储未启用时跳过连接校验

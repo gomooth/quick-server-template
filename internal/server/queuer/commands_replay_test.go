@@ -116,5 +116,5 @@ func TestReplayJobPanicSavedToFailedJobs(t *testing.T) {
 
 	var count int64
 	require.NoError(t, db.Raw("SELECT COUNT(*) FROM failed_jobs WHERE job_name = ?", jobName).Scan(&count).Error)
-	assert.Positive(t, count, "panic 失败应落 failed_jobs（闭环在 panic 类上闭合）")
+	assert.Equal(t, int64(1), count, "panic 重放应恰好落一条失败记录（适配层转错误后由包装链登记一次）")
 }

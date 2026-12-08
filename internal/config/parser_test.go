@@ -434,6 +434,31 @@ func TestLogWarnings(t *testing.T) {
 	}
 }
 
+// TestJobTimeoutParse [job].timeout 指针语义：未配置（nil）与显式 0（关闭）
+// 及正整数秒必须可区分。
+func TestJobTimeoutParse(t *testing.T) {
+	cnf, _, err := ParseConfig([]byte(""))
+	require.NoError(t, err)
+	assert.Nil(t, cnf.Job.Timeout, "未配置 [job] 时应为 nil（取缺省，而非关闭）")
+
+	cnf, _, err = ParseConfig([]byte("[job]\ntimeout = 0\n"))
+	require.NoError(t, err)
+	require.NotNil(t, cnf.Job.Timeout)
+	assert.Equal(t, int64(0), *cnf.Job.Timeout)
+
+	cnf, _, err = ParseConfig([]byte("[job]\ntimeout = 90\n"))
+	require.NoError(t, err)
+	require.NotNil(t, cnf.Job.Timeout)
+	assert.Equal(t, int64(90), *cnf.Job.Timeout)
+}
+
+// TestValidateRejectsNegativeJobTimeout 负数 [job].timeout 启动报错。
+func TestValidateRejectsNegativeJobTimeout(t *testing.T) {
+	_, _, err := ParseConfig([]byte("[job]\ntimeout = -1\n"))
+	require.Error(t, err)
+	assert.Contains(t, err.Error(), "[job].timeout")
+}
+
 func TestValidateHTTPCacheRules(t *testing.T) {
 	cfgWithRule := func(port string, rule HTTPCacheRule) *ProjectConfig {
 		cfg := &ProjectConfig{}

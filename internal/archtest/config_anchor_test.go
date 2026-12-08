@@ -5,6 +5,7 @@ import (
 	"os"
 	"path/filepath"
 	"testing"
+	"time"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -28,4 +29,19 @@ func TestExampleSecretAnchorsDefault(t *testing.T) {
 	require.NoError(t, err)
 	assert.Equal(t, config.DefaultExampleSecret, cnf.App.Secret,
 		"example 出厂 secret 与 DefaultExampleSecret 常量须同源（弱凭据闸锚点）")
+}
+
+// TestExampleJobTimeoutAnchorsDefault 样例配置 [job].timeout 与
+// config.DefaultJobTimeout 同源锚。
+func TestExampleJobTimeoutAnchorsDefault(t *testing.T) {
+	root, err := testhelper.FindProjectRoot()
+	require.NoError(t, err)
+
+	raw, err := os.ReadFile(filepath.Join(root, "storage", "config", "config.example.toml"))
+	require.NoError(t, err)
+
+	cnf, _, err := config.ParseConfig(raw)
+	require.NoError(t, err)
+	require.NotNil(t, cnf.Job.Timeout, "样例配置应显式写出 [job].timeout")
+	assert.Equal(t, config.DefaultJobTimeout, time.Duration(*cnf.Job.Timeout)*time.Second)
 }
