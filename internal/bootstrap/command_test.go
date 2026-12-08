@@ -7,6 +7,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/gomooth/mq"
 	"github.com/gomooth/xerror"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -14,6 +15,7 @@ import (
 
 	"server-api/internal/config"
 	"server-api/internal/global"
+	"server-api/internal/mqhelper"
 	"server-api/internal/registry"
 	"server-api/internal/telemetry"
 	"server-api/testhelper"
@@ -167,4 +169,73 @@ func TestCommand_PanicReturnsError(t *testing.T) {
 	require.Error(t, runErr, "panic 命令必须转为失败上抛（exit 非零语义）")
 	assert.Contains(t, runErr.Error(), "panic", "失败信息应含 panic 语义")
 	assert.Contains(t, runErr.Error(), "cmd body panic", "失败信息应含 panic 值")
+}
+
+// fakeCmdProducer 记录 Shutdown 调用的假生产者（用于一次性命令收尾断言）。
+type fakeCmdProducer struct {
+	closed chan struct{}
+}
+
+func (f *fakeCmdProducer) Start(ctx context.Context) error { return nil }
+func (f *fakeCmdProducer) Shutdown(ctx context.Context) error {
+	f.closed <- struct{}{}
+	return nil
+}
+func (f *fakeCmdProducer) Produce(ctx context.Context, dest string, message []byte, opts ...mq.ProduceOption) error {
+	return nil
+}
+func (f *fakeCmdProducer) ProduceBatch(ctx context.Context, dest string, messages [][]byte, opts ...mq.ProduceOption) error {
+	return nil
+}
+
+// TestCommandShutsDownProducer 一次性命令返回前必须优雅关闭消息生产者（与 Boot 同构）。
+func TestCommandShutsDownProducer(t *testing.T) {
+	// 前置复位生产者单例态：同进程先行的 Command 用例经收尾链已把生产者
+	// 置为关闭态，不复位则本用例的懒构造直接报 "mq producer is shut down"
+	mqhelper.UnregisterProducerForTest("test-cmd-producer")
+	t.Cleanup(func() {
+		mqhelper.UnregisterProducerForTest("test-cmd-producer")
+		global.ResetForTest()
+		registry.ResetForTest()
+		config.Current().App.Trace = config.Trace{Enabled: true, SampleRatio: 1}
+		if err := telemetry.Init(); err != nil {
+			t.Errorf("复跑迭代间重建 trace provider 失败: %v", err)
+		}
+	})
+
+	fp := &fakeCmdProducer{closed: make(chan struct{}, 1)}
+	mqhelper.RegisterProducer("test-cmd-producer", func() (mq.IProducer, error) {
+		return fp, nil
+	})
+	savedEngine := config.Current().Producer.Engine
+	t.Cleanup(func() { config.Current().Producer.Engine = savedEngine })
+	registry.RegisterCommand(registry.Command{
+		Name: "test-producer-cmd",
+		Run: func(ctx context.Context, args map[string]string) error {
+			// initialize 会重解析配置，故在命令体内指向假生产者引擎后再触发懒构造
+			config.Current().Producer.Engine = "test-cmd-producer"
+			_, err := mqhelper.GetProducer()
+			return err
+		},
+	})
+
+	confPath, err := testhelper.ConfigPathOrExample()
+	require.NoError(t, err)
+
+	err = Command(Param{
+		ConfigFilename: confPath,
+		CMDParam: &CMDBootParam{
+			Name: "test-producer-cmd",
+		},
+	})
+	require.NoError(t, err)
+
+	select {
+	case <-fp.closed:
+	default:
+		t.Fatal("命令返回前应关闭消息生产者")
+	}
+
+	_, err = mqhelper.GetProducer()
+	assert.Error(t, err, "命令结束后生产者应处于关闭态")
 }

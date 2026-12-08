@@ -5,11 +5,18 @@
 package mqhelper
 
 import (
+	"strings"
 	"sync"
 
 	"github.com/gomooth/mq"
 	"github.com/gomooth/xerror"
 )
+
+// NormalizeEngine 归一引擎名（去首尾空白、转小写）。
+// 空值原样返回——是否回退缺省引擎由调用方决定。
+func NormalizeEngine(engine string) string {
+	return strings.ToLower(strings.TrimSpace(engine))
+}
 
 // EngineFactory 引擎构造工厂（闭包绑定配置，返回可启动的消费服务）。
 type EngineFactory func() (mq.IConsumeServer, error)

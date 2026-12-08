@@ -168,7 +168,7 @@ db_connect = "platform"
 ## 消费引擎
 
 `[consumer].engine`：`redis`（默认）/ `kafka` / `httpsqs` / `rabbitmq`——由 queuer 运行器读取，
-非法值启动报错不静默空转（守护测试：`TestStartRejectsUnknownEngine`、`TestBuildUnknownEngine`）。
+非法值启动报错不静默空转；引擎名忽略大小写与首尾空白，`[producer].engine` 同口径但留空仍报错（守护测试：`TestStartRejectsUnknownEngine`、`TestBuildUnknownEngine`、`TestNormalizeEngine`、`TestGetProducerNormalizesEngineName`、`TestGetProducerNoEngine`）。
 
 引擎构造经 `internal/server/queuer/engines.go` 注册表（平台唯一 wiring 点）。**所选
 引擎的连接地址未配置时启动即报错**（如 engine=redis 而 `[consumer.redis].addr` 为

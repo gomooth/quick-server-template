@@ -14,6 +14,7 @@ import (
 	"server-api/internal/bootstrap/internal/watcher"
 	"server-api/internal/config"
 	"server-api/internal/global"
+	"server-api/internal/mqhelper"
 	"server-api/internal/registry"
 	"server-api/internal/server/adminport"
 	"server-api/internal/server/crontab"
@@ -152,13 +153,27 @@ func Boot(cnf Param) error {
 	// 阻塞直至收到中断信号或启动失败返回；返回值含启动/关闭过程中的错误
 	runErr := apps.Run(ctx)
 
-	// 无论 Run 成败，都释放已注册的基础设施资源（Redis/Cache/DB/Producer 等），LIFO 顺序
-	releaseCtx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
-	defer cancel()
+	// 无论 Run 成败，先关消息生产者再释放基础设施资源（Redis/Cache/DB 等），LIFO 顺序
+	releasePlatform()
+	return runErr
+}
+
+// releasePlatform 平台停机收尾：先关闭消息生产者，再释放基础设施资源（LIFO 顺序）。
+// 两段各自独立 15 秒超时，生产者关闭卡死不得挤占设施释放预算。
+func releasePlatform() {
+	prodCtx, prodCancel := context.WithTimeout(context.Background(), 15*time.Second)
+	defer prodCancel()
+	if err := mqhelper.ShutdownProducer(prodCtx); err != nil {
+		slog.Error("mq producer shutdown failed", "err", err)
+	} else {
+		slog.Info("mq producer shutdown")
+	}
+
+	releaseCtx, releaseCancel := context.WithTimeout(context.Background(), 15*time.Second)
+	defer releaseCancel()
 	if err := global.Release(releaseCtx); err != nil {
 		slog.Error("global release failed", "err", err)
 	}
-	return runErr
 }
 
 // failRelease 启动中段失败（迁移/钩子/语言包）先释放已初始化设施再返回

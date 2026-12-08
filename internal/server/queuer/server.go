@@ -9,7 +9,6 @@ import (
 	"encoding/json"
 	"fmt"
 	"log/slog"
-	"strings"
 
 	"github.com/gomooth/framework/app"
 	"github.com/gomooth/mq"
@@ -38,7 +37,7 @@ func New(context.Context) app.IApp {
 
 // normalizeEngine 引擎名归一：空值默认 redis，忽略大小写与空白。
 func normalizeEngine(engine string) string {
-	e := strings.ToLower(strings.TrimSpace(engine))
+	e := mqhelper.NormalizeEngine(engine)
 	if e == "" {
 		return "redis"
 	}
@@ -112,19 +111,10 @@ func (s *server) Start(ctx context.Context) error {
 func (s *server) Shutdown(ctx context.Context) error {
 	defer slog.Info("queuer server stopped", "engine", s.engine)
 
-	if s.svr != nil {
-		if err := s.svr.Shutdown(ctx); err != nil {
-			return err
-		}
+	if s.svr == nil {
+		return nil
 	}
-
-	// 释放消息生产者（原 consumer app 的释放职责随迁：懒构造于首次使用，
-	// 消费运行器关闭时统一收口）
-	if err := mqhelper.ShutdownProducer(ctx); err != nil {
-		slog.Error("queuer release producer failed", "err", err)
-	}
-
-	return nil
+	return s.svr.Shutdown(ctx)
 }
 
 // failedHandler 消费失败落库（failedstore 设施）

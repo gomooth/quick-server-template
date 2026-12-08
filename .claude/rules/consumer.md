@@ -99,5 +99,5 @@ if err != nil { ... }
 err = pusher.Produce(ctx, core.TopicTest, []byte("message"))
 ```
 
-生产者由 GetProducer 懒构造懒建连（拿到即可 Produce），生命周期由 queuer 运行器
-Shutdown 统一收口，业务方勿自管。
+生产者由 GetProducer 懒构造懒建连（拿到即可 Produce），生命周期由平台收口（全部运行器停止
+之后统一关闭，含一次性命令形态），业务方勿自管。

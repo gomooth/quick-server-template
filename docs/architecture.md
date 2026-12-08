@@ -156,6 +156,7 @@ cmd/server/main.go → modules.RegisterAll()   # fwmod.IModule 切片循环：Re
     → registry.BootHooks()（管理员种子等）
     → app.Manager 注册运行器（-mode 决定：all=user+admin+openapi+cron+consumer）
     → apps.Run(ctx)（信号 → 逆序 Shutdown）
+    → mqhelper.ShutdownProducer（消息生产者：晚于一切在途工作）
     → global.Release（LIFO：模块释放钩子 + cache→redis→locker→db）
 ```
 
@@ -170,7 +171,7 @@ PostgreSQL 表注释 + `updated_at` 触发器 + 自增序列对齐、sqlite 跳�
 **禁建外键**（has-many 关联不落 FK 约束，仅存 id 软引用）、
 索引一律 gorm 自动命名（sqlite 索引名为库级全局、PostgreSQL 为 schema 级全局，显式命名跨表撞名）（守护测试：`TestAccountMigrationRegisteredAndRunnable`、`TestMigrationRegistration`、`TestPlatformMigrateTablesConstant`、`TestAutoMigrateAddsOnUpdateForMySQL`、`TestAutoMigrateOnUpdateSqliteNoop`、`TestAutoMigrateSkipsForeignKey`、`TestAutoMigratePostgreSQLTableAndComments`、`TestAutoMigratePostgreSQLUpdatedAtTrigger`、`TestAutoMigratePostgreSQLAlignsSequence`、`TestModuleManifestMatchesTree`）。
 
-cmd 模式：`bootstrap.Command` → `registry.CommandByName` → 执行（cmd.timeout 可包裹超时）→ `global.Release`（未守护）。
+cmd 模式：`bootstrap.Command` → `registry.CommandByName` → 执行（cmd.timeout 可包裹超时）→ 关闭消息生产者 → `global.Release`（未守护）。
 
 ## 模块解剖与扩展点
 

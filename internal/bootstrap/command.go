@@ -87,12 +87,8 @@ func Command(cnf Param) error {
 
 	slog.Info("command done", "name", conf.Name)
 
-	// 一次性命令同样释放 initialize 阶段注册的基础设施资源（模式对齐 Boot）
-	releaseCtx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
-	defer cancel()
-	if err := global.Release(releaseCtx); err != nil {
-		slog.Error("global release failed", "err", err)
-	}
+	// 一次性命令同样在返回前关闭消息生产者并释放基础设施资源（与 Boot 同构）
+	releasePlatform()
 
 	return runErr
 }

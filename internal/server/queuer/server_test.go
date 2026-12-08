@@ -102,28 +102,30 @@ func TestStartRejectsUnknownEngine(t *testing.T) {
 	assert.Error(t, err, "非法引擎值应启动报错（不静默空转）")
 }
 
-// TestQueuerShutdownReleasesProducer queuer 关闭时释放 producer
-// （自 c460b2c 恢复；GetProducer 懒 Start 后假地址 fail-fast，
-// 改 fake 生产者工厂锚定释放语义——连接语义由 mqhelper/驱动仓测试覆盖）。
-func TestQueuerShutdownReleasesProducer(t *testing.T) {
-	t.Cleanup(func() { // 复跑重注册即 panic 的防线（生产工厂与专属假引擎各自精准反注册）
-		mqhelper.UnregisterProducerForTest("test-release")
-		mqhelper.UnregisterEngineForTest("test-skip-release-engine")
+// TestQueuerShutdownKeepsProducer 消费运行器关闭后生产者仍可用：
+// 生产者关闭点在运行器全停之后（由平台统一收口），消费运行器不再提前关闭它。
+func TestQueuerShutdownKeepsProducer(t *testing.T) {
+	t.Cleanup(func() {
+		mqhelper.UnregisterProducerForTest("test-keep")
+		mqhelper.UnregisterEngineForTest("test-keep-engine")
+		registry.ResetForTest()
 	})
-	mqhelper.RegisterProducer("test-release", func() (mq.IProducer, error) {
+	mqhelper.RegisterProducer("test-keep", func() (mq.IProducer, error) {
 		return &fakeReleaseProducer{}, nil
 	})
-
-	// 消费引擎用专属「无消费者」假引擎走 skip 路径（全局 registry 有其他测试
-	// 累积的 redis/kafka 登记项，真引擎会走 Start 拨号）
-	mqhelper.RegisterEngine("test-skip-release-engine", func() (mq.IConsumeServer, error) {
+	mqhelper.RegisterEngine("test-keep-engine", func() (mq.IConsumeServer, error) {
 		return &fakeConsumeServerShell{}, nil
+	})
+	registry.RegisterConsumer(registry.Consumer{
+		Engine: "test-keep-engine",
+		Topic:  "test-keep-topic",
+		Handle: func(ctx context.Context, topic string, payload []byte) error { return nil },
 	})
 
 	savedPE := config.Current().Producer.Engine
 	savedCE := config.Current().Consumer.Engine
-	config.Current().Producer.Engine = "test-release"
-	config.Current().Consumer.Engine = "test-skip-release-engine"
+	config.Current().Producer.Engine = "test-keep"
+	config.Current().Consumer.Engine = "test-keep-engine"
 	t.Cleanup(func() {
 		config.Current().Producer.Engine = savedPE
 		config.Current().Consumer.Engine = savedCE
@@ -134,11 +136,12 @@ func TestQueuerShutdownReleasesProducer(t *testing.T) {
 	require.NotNil(t, p)
 
 	svr := New(context.Background())
-	require.NoError(t, svr.Start(context.Background())) // 无匹配消费者 → skip 路径
+	require.NoError(t, svr.Start(context.Background()))
 	require.NoError(t, svr.Shutdown(context.Background()))
 
-	_, err = mqhelper.GetProducer()
-	assert.Error(t, err, "queuer 关闭应已释放 producer（禁止复用已关闭实例）")
+	got, err := mqhelper.GetProducer()
+	require.NoError(t, err, "消费运行器关闭后生产者应仍可用（关闭点在运行器全停之后）")
+	assert.Same(t, p, got, "应仍是同一单例")
 }
 
 // fakeReleaseProducer 无状态假生产者（释放语义锚定）。

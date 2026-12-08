@@ -17,7 +17,7 @@ retry/metrics/trace 等公开内核包——公共契约，变更需根仓发版
 - **消费引擎**由 `[consumer].engine` 决定（redis 默认），引擎名非法或地址未配置
   启动报错不静默空转（守护测试：`TestStartRejectsUnknownEngine`、`TestBuildUnknownEngine`、`TestRedisEngineWired`、`TestNonRedisEnginesNotWiredByDefault`）；
 - **生产引擎**由 `[producer].engine` 显式必填（无缺省——未配置即报错，防存量
-  kafka 部署静默切引擎）（守护测试：`TestGetProducerNoEngine`、`TestGetProducerWithoutAddrs`）；
+  kafka 部署静默切引擎）；引擎名忽略大小写与首尾空白，留空仍报错（守护测试：`TestGetProducerNoEngine`、`TestGetProducerNormalizesEngineName`、`TestGetProducerWithoutAddrs`）；
 - 引擎 wiring 全仓唯一集中地：`internal/server/queuer/engines.go`（消费与生产
   的注册表都在此）；
 - 失败落库四引擎同一条路径（平台 failedstore）：定时任务失败落 failed_jobs；消费重试耗尽经登记给引擎的桥接处理器落
@@ -106,12 +106,14 @@ redis 引擎的入表与就地重试行为另有用例：重试耗尽后入表�
 ## 失败闭环（cmd 命令，不做 admin 面）
 
 ```bash
-./main -mode=cmd -cmd.name=failed:list   -cmd.args=target:listeners,page:1,size:20
-./main -mode=cmd -cmd.name=failed:replay -cmd.args=target:listeners,id:12
-./main -mode=cmd -cmd.name=failed:replay -cmd.args=target:jobs,name:example.simple
-./main -mode=cmd -cmd.name=failed:mark   -cmd.args=target:listeners,id:12,compensated:true
-./main -mode=cmd -cmd.name=failed:mark   -cmd.args=target:jobs,id:8,compensated:true
+./main -mode=cmd -cmd.name=failed:list   -cmd.args=target:listeners -cmd.args=page:1 -cmd.args=size:20
+./main -mode=cmd -cmd.name=failed:replay -cmd.args=target:listeners -cmd.args=id:12
+./main -mode=cmd -cmd.name=failed:replay -cmd.args=target:jobs -cmd.args=name:example.simple
+./main -mode=cmd -cmd.name=failed:mark   -cmd.args=target:listeners -cmd.args=id:12 -cmd.args=compensated:true
+./main -mode=cmd -cmd.name=failed:mark   -cmd.args=target:jobs -cmd.args=id:8 -cmd.args=compensated:true
 ```
+
+`-cmd.args` 每个开关只承载一条 `key:value`，多个参数重复写该开关（每条按首个冒号切分，不按逗号拆分——`-cmd.args=target:listeners,id:12` 会被解析成 `target` = `listeners,id:12`）。
 
 - replay 的生产者**按失败记录的来源引擎构造**（消费方在哪条总线就投回哪条；存量记录无来源引擎时回退 `[consumer].engine`），与 `[producer].engine` 独立、两段不一致也不投错（守护测试：`TestReplayListenerUsesRecordedEngine`、`TestReplayListenerUsesConsumerEngine`、`TestReplayListenerRealProducer`）；
 - 重放命令的互斥锁被占用（另一实例正在重放）时报错退出，不静默跳过；`failed:list` 输出带来源引擎（守护测试：`TestReplayCommandLockHeldReturnsError`、`TestBridgeOnDeadLetterRecordsEngine`）。
@@ -129,4 +131,4 @@ if err != nil { ... }
 err = pusher.Produce(ctx, "topic-name", []byte("message"))
 ```
 
-懒构造单例与显式必填（守护测试：`TestGetProducerLazySingleton`）；生命周期由 queuer 运行器 Shutdown 统一收口，业务方勿自管（守护测试：`TestQueuerShutdownReleasesProducer`、`TestGetProducerAfterShutdown`）。
+懒构造单例与显式必填（守护测试：`TestGetProducerLazySingleton`）；生命周期由平台统一收口——所有运行器停止之后、基础设施释放之前关闭（一次性命令形态同构），消费运行器关闭不影响生产者，业务方勿自管（守护测试：`TestQueuerShutdownKeepsProducer`、`TestCommandShutsDownProducer`、`TestGetProducerAfterShutdown`）。
