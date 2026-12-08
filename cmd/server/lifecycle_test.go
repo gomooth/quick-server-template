@@ -49,13 +49,13 @@ func TestServerLifecycleGracefulShutdown(t *testing.T) {
 	if i < 0 || j < 0 || i > j {
 		t.Fatalf("关闭链日志顺序断言失败（shutting down 应先于 exiting）——日志尾部:\n%s", srv.LogTail(t))
 	}
-	if !srv.LogContains(t, "platform resources released") {
-		t.Fatalf("平台释放完成日志应出现——日志尾部:\n%s", srv.LogTail(t))
-	}
-	k := bytes.Index(data, []byte("mq producer shutdown"))
+	k := bytes.Index(data, []byte(`msg="mq producer shutdown"`))
 	r := bytes.Index(data, []byte("platform resources released"))
 	if j < 0 || k < 0 || r < 0 || !(j < k && k < r) {
 		t.Fatalf("关闭链日志顺序断言失败（应为 Server exiting → mq producer shutdown → platform resources released）——日志尾部:\n%s", srv.LogTail(t))
+	}
+	if srv.LogContains(t, "mq producer shutdown failed") {
+		t.Fatalf("生产者关闭不应报错——日志尾部:\n%s", srv.LogTail(t))
 	}
 }
 

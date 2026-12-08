@@ -4,6 +4,7 @@ import (
 	"context"
 	"log"
 	"os"
+	"sync"
 	"testing"
 	"time"
 
@@ -172,13 +173,20 @@ func TestCommand_PanicReturnsError(t *testing.T) {
 }
 
 // fakeCmdProducer 记录 Shutdown 调用的假生产者（用于一次性命令收尾断言）。
+// 关闭以 close 通知：重复调用 Shutdown 不阻塞、不丢信号，等待方与关闭方
+// 之间由 channel 关闭建立 happens-before 边。
 type fakeCmdProducer struct {
-	closed chan struct{}
+	closed    chan struct{}
+	closeOnce sync.Once
+}
+
+func newFakeCmdProducer() *fakeCmdProducer {
+	return &fakeCmdProducer{closed: make(chan struct{})}
 }
 
 func (f *fakeCmdProducer) Start(ctx context.Context) error { return nil }
 func (f *fakeCmdProducer) Shutdown(ctx context.Context) error {
-	f.closed <- struct{}{}
+	f.closeOnce.Do(func() { close(f.closed) })
 	return nil
 }
 func (f *fakeCmdProducer) Produce(ctx context.Context, dest string, message []byte, opts ...mq.ProduceOption) error {
@@ -203,7 +211,7 @@ func TestCommandShutsDownProducer(t *testing.T) {
 		}
 	})
 
-	fp := &fakeCmdProducer{closed: make(chan struct{}, 1)}
+	fp := newFakeCmdProducer()
 	mqhelper.RegisterProducer("test-cmd-producer", func() (mq.IProducer, error) {
 		return fp, nil
 	})
@@ -238,4 +246,30 @@ func TestCommandShutsDownProducer(t *testing.T) {
 
 	_, err = mqhelper.GetProducer()
 	assert.Error(t, err, "命令结束后生产者应处于关闭态")
+}
+
+// TestParseCMDArgs 一次性命令参数解析：每个开关只承载一条 key:value，按首个
+// 冒号切分；多个参数靠重复写开关传入。逗号拼接的写法不拆分——整段落到首键
+// 的值上，其余键缺失（文档与命令注释均按重复开关形态给出示例）。
+func TestParseCMDArgs(t *testing.T) {
+	// 重复开关：逐条解析
+	repeated := parseCMDArgs([]string{"target:listeners", "page:1", "size:20"})
+	assert.Equal(t, map[string]string{"target": "listeners", "page": "1", "size": "20"}, repeated)
+
+	// 逗号拼接：不拆分，整段成为首键的值
+	commaJoined := parseCMDArgs([]string{"target:listeners,page:1,size:20"})
+	assert.Equal(t, map[string]string{"target": "listeners,page:1,size:20"}, commaJoined)
+	_, hasPage := commaJoined["page"]
+	assert.False(t, hasPage, "逗号拼接不应拆出后续键")
+
+	// 值内含冒号：只按首个冒号切分（任务名含冒号）
+	assert.Equal(t, map[string]string{"name": "example.simple", "key": "a:b"},
+		parseCMDArgs([]string{"name:example.simple", "key:a:b"}))
+
+	// 无冒号或冒号在首位：丢弃
+	assert.Empty(t, parseCMDArgs([]string{"novalue", ":x", ""}))
+	assert.Empty(t, parseCMDArgs(nil))
+
+	// 同键重复：后者覆盖前者
+	assert.Equal(t, map[string]string{"id": "12"}, parseCMDArgs([]string{"id:8", "id:12"}))
 }
