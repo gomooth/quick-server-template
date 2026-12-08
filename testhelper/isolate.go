@@ -1,9 +1,10 @@
 package testhelper
 
 // 进程级隔离：跨包并行测试（go test 每包一进程）对共享库与缓存键的
-// 竞争在此结构性消除——MySQL/sqlite 派生本进程独占库（文件），Redis
-// cache/主连接/locker 派生独占 db。派生名带 `_t<pid>`，异常 kill 的
-// 残留可按前缀手动清扫；正常路径 Cleanup 收尾自删。
+// 竞争在此结构性消除——MySQL/sqlite 派生本进程独占库（文件），PostgreSQL
+// 派生本进程独占 schema，Redis cache/主连接/locker 派生独占 db。派生名带
+// `_t<pid>`（PostgreSQL schema 为 `test_t<pid>`），异常 kill 的残留可按
+// 前缀手动清扫；正常路径 Cleanup 收尾自删。
 
 import (
 	"context"
@@ -24,6 +25,8 @@ import (
 const (
 	// testDSNSuffix 派生名后缀形态（_t<进程号>）
 	testDSNSuffix = "_t"
+	// testSchemaPrefix PostgreSQL 派生 schema 前缀（形态 test_t<进程号>）
+	testSchemaPrefix = "test_t"
 	// testRedisSlotKey slot 原子取号键（db 0 管理键，业务键空间无交集）
 	testRedisSlotKey = "testhelper:db:slot"
 	// derivedRedisBase / derivedRedisWindow Redis 派生 db 窗口（5-15）：
@@ -33,8 +36,10 @@ const (
 )
 
 var (
-	isolatedMySQLDB   string // 派生 MySQL 库名（Cleanup 收尾 DROP）
-	isolatedSQLiteDSN string // 派生 sqlite 文件 DSN（Cleanup 收尾删除）
+	isolatedMySQLDB     string   // 派生 MySQL 库名（Cleanup 收尾 DROP）
+	isolatedSQLiteDSN   string   // 派生 sqlite 文件 DSN（Cleanup 收尾删除）
+	isolatedPGAdminDSNs []string // 各 postgres 连接的原始连接串（Cleanup 收尾逐个 DROP schema）
+	isolatedPGSchema    string   // 派生 PostgreSQL schema 名（test_t<进程号>）
 )
 
 // derivedDSN MySQL 派生结果：dsn 为改写后连接串、db 为派生库名、
@@ -80,6 +85,49 @@ func deriveSQLiteDSN(dsn string, pid int) string {
 	return stem + suffix + ext
 }
 
+// derivePostgreSQLDSN 派生本进程独占 schema 的 PostgreSQL DSN（幂等：已含
+// 本进程 search_path 原样返回）。支持 key=value 与 postgres(ql):// URI 两种
+// 形态；原串已含其他 search_path 时直接追加到末尾（驱动对重复键取后写者）。
+func derivePostgreSQLDSN(dsn string, pid int) (schema, derived string) {
+	schema = fmt.Sprintf("%s%d", testSchemaPrefix, pid)
+	param := "search_path=" + schema
+	if hasSearchPathParam(dsn, param) {
+		return schema, dsn
+	}
+
+	trimmed := strings.TrimSpace(dsn)
+	lower := strings.ToLower(trimmed)
+	if strings.HasPrefix(lower, "postgres://") || strings.HasPrefix(lower, "postgresql://") {
+		base := strings.TrimRight(trimmed, "?&")
+		sep := "?"
+		if strings.Contains(base, "?") {
+			sep = "&"
+		}
+		return schema, base + sep + param
+	}
+	return schema, trimmed + " " + param
+}
+
+// hasSearchPathParam 带边界匹配判断 DSN 是否已含完整参数项（避免 pid 前缀碰撞，
+// 如 search_path=test_t4321 误命中 pid=432）。
+func hasSearchPathParam(dsn, param string) bool {
+	for start := 0; start < len(dsn); {
+		idx := strings.Index(dsn[start:], param)
+		if idx < 0 {
+			return false
+		}
+		pos := start + idx
+		end := pos + len(param)
+		leftOK := pos == 0 || dsn[pos-1] == ' ' || dsn[pos-1] == '\t' || dsn[pos-1] == '?' || dsn[pos-1] == '&'
+		rightOK := end == len(dsn) || dsn[end] == ' ' || dsn[end] == '\t' || dsn[end] == '&'
+		if leftOK && rightOK {
+			return true
+		}
+		start = pos + 1
+	}
+	return false
+}
+
 // derivedRedisDB slot → 派生 db（5-15 窗口回绕取余）。
 func derivedRedisDB(slot int64) int {
 	return derivedRedisBase + int(slot)%11
@@ -116,6 +164,14 @@ func isolateTestProcess() error {
 			}
 			conn.Dsn = dsn
 			isolatedSQLiteDSN = dsn
+		case "postgres":
+			schema, derived := derivePostgreSQLDSN(conn.Dsn, pid)
+			if err := ensurePostgreSQLSchema(conn.Dsn, schema); err != nil {
+				return err
+			}
+			isolatedPGAdminDSNs = append(isolatedPGAdminDSNs, conn.Dsn)
+			isolatedPGSchema = schema
+			conn.Dsn = derived
 		}
 	}
 
@@ -131,7 +187,7 @@ func isolateTestProcess() error {
 	if c.Data.Locker.Enabled {
 		c.Data.Locker.Redis.DB = db
 	}
-	global.Log.Debug("test process isolated", "pid", pid, "mysql", isolatedMySQLDB, "redis_db", db)
+	global.Log.Debug("test process isolated", "pid", pid, "mysql", isolatedMySQLDB, "postgres_schema", isolatedPGSchema, "redis_db", db)
 	return nil
 }
 
@@ -170,6 +226,55 @@ func dropMySQLDatabase() {
 	}
 }
 
+// quotePGIdent 为 PostgreSQL 标识符加双引号并将内部双引号加倍。
+func quotePGIdent(ident string) string {
+	return `"` + strings.ReplaceAll(ident, `"`, `""`) + `"`
+}
+
+// ensurePostgreSQLSchema 在原连接指向的库内建本进程独占 schema（管理连接即开即关）。
+// pgx 的 database/sql 驱动已随数据库连接装配链接进测试二进制，故此处不显式 import。
+// 同名残留（上次异常退出的同号进程）先 DROP CASCADE 再建，确保干净起点。
+func ensurePostgreSQLSchema(adminDSN, schema string) error {
+	db, err := sql.Open("pgx", adminDSN)
+	if err != nil {
+		return fmt.Errorf("PostgreSQL 管理连接打开失败: %w", err)
+	}
+	defer db.Close()
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+	quoted := quotePGIdent(schema)
+	if _, err := db.ExecContext(ctx, "DROP SCHEMA IF EXISTS "+quoted+" CASCADE"); err != nil {
+		return fmt.Errorf("清理 schema %s 失败: %w", schema, err)
+	}
+	if _, err := db.ExecContext(ctx, "CREATE SCHEMA "+quoted); err != nil {
+		return fmt.Errorf("建 schema %s 失败: %w", schema, err)
+	}
+	return nil
+}
+
+// dropPostgreSQLSchemas DROP 派生 PostgreSQL schema（收尾；失败仅记录——残留手动清扫）。
+func dropPostgreSQLSchemas() {
+	if isolatedPGSchema == "" || len(isolatedPGAdminDSNs) == 0 {
+		return
+	}
+	quoted := quotePGIdent(isolatedPGSchema)
+	for _, adminDSN := range isolatedPGAdminDSNs {
+		db, err := sql.Open("pgx", adminDSN)
+		if err != nil {
+			log.Printf("test isolate: drop schema %s failed: %v", isolatedPGSchema, err)
+			continue
+		}
+		ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+		if _, err := db.ExecContext(ctx, "DROP SCHEMA IF EXISTS "+quoted+" CASCADE"); err != nil {
+			log.Printf("test isolate: drop schema %s failed: %v", isolatedPGSchema, err)
+		}
+		cancel()
+		_ = db.Close()
+	}
+	isolatedPGAdminDSNs = nil
+	isolatedPGSchema = ""
+}
+
 // redisTestSlot 经 db 0 管理键原子取号（INCR 永续递增，回绕由窗口取余吸收）。
 func redisTestSlot(c *config.ProjectConfig) (int64, error) {
 	rc := c.Data.Redis
@@ -184,6 +289,7 @@ func redisTestSlot(c *config.ProjectConfig) (int64, error) {
 // 连接已关，DROP/删文件用独立连接与文件系统操作）。
 func cleanupIsolation() {
 	dropMySQLDatabase()
+	dropPostgreSQLSchemas()
 	if isolatedSQLiteDSN != "" {
 		_ = os.Remove(isolatedSQLiteDSN)
 	}
