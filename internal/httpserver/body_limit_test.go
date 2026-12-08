@@ -3,11 +3,15 @@ package httpserver
 import (
 	"bytes"
 	"io"
+	"log/slog"
 	"net/http"
 	"net/http/httptest"
+	"strings"
+	"sync/atomic"
 	"testing"
 
 	"github.com/gin-gonic/gin"
+	"github.com/gomooth/pkg/http/middleware"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
@@ -208,3 +212,122 @@ func TestBodyLimitReadsLimitPerRequest(t *testing.T) {
 type errReader struct{}
 
 func (errReader) Read([]byte) (int, error) { return 0, io.ErrUnexpectedEOF }
+
+// countingBody 统计底层被读取的字节数（并发安全，满足 -race）。
+type countingBody struct {
+	io.Reader
+	read atomic.Int64
+}
+
+func (b *countingBody) Read(p []byte) (int, error) {
+	n, err := b.Reader.Read(p)
+	b.read.Add(int64(n))
+	return n, err
+}
+
+func (b *countingBody) Close() error { return nil }
+
+// 仅错误访问日志模式下，被上限件拒绝的 413（已知长度与未知长度）和读取出错的 400
+// 同样落访问日志，且包含拒绝原因。
+func TestBodyLimitRejectionLoggedByAccessLog(t *testing.T) {
+	setBodyLimit(t, 16)
+
+	var buf bytes.Buffer
+	gin.SetMode(gin.TestMode)
+	r := gin.New()
+	r.Use(middleware.HttpLogger(middleware.HttpLoggerOption{
+		Logger:    slog.New(slog.NewTextHandler(&buf, nil)),
+		OnlyError: true,
+	}))
+	r.Use(BodyLimit())
+	r.POST("/x", func(c *gin.Context) { c.Status(http.StatusOK) })
+
+	// 已知长度超限（17 字节）
+	w := httptest.NewRecorder()
+	r.ServeHTTP(w, httptest.NewRequest(http.MethodPost, "/x", bytes.NewReader(bytes.Repeat([]byte("a"), 17))))
+	assert.Equal(t, http.StatusRequestEntityTooLarge, w.Code)
+
+	// 长度未知超限（32 字节）
+	w = httptest.NewRecorder()
+	reqUnknown := httptest.NewRequest(http.MethodPost, "/x", struct{ io.Reader }{bytes.NewReader(bytes.Repeat([]byte("a"), 32))})
+	require.Equal(t, int64(-1), reqUnknown.ContentLength, "构造自证：长度未知")
+	r.ServeHTTP(w, reqUnknown)
+	assert.Equal(t, http.StatusRequestEntityTooLarge, w.Code)
+
+	// 读取出错
+	w = httptest.NewRecorder()
+	r.ServeHTTP(w, httptest.NewRequest(http.MethodPost, "/x", io.NopCloser(errReader{})))
+	assert.Equal(t, http.StatusBadRequest, w.Code)
+
+	logs := buf.String()
+	assert.Equal(t, 3, strings.Count(logs, "[POST] /x"), "三条被拒请求均应落访问日志")
+	assert.Equal(t, 2, strings.Count(logs, "[STATUS] 413"), "两条超限应记录 413 状态")
+	assert.Equal(t, 1, strings.Count(logs, "[STATUS] 400"), "读取出错应记录 400 状态")
+	assert.Contains(t, logs, "request body exceeds limit", "访问日志应含超限的拒绝原因")
+	assert.Contains(t, logs, "read request body failed", "访问日志应含读取出错的拒绝原因")
+}
+
+// 被上限件拒绝后清空请求体引用，访问日志在链解时读取请求体不会把超限体读回内存：
+// 已知长度超限底层零读取，长度未知超限只读上限加 1 字节。
+func TestBodyLimitRejectionBodyNotReread(t *testing.T) {
+	setBodyLimit(t, 16)
+
+	var buf bytes.Buffer
+	gin.SetMode(gin.TestMode)
+	r := gin.New()
+	// 关闭 OnlyError 确保访问日志链解时必然读请求体，独立验证请求体引用已清空
+	r.Use(middleware.HttpLogger(middleware.HttpLoggerOption{
+		Logger:    slog.New(slog.NewTextHandler(&buf, nil)),
+		OnlyError: false,
+	}))
+	r.Use(BodyLimit())
+	r.POST("/x", func(c *gin.Context) { c.Status(http.StatusOK) })
+
+	const oneMiB = 1 << 20
+
+	// 已知长度 1MiB：httptest 用 bytes.NewReader 定 ContentLength 后换 req.Body
+	known := &countingBody{Reader: bytes.NewReader(bytes.Repeat([]byte("a"), oneMiB))}
+	reqKnown := httptest.NewRequest(http.MethodPost, "/x", bytes.NewReader(bytes.Repeat([]byte("a"), oneMiB)))
+	require.Equal(t, int64(oneMiB), reqKnown.ContentLength, "构造自证：已知长度 1MiB")
+	reqKnown.Body = known
+	w := httptest.NewRecorder()
+	r.ServeHTTP(w, reqKnown)
+	assert.Equal(t, http.StatusRequestEntityTooLarge, w.Code)
+
+	// 长度未知 1MiB：struct{ io.Reader } 包裹使 ContentLength == -1
+	unknown := &countingBody{Reader: bytes.NewReader(bytes.Repeat([]byte("a"), oneMiB))}
+	reqUnknown := httptest.NewRequest(http.MethodPost, "/x", struct{ io.Reader }{unknown})
+	require.Equal(t, int64(-1), reqUnknown.ContentLength, "构造自证：长度未知")
+	w = httptest.NewRecorder()
+	r.ServeHTTP(w, reqUnknown)
+	assert.Equal(t, http.StatusRequestEntityTooLarge, w.Code)
+
+	assert.Equal(t, int64(0), known.read.Load(), "已知长度超限后底层应零读取")
+	assert.Equal(t, int64(17), unknown.read.Load(), "长度未知超限只应读到上限加 1 字节")
+	assert.Equal(t, 2, strings.Count(buf.String(), "[STATUS] 413"), "两条超限均应落访问日志")
+}
+
+// 拒绝时把原因记入 gin 错误链，且保持只带状态码、空响应体。
+func TestBodyLimitRejectionCarriesReason(t *testing.T) {
+	setBodyLimit(t, 16)
+
+	var errs []error
+	gin.SetMode(gin.TestMode)
+	r := gin.New()
+	r.Use(func(c *gin.Context) {
+		c.Next()
+		for _, e := range c.Errors.ByType(gin.ErrorTypeAny) {
+			errs = append(errs, e.Err)
+		}
+	})
+	r.Use(BodyLimit())
+	r.POST("/x", func(c *gin.Context) { c.Status(http.StatusOK) })
+
+	w := httptest.NewRecorder()
+	r.ServeHTTP(w, httptest.NewRequest(http.MethodPost, "/x", bytes.NewReader(bytes.Repeat([]byte("a"), 17))))
+
+	assert.Equal(t, http.StatusRequestEntityTooLarge, w.Code)
+	assert.Empty(t, w.Body.String(), "413 应答不带响应体")
+	require.Len(t, errs, 1, "错误链应记录一条拒绝原因")
+	assert.Contains(t, errs[0].Error(), "request body exceeds limit")
+}

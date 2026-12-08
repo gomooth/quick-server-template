@@ -6,6 +6,7 @@ import (
 	"net/http"
 
 	"github.com/gin-gonic/gin"
+	"github.com/gomooth/xerror"
 
 	"server-api/internal/global"
 )
@@ -28,7 +29,8 @@ const defaultMaxBodyBytes int64 = 10 << 20
 // 占上限大小的内存。
 //
 // 拒绝应答只带状态码、不带响应体（协议级应答，与 CORS 预检同级）：超限
-// 413，读取出错 400（多为连接中途断开，响应未必送达）。
+// 413，读取出错 400（多为连接中途断开，响应未必送达）。拒绝原因进访问日志；
+// 被拒请求的请求体不再被任何下游读取。
 func BodyLimit() gin.HandlerFunc {
 	return func(c *gin.Context) {
 		limit := global.Config().Server.MaxBodyBytes
@@ -45,17 +47,19 @@ func BodyLimit() gin.HandlerFunc {
 		}
 
 		if c.Request.ContentLength > limit {
-			c.AbortWithStatus(http.StatusRequestEntityTooLarge)
+			reject(c, http.StatusRequestEntityTooLarge,
+				xerror.Errorf("request body exceeds limit: content-length %d > %d bytes", c.Request.ContentLength, limit))
 			return
 		}
 
 		data, err := io.ReadAll(io.LimitReader(body, limit+1))
 		if err != nil {
-			c.AbortWithStatus(http.StatusBadRequest)
+			reject(c, http.StatusBadRequest, xerror.Wrap(err, "read request body failed"))
 			return
 		}
 		if int64(len(data)) > limit {
-			c.AbortWithStatus(http.StatusRequestEntityTooLarge)
+			reject(c, http.StatusRequestEntityTooLarge,
+				xerror.Errorf("request body exceeds limit %d bytes", limit))
 			return
 		}
 
@@ -63,4 +67,12 @@ func BodyLimit() gin.HandlerFunc {
 		c.Request.ContentLength = int64(len(data))
 		c.Next()
 	}
+}
+
+// reject 拒绝应答：只带状态码、不带响应体。原因记入 gin 错误链（访问日志据此落行——
+// 仅错误日志模式下被拒请求同样可见）；清空请求体引用——访问日志件在链解时读取请求体，
+// 超限体不得被它读回（内存保护不得被日志抵消）。
+func reject(c *gin.Context, status int, err error) {
+	c.Request.Body = http.NoBody
+	_ = c.AbortWithError(status, err)
 }

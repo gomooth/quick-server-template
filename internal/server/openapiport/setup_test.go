@@ -26,16 +26,10 @@ func funcName(h gin.HandlerFunc) string {
 // 流量），有 TraceContext/Metrics/BodyLimit（链路断点、打点与请求体上限
 // 不缺位）。新协议级中间件入链属架构决策，应连带更新本断言与 setupEngine
 // 链注释。
-// 面级件（IPRateLimit/httpCache）随端口装配（原住
-// account 面壳，归位后在一切面路由注册前挂载，克隆者单文件看全端口栈）。
+// 面级件（IPRateLimit）随端口装配（在一切面路由注册前挂载，克隆者单文件
+// 看全端口栈）；HTTP 缓存归鉴权链尾，不属面级件。
 func TestOpenAPIMiddlewareChainShape(t *testing.T) {
 	require.NoError(t, testhelper.SetupTest(), "测试配置装载失败")
-
-	// MountPortMiddlewares 空注册=装配异常（启动期 panic 语义）——形状测试
-	// 自挂 no-op 工厂满足前置（返回 nil 即零件挂载，链形状不受污染）；
-	// 注册态清理防同包泄漏（消费测试的真实工厂）
-	registry.RegisterPortMiddleware(registry.PortOpenAPI, registry.OrderFeature,
-		func() []gin.HandlerFunc { return nil })
 	t.Cleanup(registry.ResetForTest)
 
 	gin.SetMode(gin.TestMode)
@@ -43,27 +37,29 @@ func TestOpenAPIMiddlewareChainShape(t *testing.T) {
 	setupEngine(r)
 
 	// 测试配置 http_log=true：Recovery + SecurityHeaders + TraceContext +
-	// Metrics + BodyLimit + HttpContext + HttpLogger + IPRateLimit + httpCache
-	// （无 CORS/XSS——机器面）
+	// Metrics + HttpLogger + BodyLimit + HttpContext + IPRateLimit
+	// （无 CORS/XSS——机器面；无 httpCache——开放面缓存挂鉴权链尾）
 	names := make([]string, 0, len(r.Handlers))
 	for _, h := range r.Handlers {
 		names = append(names, funcName(h))
 	}
-	require.Len(t, r.Handlers, 9, "开放面链形状: %v", names)
+	require.Len(t, r.Handlers, 8, "开放面链形状: %v", names)
 	assert.Contains(t, names[0], "Recovery", "第 1 环：Recovery")
 	assert.Contains(t, names[1], "SecurityHeaders", "第 2 环：SecurityHeaders（安全响应头，三端口一致）")
 	assert.Contains(t, names[2], "TraceContext", "第 3 环：TraceContext（W3C traceparent 提取/回写）")
 	assert.Contains(t, names[3], "Metrics", "第 4 环：Metrics（请求计数/延迟直方图，恒挂链）")
-	assert.Contains(t, names[4], "BodyLimit", "第 5 环：BodyLimit（请求体上限，先于验签等读请求体的面级件）")
-	assert.Contains(t, names[5], "HttpContext", "第 6 环：HttpContext（gomooth 共享件，建 server span）")
-	assert.Contains(t, names[6], "HttpLogger", "第 7 环：HttpLogger（http_log=true）")
-	// 面级件两环：函数名随装配环境大小写不同——Redis 未启用走本地降级直通件
-	// （ipRateLimit/httpCache），启用环境返回 pkg 件（IPRateLimit/HttpCache）——
-	// 双候选断言消环境耦合
+	assert.Contains(t, names[4], "HttpLogger", "第 5 环：HttpLogger（http_log=true，排在 BodyLimit 之前——被拒的 413/400 同样落访问日志）")
+	assert.Contains(t, names[5], "BodyLimit", "第 6 环：BodyLimit（请求体上限，先于验签等读请求体的面级件）")
+	assert.Contains(t, names[6], "HttpContext", "第 7 环：HttpContext（gomooth 共享件，建 server span）")
+	// 面级件：函数名随装配环境大小写不同——Redis 未启用走本地降级直通件
+	// （ipRateLimit），启用环境返回 pkg 件（IPRateLimit）——双候选断言消环境耦合
 	assert.True(t, strings.Contains(names[7], "ipRateLimit") || strings.Contains(names[7], "IPRateLimit"),
 		"第 8 环：面级 IP 限流（大小写随 Redis 启用态）: %s", names[7])
-	assert.True(t, strings.Contains(names[8], "httpCache") || strings.Contains(names[8], "HttpCache"),
-		"第 9 环：面级 HTTP 缓存（大小写随 Redis 启用态）: %s", names[8])
+
+	// 开放面不再在端口引擎直挂 HTTP 缓存（缓存挂在鉴权链尾）
+	for _, n := range names {
+		assert.NotContains(t, strings.ToLower(n), "httpcache", "开放面引擎链不应含 HTTP 缓存件: %s", n)
+	}
 
 	// 机器面分叉点：无 CORS/XSS
 	for _, n := range names {

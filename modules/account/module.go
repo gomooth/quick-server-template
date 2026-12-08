@@ -30,15 +30,8 @@ type module struct{}
 
 // Register 装配入口：登记三面路由、面级件、启动钩子（由 modules/modules.go 清单调用）。
 func (m *module) Register() {
-	// 面级件注册：HTTPCache 实现带模块依赖（JWTOption→
-	// attr.NewRole，平台零模块 import 守护挡直挂），经 registry 注册、端口装配取挂——
-	// 先于一切面路由注册，根除 gin Use 顺序脆弱性（挂载原在面壳，字母序
-	// 先于本模块的面会静默丢缓存）
-	registry.RegisterPortMiddleware(registry.PortUser, registry.OrderFeature, userFaceMiddleware)
-	registry.RegisterPortMiddleware(registry.PortAdmin, registry.OrderFeature, adminFaceMiddleware)
-
-	// 公开路由 HTTP 缓存（引擎级匿名件）经 registry 注册、端口装配取挂；
-	// 受保护路由的缓存件不在此登记——挂在鉴权守卫链尾
+	// 面级件注册（经 registry 登记、端口装配取挂——先于一切面路由注册）：
+	// 公开路由 HTTP 缓存（引擎级匿名件）；受保护路由的缓存件不在此登记——挂在鉴权守卫链尾
 	registry.RegisterPortMiddleware(registry.PortUser, registry.OrderFeature, userPublicCacheMiddleware)
 	registry.RegisterPortMiddleware(registry.PortAdmin, registry.OrderFeature, adminPublicCacheMiddleware)
 
@@ -86,23 +79,6 @@ func reloadOpenAPPCache(ctx context.Context, _ map[string]string) error {
 	return nil
 }
 
-// userFaceMiddleware 用户端面级中间件工厂（端口 HTTP 缓存，[server.user].cache
-// 配置门控；enabled=false 返回 nil 不挂载——门控语义原样，仅挂载位置归位端口装配）。
-func userFaceMiddleware() []gin.HandlerFunc {
-	if cnf := config.Current().Server.User.Cache; cnf.Enabled {
-		return []gin.HandlerFunc{accountmw.HTTPCache(cnf.Addr, cnf.Password, cnf.DB)}
-	}
-	return nil
-}
-
-// adminFaceMiddleware 管理端面级中间件工厂（[server.admin].cache 门控）。
-func adminFaceMiddleware() []gin.HandlerFunc {
-	if cnf := config.Current().Server.Admin.Cache; cnf.Enabled {
-		return []gin.HandlerFunc{accountmw.HTTPCache(cnf.Addr, cnf.Password, cnf.DB)}
-	}
-	return nil
-}
-
 // userPublicCacheMiddleware 用户端公开路由 HTTP 缓存工厂（启用且存在公开规则时挂载）。
 func userPublicCacheMiddleware() []gin.HandlerFunc {
 	if h, ok := accountmw.HTTPCacheForPublic("user", config.Current().Server.User.Cache); ok {
@@ -122,7 +98,7 @@ func adminPublicCacheMiddleware() []gin.HandlerFunc {
 // openapiFaceMiddleware 开放面幂等键面级中间件工厂（[server.openapi].idempotency
 // 门控）。机制件来自 pkg（判重/回放/指纹冲突），渲染经模块 helper（词条翻译——
 // 平台端口不得 import shared/lang，故带依赖件走 registry 注册通道）。
-// Redis 未启用 → nil 不挂载（组件降级先例 userFaceMiddleware）；
+// Redis 未启用 → nil 不挂载（组件降级先例 userPublicCacheMiddleware）；
 // enabled 每请求读（热更关停即直通）；window 挂载期定值（<=0 取 24h）。
 func openapiFaceMiddleware() []gin.HandlerFunc {
 	client, err := global.RedisClient()

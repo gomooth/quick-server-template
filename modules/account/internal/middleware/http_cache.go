@@ -25,25 +25,6 @@ var (
 	publicRuleWarned sync.Map // "端口 路由模板" → true（公开规则误指受保护路由，进程内按路由只告警一次）
 )
 
-// HTTPCache 按端口构造 HTTP 缓存中间件（缓存 Redis 连接参数由端口运行器传入）。
-func HTTPCache(addr, password string, db int) gin.HandlerFunc {
-	return middleware.HttpCache(
-		middleware.WithHttpCacheLogger(global.Log),
-		middleware.WithHttpCacheGlobalDuration(5*time.Minute),
-		middleware.WithHttpCacheRedisStore(redis.NewClient(&redis.Options{
-			Addr:     addr,
-			Password: password,
-			DB:       db,
-		})),
-		middleware.WithHttpCacheGlobalSkipFields("v"),
-		// 路由规则为白名单语义（pkg matchRoute：精确或 route+"/" 前缀命中，
-		// rule==nil 即不缓存），原 "/user/" 尾斜杠键永不命中——用户端缓存
-		// 特性从未生效（既有缺陷，2026-11-30 核实）。此处移除死行、不激活：
-		// 激活需 withToken 用户级缓存键语义设计（含跨用户共享面审查），
-		// 留待后续功能迭代。
-	)
-}
-
 // HTTPCacheForGuard 构造受保护路由 HTTP 缓存件（挂鉴权守卫链尾）。
 // 未启用或无受保护规则时返回 (nil, false)。
 // 返回的件只对「GET 且命中受保护规则且 userIDFunc 返回非 0」的请求调用缓存，

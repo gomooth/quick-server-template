@@ -1,15 +1,18 @@
 package httpserver
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"fmt"
+	"io"
 	"log/slog"
 	"net/http"
 	"net/http/httptest"
 	"os"
 	"path/filepath"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -26,6 +29,7 @@ import (
 	"go.opentelemetry.io/otel/trace"
 
 	"server-api/internal/config"
+	"server-api/internal/global"
 	"server-api/internal/logger"
 	"server-api/internal/mqhelper"
 	"server-api/internal/telemetry"
@@ -151,6 +155,79 @@ func TestTraceEndToEndHttpRequestLogCarriesIDs(t *testing.T) {
 	hit := readHitLine(t, logFileCandidates(logDir, d0))
 	assert.Equal(t, parts[1], hit["trace_id"], "日志 trace_id 应与响应头 traceparent 同 TraceID")
 	assert.Equal(t, parts[2], hit["span_id"], "日志 span_id 应为同一 server span")
+}
+
+// lockedBuffer 并发安全内存缓冲区（httptest.NewServer 服务端协程与测试主协程隔离）。
+type lockedBuffer struct {
+	mu  sync.Mutex
+	buf bytes.Buffer
+}
+
+func (b *lockedBuffer) Write(p []byte) (int, error) {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	return b.buf.Write(p)
+}
+
+func (b *lockedBuffer) String() string {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	return b.buf.String()
+}
+
+// TestTraceEndToEndAccessLogCarriesIDs 端到端：访问日志件位于 BodyLimit/HttpContext
+// 之外层，链解发出访问日志时内环 span 已结束——访问日志行仍须带 trace_id/span_id，
+// 且与客户端收到的响应头 traceparent 同链同 span。
+func TestTraceEndToEndAccessLogCarriesIDs(t *testing.T) {
+	enableTraceInMemory(t)
+
+	savedHttpLog := config.Current().App.Log.HttpLog
+	savedOnlyErr := config.Current().App.Log.HttpLogOnlyError
+	savedLog := global.Log
+	t.Cleanup(func() {
+		config.Current().App.Log.HttpLog = savedHttpLog
+		config.Current().App.Log.HttpLogOnlyError = savedOnlyErr
+		global.Log = savedLog
+	})
+
+	var buf lockedBuffer
+	config.Current().App.Log.HttpLog = true
+	config.Current().App.Log.HttpLogOnlyError = false
+	global.Log = slog.New(slog.NewJSONHandler(&buf, nil))
+
+	r := newTraceProbeEngine()
+	srv := httptest.NewServer(r)
+	t.Cleanup(srv.Close)
+
+	resp, err := http.Get(srv.URL + "/probe")
+	require.NoError(t, err)
+	_, _ = io.Copy(io.Discard, resp.Body)
+	_ = resp.Body.Close()
+	// 关闭测试服务器确保服务端处理协程（含 HttpLogger 链解落日志）已完整退出
+	srv.Close()
+
+	tp := resp.Header.Get("traceparent")
+	require.NotEmpty(t, tp, "客户端应实际收到 traceparent 响应头")
+	parts := strings.Split(tp, "-")
+	require.Len(t, parts, 4, "traceparent 形如 version-traceid-spanid-flags: %s", tp)
+
+	raw := strings.TrimSpace(buf.String())
+	require.NotEmpty(t, raw, "访问日志缓冲区不应为空")
+
+	var entry map[string]any
+	for _, line := range strings.Split(raw, "\n") {
+		var m map[string]any
+		if err := json.Unmarshal([]byte(line), &m); err != nil {
+			continue
+		}
+		if msg, ok := m["msg"].(string); ok && strings.Contains(msg, "[GET] /probe") {
+			entry = m
+			break
+		}
+	}
+	require.NotNil(t, entry, "访问日志应含 [GET] /probe 记录: %s", raw)
+	assert.Equal(t, parts[1], entry["trace_id"], "访问日志 trace_id 应与响应头 traceparent 一致")
+	assert.Equal(t, parts[2], entry["span_id"], "访问日志 span_id 应与响应头 traceparent 一致")
 }
 
 // TestTraceDisabledLogHasNoTraceFields 内存态 Enabled=false：同请求日志行

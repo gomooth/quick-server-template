@@ -21,7 +21,7 @@
 │   │   │   │                #   request/response + 业务逻辑；互不依赖；
 │   │   │   │                #   与 <面>/<域>/ 镜像——域完整栈 = 面包 + 镜像能力包）
 │   │   │   ├── model/ dao/ cache/ attr/ filter/ ecode/
-│   │   │   └── helper/ middleware/（openapi/：面专属件——签名/鉴权；面级件限流/缓存归端口 openapiport 装配）
+│   │   │   └── helper/ middleware/（openapi/：面专属件——签名/鉴权；HTTP 缓存件：受保护路由挂守卫链尾、公开路由经 registry 面级件挂载）
 │   │   ├── facade.go        # IFacade 接口 + var Facade 单例 + 私有实现（跨模块唯一契约）
 │   │   ├── seed.go          # 管理员种子（经 registry.BootHook 挂载）
 │   │   ├── migrate.go       # 模块迁移闭包（RegisterMigration 登记，模型即 DDL 权威）
@@ -134,17 +134,19 @@ import 白名单管「谁能引用谁」；本节管「新包放哪、哪些包�
 |---|---|
 | 所有端口都要 / 协议相关（trace id、header 解析） | `internal/httpserver/`，入 Setup 链并更新链注释与形状测试 |
 | 单领域使用（鉴权、签名，含面专属件） | `modules/<m>/internal/middleware/`（可子目录分面）+ 挂载点 `Use`（配置门控） |
-| 端口面级件（整面生效的限流/缓存） | 随端口 setup closure 装配（先于一切面路由注册——gin `Use` 只覆盖后续路由）：零模块依赖的落端口运行器包（`internal/server/openapiport/middleware.go`）；带模块依赖的经 `registry.RegisterPortMiddleware` 注册、端口取挂（HTTPCache 先例）。模块面壳禁挂面级件（archtest 守护测试强制） |
+| 端口面级件（整面生效的限流/匿名缓存） | 随端口 setup closure 装配（先于一切面路由注册——gin `Use` 只覆盖后续路由）：零模块依赖的落端口运行器包（`internal/server/openapiport/middleware.go`）；带模块依赖的经 `registry.RegisterPortMiddleware` 注册、端口取挂（先例：公开路由 HTTP 缓存）。模块面壳禁挂面级件（archtest 守护测试强制） |
 | 「机制归平台、实现按模块变」 | 挂载点自挂模式（实现归模块、配置门控、面挂载点生效）——不设平台注入位 |
 | 跨模块业务横切 | 先问能否做成 facade 只读服务或组合件工厂（鉴权 guard 即此形态，`account.Facade.UserGuard()` 等）；属协议性才下沉 httpserver，否则是「模块间只准 facade」的违例信号 |
 
-端口 HTTP 缓存即「registry 注册面级件」样板：实现 `account/internal/middleware`
-（JWTOption 带模块依赖，平台零模块 import 守护挡直挂）、门控 `[server.<port>].cache.enabled`、
-经 `registry.RegisterPortMiddleware` 注册、端口 setup closure 取挂（先于 Runner
-的 Routes 挂载循环——根除字母序丢缓存）。开放面限流/请求缓存为零模块依赖形态：
-实现在 `internal/server/openapiport/middleware.go`、随端口 setupEngine 装配
-（Redis 未启用降级直通）；签名/鉴权件仍属 account（域 router 挂载，跨模块经
-facade 出口——域内聚布局见 modules/account 模块 README）。
+端口 HTTP 缓存分两条通道，实现都在 `account/internal/middleware`、配置门控 `[server.<port>].cache`：
+受保护路由的缓存件挂在鉴权守卫链尾（用户端/管理端 `helper.UserGuard()/AdminGuard()`、开放面
+`openapi.Guard()`——请求已过鉴权，身份直接取上下文，命中不跳过鉴权）；公开路由（规则声明
+`scope = "public"`）由引擎级的匿名缓存件处理，经 `registry.RegisterPortMiddleware` 注册、
+端口 setup closure 取挂（先于 Runner 的 Routes 挂载循环）。安全闸：守卫链首环写入「受保护路由」
+标记，引擎级匿名缓存件按处理链是否含标记环跳过受保护路由——误配的公开规则对受保护路由不生效。
+开放面限流为零模块依赖形态：实现在 `internal/server/openapiport/middleware.go`、随端口 setupEngine
+装配（Redis 未启用降级直通）；签名/鉴权件仍属 account（域 router 挂载，跨模块经 facade 出口——
+域内聚布局见 modules/account 模块 README）。
 
 ## 启动流程
 

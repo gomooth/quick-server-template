@@ -27,7 +27,7 @@ func TestSetupMiddlewareChainShape(t *testing.T) {
 	Setup(r, "user")
 
 	// 测试配置 http_log=true：Recovery + SecurityHeaders + CORS + XSSFilter +
-	// TraceContext + Metrics + BodyLimit + HttpContext + HttpLogger（gin.New
+	// TraceContext + Metrics + HttpLogger + BodyLimit + HttpContext（gin.New
 	// 引擎无默认 logger/recovery；HttpLogger 随 [app].log.http_log 门控）
 	names := make([]string, 0, len(r.Handlers))
 	for _, h := range r.Handlers {
@@ -40,7 +40,7 @@ func TestSetupMiddlewareChainShape(t *testing.T) {
 	assert.Contains(t, names[3], "xss", "第 4 环：XSSFilter（gomooth xss，经 httpserver.XSSFilter 包装）")
 	assert.Contains(t, names[4], "TraceContext", "第 5 环：TraceContext（W3C traceparent 提取/回写，须早于 HttpContext 建链）")
 	assert.Contains(t, names[5], "Metrics", "第 6 环：Metrics（请求计数/延迟直方图，恒挂链——关 metrics 时 instrument 为 noop）")
-	assert.Contains(t, names[6], "BodyLimit", "第 7 环：BodyLimit（请求体上限，排在 TraceContext 与 Metrics 之后——被拒的 413 计指标、带链路上下文，与开放面一致）")
-	assert.Contains(t, names[7], "HttpContext", "第 8 环：HttpContext（gomooth 共享件）")
-	assert.Contains(t, names[8], "HttpLogger", "第 9 环：HttpLogger（http_log=true）")
+	assert.Contains(t, names[6], "HttpLogger", "第 7 环：HttpLogger（http_log=true，排在 BodyLimit 之前——被拒的 413/400 同样落访问日志）")
+	assert.Contains(t, names[7], "BodyLimit", "第 8 环：BodyLimit（请求体上限，排在 TraceContext/Metrics/HttpLogger 之后——被拒的 413 计指标、带链路上下文、落访问日志，与开放面一致）")
+	assert.Contains(t, names[8], "HttpContext", "第 9 环：HttpContext（gomooth 共享件）")
 }

@@ -55,6 +55,8 @@ URL 形态与切换检查单见 `docs/deployment.md`「端口隔离与 URL 约�
 | `max_body_bytes` | `10485760`（10MiB） | 单个请求体的字节上限；未配置或 `<= 0` 取 10MiB（守护测试：`TestBodyLimitFallsBackToDefaultWhenUnset`、`TestBodyLimitNegativeLimitFallsBackToDefault`）；每次请求读取，**支持热重载**（守护测试：`TestBodyLimitReadsLimitPerRequest`） |
 
 - 超限返回 413，只带状态码、不带响应体（守护测试：`TestBodyLimitRejectsWithBareStatus`），请求不到达处理器（守护测试：`TestBodyLimitRejectsKnownLengthOverLimit`）。
+- 超限的 413 与读取出错的 400 落访问日志（访问日志件在上限件之前；拒绝原因经错误链入日志，`http_log_only_error = true` 下同样可见）（守护测试：`TestBodyLimitRejectionLoggedByAccessLog`、`TestBodyLimitRejectionCarriesReason`）。
+- 被拒后请求体引用即清空：访问日志不会把超限体读回——已知长度超限底层零读取，长度未知超限只读上限加 1 字节（守护测试：`TestBodyLimitRejectionBodyNotReread`）。
 - 判定分两步：`Content-Length` 已知且超限时直接拒绝、不读请求体，JSON/表单/多部分表单一律适用（守护测试：`TestBodyLimitRejectsKnownLengthOverLimit`）；长度未知（chunked）的请求最多读到上限加 1 字节，读满即拒绝（守护测试：`TestBodyLimitUnknownLengthOverLimit`）。
 - 未超限的请求放行，处理器读到完整请求体（守护测试：`TestBodyLimitAllowsExactLimit`、`TestBodyLimitUnknownLengthWithinLimit`）；无请求体的请求不受影响（守护测试：`TestBodyLimitSkipsBodylessRequests`）；读取中途出错（如连接断开）返回 400（守护测试：`TestBodyLimitRejectsReadError`）。
 - 用户端与管理端启用入参净化的路由（缺省不净化，开启方式见 `docs/notes.md`「入参不做 HTML 净化」）：入参过滤器在链上先于本件，请求体先被它按自有上限读取——JSON/表单 10MiB、多部分表单单段 32MiB，超限返回 400；该上限不随 `max_body_bytes` 变化。缺省（不净化）时过滤器整件跳过，不受影响（未守护）。
