@@ -11,7 +11,7 @@ mooth v0.2.0 起每条生成命令自带防线，出错时报错直接给出可�
 | 关卡 | 时机 | 挡什么 |
 |------|------|--------|
 | 前置对拍 | 每条命令第一秒 | mooth 与模板结构版本漂移（仓根 `.mooth-layout` 声明结构版本，不匹配即硬报错并给重装指令） |
-| 收尾编译 | 每条命令收尾 | 产物编译红（生成完自动 `go build ./...`，失败不回滚、输出透传、指路 `mooth doctor`） |
+| 收尾编译 | 每条命令收尾 | 产物编译红（生成完自动依次 `go build ./...` 与 `go vet ./...`，失败不回滚、输出透传、指路 `mooth doctor`） |
 | doctor 体检 | 随时（只读零写入） | 版本配套 / config 完整性 / 引擎接线 / 编译，一键全查（`--json` 供脚本与 AI 消费） |
 
 ## 旅程地图
@@ -37,9 +37,11 @@ mooth init ─→ doctor ─→ new-module ─→ gen-repo ─→ gen-api ─→
    service/request 响应三件，自动挂载到面壳受保护组、联动登记域错误码（ecode）与
    多语言词条。
 6. **追加能力**：`mooth add-consumer/add-producer/add-job/add-cmd`——按 topic/任务/命令
-   粒度追加，`--engine kafka` 等非 redis 引擎自动连带接线（go get + 注册块 + tidy + 配置段四落点）。
-7. **验证**：`go build ./... && go test ./... -short`——生成命令收尾已自动跑过 build，
-   这里补 test（范本测试随模块生成）。
+   粒度追加，`--engine kafka` 等非 redis 引擎自动连带接线（go get + 注册块 + tidy +
+   配置段四落点），接线归属登记在仓根 `.mooth-engines.toml`（随项目入库；模块退役时
+   该引擎已无其他使用方，接线一并拆除）。
+7. **验证**：`go build ./... && go test ./... -short`——生成命令收尾已自动跑过 build 与
+   vet，这里补 test（范本测试随模块生成）。
 8. **退役**：`mooth remove-module <name>`——先 `--dry-run` 预演（AST 依赖扫描列出调用
    方），确认后删除整树并重生成清单，ecode 号段自动释放。
 
@@ -54,7 +56,8 @@ model/dao 已在位，一次写完业务代码，不必生成 API 后再折返�
   `add-face` 追加。
 - **选引擎**（consumer/producer）：`redis` 缺省（模板已接线零动作）；`kafka`/`httpsqs`/
   `rabbitmq` 需 `--engine` 显式指定——mooth 连带启用接线（go get + engines.go 注册块 +
-  tidy + 配置段），但 `[consumer].engine` / `[producer].engine` 的切换是部署决策，自行修改。
+  tidy + 配置段；归属登记在仓根 `.mooth-engines.toml`，随项目入库），但
+  `[consumer].engine` / `[producer].engine` 的切换是部署决策，自行修改。
 - **公开路由**：gen-api 默认挂受保护组（鉴权中间件生效）；确需公开的域（如健康探针类）
   加 `--public` 显式声明——绝不静默裸奔（未守护——生成物落使用者仓）。
 - **改既有业务逻辑**：不用 mooth——直接编辑模块代码（脚手架只管生成与退役）。

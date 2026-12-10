@@ -35,7 +35,7 @@ modules/order/internal/service/user/product/{service,request,response}.go
 - **产物格式化**：落盘前自动 gofmt（语法破坏报错带文件名、不落盘）——无需手工 goimports
 - **面壳自动挂载**：域产物落盘后，mooth 自动改写面壳 `main.go`——追加 import 与
   `<domain>.Register(protected)` 调用（插入在 NOTE 锚注释块之后），改写后经 goimports
-  规范化。幂等：重跑（覆盖场景）检测到已挂载即跳过，手改内容零丢失。
+  规范化。幂等：重跑检测到已挂载即跳过，手改内容零丢失。
   默认挂受保护组（fail-secure——域路由整体过 JWT/角色链）；显式公开端点用
   `--public` 旗标挂**公开组 `public`**（同模块命名空间、无 guard——路径如 `/user/order/products`，不落端口根）；挂载后手工调整分组（已挂载
   检测使后续重跑不触碰手改形态）
@@ -46,7 +46,17 @@ modules/order/internal/service/user/product/{service,request,response}.go
 
 openapi 面新域：完整签名鉴权已随 protected 组默认生效；凭证类端点（仅 AppID）域内经 `account.Facade.OpenapiAuthWithoutSign()` 显式组合（「认证域例外」的 openapi 对应物）。
 
-验证：`go test ./... -short`（收尾 go build 已由 mooth 命令内建；archtest 含在测试套内）
+验证：`go test ./... -short`（收尾 build 与 vet 已由 mooth 命令内建；archtest 含在测试套内）
+
+## 重跑与覆盖保护
+
+生成前逐个目标文件与磁盘现状比对：不存在 → 写入；已存在且内容与生成结果相同 →
+跳过（不重写）；已存在但内容不同 → 默认**不覆盖**——拒绝先于任何写盘（零写盘），
+命令以非零退出码结束并列出这些文件与两条出路：加 `--force` 覆盖（原文件先备份到
+仓根 `.mooth-gen-backup/<时间戳>/`），或手工合并后重跑。交互式终端下逐个询问是否
+覆盖；已同意写入的文件先落盘，此后出错仍照跑收尾编译自检（已写入文件可能与保留的
+手写文件不配套，自检结果如实打印）。`--dry-run` 只打印「将要写入」与「将会冲突」
+两类清单，不创建任何文件或目录。
 
 ## 错误与注意
 

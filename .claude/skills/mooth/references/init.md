@@ -23,7 +23,7 @@ mooth init server-api --source /path/to/template-clone   # 离线（本地模板
 
 克隆 → 剥离模板 `.git` 重立（分支 main）→ 写 `.mooth-origin` 装自基线 →
 `cp storage/config/config.example.toml → config.toml`（本地配置，不入 git）→
-首次提交 → `go build ./...` 编译自检 → 下一步指引。
+首次提交 → `go build ./...` 与 `go vet ./...` 编译自检 → 下一步指引。
 
 ## 要点
 

@@ -7,9 +7,10 @@
 ## 安装三步
 
 ```bash
-# 1. 安装（在模板仓根目录执行；默认拉市场仓最新）
+# 1. 安装（在模板仓根目录执行；缺省装该模块的最新发布版）
 mooth add-module rbac
-#   指定版本：mooth add-module rbac --version <tag>（可用 tag 见市场仓 tag 列表）
+#   指定版本：mooth add-module rbac --version 0.2.0（写法 0.2.0/v0.2.0/rbac/v0.2.0 等价）
+#   装市场仓主干当前内容：mooth add-module rbac --version HEAD
 #   离线/网络不稳：mooth add-module rbac --source /path/to/modules-clone
 
 # 2. 重启服务（装配新模块；首次启动自动建表+超管种子）
@@ -59,6 +60,10 @@ curl -H "Authorization: Bearer <accessToken>" http://127.0.0.1:8001/admin/rbac/p
   可见，管理面 profile 返回 `isSuper: true`（未守护——市场仓域行为）
 - 子管理员：管理面建角色→分配权限点/菜单→用户绑定角色（account 侧
   genre 与 RBAC 角色双轨，授权真相在 RBAC）（未守护——市场仓域行为）
+- 登录闸（装 rbac 后）：持任一启用角色即可登录管理端，登录后无权限的
+  接口返回 403（未守护——市场仓域行为）。`super` 为保留角色名：接口层
+  拒绝删除/停用/改名/新建同名，停用须在数据库直接操作；rbac 的纠正开关
+  打开时，下次启动会自动将其恢复为启用态（详见 modules/rbac/README.md）
 
 ### 数据权限（部门维度）
 
@@ -77,21 +82,32 @@ if !sc.Unrestricted() {
 ### 错误码段
 
 市场模块错误码为 **6 位**（rbac：101000–101999）。自建模块为 5 位
-（mooth 自动分配 11–99 段×1000；10 段为族平台码）——位数即命名空间，天然不冲突（守护测试：`TestEcodeSegmentSynthetic`、`TestModuleEcodeSegmentConsistency`）——位数分区与安装标记绑定对拍。
+（mooth 自动分配 11–99 段×1000——扫描各模块 README 的号段声明取下一空段，
+市场模块的六位声明自动跳过、不占自建段；10 段为族平台码）——位数即命名空间，天然不冲突（守护测试：`TestEcodeSegmentSynthetic`、`TestModuleEcodeSegmentConsistency`）——位数分区与安装标记绑定对拍。
+
+## 模块版本
+
+市场模块有独立于模板仓的版本：版本是市场仓里它自己的 tag（`rbac/v0.2.0`
+形态）。安装与升级缺省取该模块的**最新发布版**，不随市场仓主干漂移；
+`--version HEAD` 才取主干当前内容（模块尚无发布版时的唯一取法）。变更
+记录随模块安装——`modules/rbac/CHANGELOG.md`，升级 `--dry-run` 预演时会
+列出途经各版的变更记录。查看已装模块与有无新版用
+`mooth list-modules --installed`（`mooth doctor` 也会提示可升级）。
 
 ## 模块升级
 
 ```bash
-mooth upgrade-module rbac              # 升级到市场仓默认分支 HEAD
-mooth upgrade-module rbac --version v0.5.0
-mooth upgrade-module rbac --dry-run    # 预演：只看会改什么，不写盘
+mooth upgrade-module rbac              # 缺省升级到该模块的最新发布版
+mooth upgrade-module rbac --version 0.5.0
+mooth upgrade-module rbac --version HEAD   # 升到市场仓主干当前内容
+mooth upgrade-module rbac --dry-run    # 预演：只看会改什么（含目标版本与途经各版变更记录），不写盘
 ```
 
 受守护升级（未守护——mooth 仓域行为）：
 
 - **装时基线对拍**：安装时 mooth 落基线（模块根 `.mooth-install.toml`），
-  升级先本地判脏——树干净才自动执行，任一步失败**恢复升级前状态**
-  （不会留下半装态）
+  升级先本地判脏——相对基线无本地修改才自动执行（有修改须 `--merge`/
+  `--force` 显式表态），任一步失败**恢复升级前状态**（不会留下半装态）
 - **破坏性变更拒绝**：新版本删除/改名模型字段、或改变既有字段类型与
   tag（含 gorm 列名变更）时拒绝升级——须 remove+重装+自行迁移数据
 - **配置值保留**：`[modules.rbac]` 已设键（如 `strict = false`）回放
@@ -103,9 +119,14 @@ mooth upgrade-module rbac --dry-run    # 预演：只看会改什么，不写盘
 
 | 场景 | 出路 |
 |---|---|
-| 保留修改且升级 | `--merge`：git stash 桥接（冲突标记留工作区，用你自己的 git 解决；成功后 mooth 会暂存模块树与清单——`git restore --staged` 可撤销） |
+| 保留修改且升级 | `--merge`：逐文件三方合并——以装时内容为基准，把你的修改合到新版上（基准先在项目 git 历史里按安装基线哈希找，找不到退回市场源已装版本；连续使用 `--merge` 支持）；全程不经 stash、不动 git 暂存区，结果只在工作区 |
 | 只要新版 | `--force` 显式放弃（已提交的修改在 git 历史里可 cherry-pick 捞回） |
 | 只要自己的 | 不升级——装完即归你 |
+
+`--merge` 有冲突时标记留在文件里、基线照常推进，命令以非零退出码结束（解决冲突后
+自行提交）；无法自动合并的文件（如非文本文件）保留本地版并逐个列出。开启了
+`core.autocrlf` 的环境里基准可能按字节对拍不上（安装基线哈希取自市场源工作区字节）
+——遇到时改用 `--force` 升级后手工重放修改。
 
 升级后三步：重启服务（补列）→ 跑 `rbac:sync-permissions`（新路由入库
 权限点）→ 建议提交一次（git 是你的合并底座）。完整契约与旗标见
@@ -142,8 +163,10 @@ mooth list-modules --source /path/to/modules-clone   # 离线/网络不稳
 每个市场模块的 `modules/<name>/.mooth-module.toml` 声明它对模板仓能力的
 依赖（`requires`——「路径:特征串」形态的特征锚）。安装器安装时对拍：
 目标模板仓缺特征（通常是模板版本旧于模块要求）即拒绝安装并给出
-升级模板指引。模块之间互不依赖（架构规则：模块间只准 facade 只读
-查询），所以多模块安装无顺序要求。
+升级模板指引。模块之间互相依赖的部分走对方的 facade 只读查询（如 rbac
+依赖 account 的 facade）——被依赖方若为出厂件（account），则随模板仓
+演进，版本由模板平台保证；成品模块互相依赖的版本约束暂未提供，多模块
+安装顺序上无要求。
 
 ### 安装标记并存
 

@@ -41,11 +41,11 @@ mooth add-job <name> --name <module.action> --spec "*/10 * * * *"
 mooth add-cmd <name> --name <module:action>
 # 模块退役/清单修复（remove 依赖非零会拒绝并列调用方；数据面不碰库）
 mooth remove-module <name>            # 删整树+重生成清单（--dry-run 预演）
-mooth add-module rbac                 # 从市场仓装成品模块（详见 docs/module-market.md）
-mooth upgrade-module rbac             # 升级已装市场模块（判脏+失败恢复；脏树出路 --merge/--force）
+mooth add-module rbac                 # 从市场仓装成品模块（缺省最新发布版；详见 docs/module-market.md）
+mooth upgrade-module rbac             # 升级已装市场模块（缺省升到最新发布版；判脏+失败恢复；判脏文件出路 --merge/--force）
 mooth upgrade-template                # 升级模板平台（三方合并护本地修改；首跑自举建基线，详见 docs/upgrade-template.md）
 mooth regen-manifest                  # 清单损坏/漂移修复（幂等可重跑）
-# mooth 全量用法（十一命令、生成后收尾、验证闭环）见 .claude/skills/mooth/，AI 自动触发或 /mooth
+# mooth 全量用法（全部命令、生成后收尾、验证闭环）见 .claude/skills/mooth/，AI 自动触发或 /mooth
 # 配置
 # 配置文件：storage/config/config.toml
 # 远程配置：./main -conf=https://www.domain.com/app/config.toml
@@ -60,20 +60,20 @@ modules/           → 领域模块（职责分工一级轴）
   account/         → 用户·角色·权限（模板自带）
     userapi/ adminapi/ openapi/   → 面（public，薄：面壳 main.go + 域子包 router+controller）
     internal/{service,core?,model,dao,cache,attr,filter,ecode} → 模块私有
-    internal/middleware/          → 模块中间件（openapi/ 面专属：签名/鉴权；面级件限流/缓存归端口 openapiport 装配）
+    internal/middleware/          → 模块中间件（openapi/ 面专属：签名/鉴权；受保护路由缓存挂鉴权守卫链尾，用户端/管理端公开路由匿名缓存经 registry 面级件挂载；开放面面级件两件：限流归端口 openapiport 装配，幂等键经 registry 由 account 登记）
     facade.go      → IFacade 接口 + var Facade 单例 + 私有实现（跨模块唯一契约：只读查询 + 鉴权组合件工厂）
-  audit/           → 操作审计（模块化范本：平台能力长成域——机制经 registry 面级件反转挂载，身份契约在 shared/audit）
+  audit/           → 操作审计（模块化范本：平台能力长成域——机制经 registry 面级件反转挂载，身份契约在 shared/audit；领域审计事件消费者落库 domain_audit_logs）
     adminapi/                       → 查询面（GET /admin/audit/audits，启动态门控）
     internal/{middleware,model,dao,filter,service} → 采集+异步落库/DDL 权威/查询
   system/          → 系统域（时间/版本等开放面与管理端系统能力；无表纯查询，无码零词条）
   example/         → 示例模块（脚手架范本）
   modules.go       → fwmod.IModule（framework/module 包）切片循环装配，Register + Release 双向闭环（mooth 独占维护，无人手工编辑）
 internal/          → 平台层（零模块 import，守护测试强制；otel SDK 只进 internal/telemetry）
-  bootstrap/ config/ database/ httpserver/ logger/ registry/ mqhelper/ archtest/
+  bootstrap/ config/ database/ httpserver/ logger/ registry/ mqhelper/ secrets/ archtest/
   store/           → 平台持久化 store 子树（failedstore/langstore，gorm 不出平台）
   server/          → 端口与运行器子树（包独立：边界完整 + 管理聚合）
     userport/ adminport/ openapiport/ crontab/ queuer/
-shared/            → 跨领域横切：lang(i18n 机制与通用词条)、health、ecode 通用码、facepath 端口前缀、audit 身份契约（零 gorm）
+shared/            → 跨领域横切：lang(i18n 机制与通用词条)、health、ecode 通用码、facepath 端口前缀、audit 契约（身份/Actor/领域事件 Emit）、events 跨模块事件 topic（零 gorm）
 storage/           → 配置/日志/静态资源
 ```
 

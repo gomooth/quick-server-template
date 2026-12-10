@@ -10,7 +10,7 @@ import (
 
 // 资源回收注册中心
 //
-// 设计：各基础设施组件（Redis/Cache/Locker/Producer 等）在初始化成功后
+// 设计：各基础设施组件（Redis/Cache/Locker/DB/遥测 等）在初始化成功后
 // 调用 RegisterRelease 注册自己的回收函数。进程退出时由 boot 层统一调用
 // Release，按 LIFO 顺序释放（后注册的先释放，符合"上层先关"直觉），
 // 避免连接泄漏和消息丢失。
@@ -24,8 +24,9 @@ var (
 	released           bool
 )
 
-// RegisterRelease 注册一个设施资源回收钩子（Redis/Cache/DB/Producer 等
-// 基础设施）。在进程退出时按 LIFO 顺序调用（后注册的先释放，符合"上层
+// RegisterRelease 注册一个设施资源回收钩子（Redis/Cache/DB/遥测 等
+// 基础设施；消息生产者不经此处——由 mqhelper.ShutdownProducer 在运行器
+// 全停之后、设施释放之前单独关闭）。在进程退出时按 LIFO 顺序调用（后注册的先释放，符合"上层
 // 先关"直觉）。重复注册同一函数会被追加（调用方自行去重）。
 // 在 Release 之后调用属于生命周期倒置的编程错误，将 panic。
 func RegisterRelease(fn func(ctx context.Context) error) {
@@ -78,7 +79,7 @@ func Release(ctx context.Context) error {
 			errs = append(errs, err)
 		}
 	}
-	// 设施级 LIFO：后注册的先释放（通常是上层资源，如 producer；底层 db/redis 最后关）
+	// 设施级 LIFO：后注册的先释放（通常是上层资源，如遥测；底层 db/redis 最后关）
 	for _, hook := range slices.Backward(hooks) {
 		if err := hook(ctx); err != nil {
 			slog.Error("release hook failed", "err", err)

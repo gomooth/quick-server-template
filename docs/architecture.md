@@ -26,7 +26,7 @@
 │   │   ├── seed.go          # 管理员种子（经 registry.BootHook 挂载）
 │   │   ├── migrate.go       # 模块迁移闭包（RegisterMigration 登记，模型即 DDL 权威）
 │   │   └── module.go       # (m *module) Register()：三面路由 + 迁移/启动钩子；Release() 配对释放；var Module 出口
-│   ├── audit/               # 操作审计（模块化范本：平台能力长成域——机制经 registry 面级件反转挂载）
+│   ├── audit/               # 操作审计（模块化范本：平台能力长成域——机制经 registry 面级件反转挂载；consumer/ 领域审计事件落库，topic 契约在 shared/events）
 │   ├── system/              # 系统域（开放能力族：openapi times / adminapi versions；无表纯查询，无码零词条）
 │   ├── example/             # 示例模块（脚手架范本：job/command/三引擎消费者/facade 示范）
 │   └── modules.go           # fwmod.IModule（framework/module 包）切片循环装配，Register + Release 双向闭环（mooth 独占维护，无人手工编辑）
@@ -35,7 +35,7 @@
 │   ├── config/              # TOML 解析 + atomic 热重载（Swap/Current）
 │   ├── database/            # RWMutex 连接注册表 + 统一迁移入口（AutoMigrateWithComment）
 │   ├── httpserver/          # 端口共用：Setup 中间件链 / Runner 生命周期壳 / 错误上报
-│   ├── logger/ registry/ mqhelper/ archtest/
+│   ├── logger/ registry/ mqhelper/ secrets/ archtest/
 │   ├── store/               # 平台持久化 store 子树（gorm 不出平台层）
 │   │   ├── failedstore/     # 失败任务/消费落库（job 失败记录）
 │   │   └── langstore/       # 语言包持久化（langs 表）
@@ -89,7 +89,9 @@ import 白名单管「谁能引用谁」；本节管「新包放哪、哪些包�
 > account guard 链尾、读侧 audit 采集中间件），单侧持有即成 Go import 环
 > （account 根包 import helper 装配 guard、audit 面又需 account facade 取
 > guard）。**双向消费的跨模块数据契约归 shared 中立地；单向对外暴露才走
-> facade 根包**。
+> facade 根包**。领域审计事件沿同一落位：发送方是各业务模块（shared/audit.Emit）、
+> 消费方是 audit 模块消费者，topic 名经 shared/events 中立契约包约定——双方只
+> 向下依赖本包，互不 import。
 
 ### 2. 聚合判据：共享抽象才聚合，共享依赖不聚合
 

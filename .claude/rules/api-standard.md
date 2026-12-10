@@ -16,7 +16,7 @@ modules/<模块>/<面>/<域>/                    # 域目录（面侧；生成�
 ```
 
 - 严格按照 `controller -> service -> dao` 三层隔离
-- `controller` 仅负责接收请求参数，封装响应，基础参数校验，以及流程流转
+- `controller` 仅负责接收请求参数，封装响应，基础参数校验，以及流程流转；传给下层的上下文一律用请求自身的 `c.Request.Context()`（生成基线即此形态）
 - `service` 负责业务逻辑实现；能力包（request/response/service 三件套）结构与规则见 [service-standard.md](service-standard.md)
 - 请求参数必须实现 `validator.IValidator` 接口
 
@@ -29,9 +29,9 @@ modules/<模块>/<面>/<域>/                    # 域目录（面侧；生成�
   service 侧 `request_<x>.go` / `response_<x>.go` 同理；③`router.go`
   恒在（Register 是面壳组合锚点，禁止并入其他文件）
 - mooth 相容：gen-api 只写五个固定基线文件、不扫描不清理域目录——
-  `controller_*.go` 等手写生长文件对脚手架不可见；**域一旦手写生长，
-  不再对它重跑 gen-api**（会覆盖基线文件回骨架；路由挂载幂等——面壳
-  已挂载检测使命重跑不触碰手改接线形态）
+  `controller_*.go` 等手写生长文件对脚手架不可见；重跑 gen-api 默认
+  不覆盖与生成结果不同的文件（拒绝先于写盘、非零退出码列明出路；确需
+  回骨架加 `--force`，覆盖前原文件备份）；面壳挂载幂等——重跑不触碰手改接线形态
 
 ### 端口选择规则：user / admin / openapi
 
