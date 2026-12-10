@@ -113,6 +113,10 @@ type ProjectConfig struct {
 		// 密钥：jwt 认证等
 		Secret string `toml:"secret"`
 
+		// EncryptionKey 凭证加密密钥，见 docs/configuration.md：32 字节随机数的
+		// base64；留空 = 不启用（凭证相关功能不可用，启动告警）
+		EncryptionKey string `toml:"encryption_key"`
+
 		// pprof 调试服务（默认关闭；启用后仅本机可达，goroutineleak 等运行期诊断）
 		PProfEnabled bool   `toml:"pprof_enabled"`
 		PProfAddr    string `toml:"pprof_addr"` // 默认 127.0.0.1:6060

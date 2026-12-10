@@ -184,6 +184,16 @@ db_connect = "platform"
 开启后本机可访问 `/debug/pprof/`（未守护——启动监听行为），含 Go 1.27 的 `goroutineleak`
 （永久阻塞 goroutine 检测）等运行期诊断端点（守护测试：`TestPProfEndpoints`）。
 
+## 凭证加密
+
+`[app].encryption_key`：32 字节随机数的 base64（生成：`openssl rand -base64 32`），启用平台级凭证加密（AES-256-GCM）。留空 = 不启用：平台照常启动，保存或使用凭证的接口返回「未配置凭证加密密钥」（`secrets.ErrNotConfigured`）——绝不静默退化为明文落库；留空仅启动期告警（守护测试：`TestValidateWarnsOnEmptyEncryptionKey`）。
+
+- 密文带版本前缀（`enc:v1:`），算法换代时递增（未守护）
+- **不支持热重载**（密钥启动期注入 secrets，重载不重新注入——改后须重启）
+- **已有加密数据后请勿更换密钥**：换密钥后已保存的凭证无法解密（GCM 认证失败）
+- 非法密钥（非 base64、解码后非 32 字节）启动即报错（守护测试：`TestInitRejectsInvalidKey`、`TestInitRejectsNon32ByteKey`）
+- 测试进程默认按配置注入（testhelper 步骤 2.1）；依赖「未配置」的用例用 `secrets.ResetForTest()` 显式复位
+
 ## 链路追踪
 
 `[app.trace]`（装配见 `internal/telemetry`；字段注释另见 `config.example.toml`）：
@@ -221,7 +231,7 @@ db_connect = "platform"
 `watch_config_enabled` 的重载是原子整体替换：**可热段**（CORS 白名单、限流/幂等/审计开关、请求体上限、静态资源段——每请求读当前配置的件消费）改后即时生效；**不可热段**（构造期/装配期定型）改后须重启，重载时日志告警「fields requiring restart」列出变更字段（守护测试：`TestConfigReloadEnvChangeWarns`）。新配置段漏登记两表即红（守护测试：`TestHotReloadBoundaryCoversAllSections`）：
 
 - `[app.log]` **整段**（日志级别在 logger 构造期烤进 handler——热改不生效，须重启）
-- `app.env`、`app.id`、`app.secret`、`app.session_mode`、`app.access_token_ttl`、`app.idgen_worker_id`、`app.pprof_*`、`[app.trace]`、`[app.metrics]`、`[app.admin]`
+- `app.env`、`app.id`、`app.secret`、`app.session_mode`、`app.access_token_ttl`、`app.idgen_worker_id`、`app.encryption_key`、`app.pprof_*`、`[app.trace]`、`[app.metrics]`、`[app.admin]`
 - `server.<port>.addr` / `isolation` / `[server.<port>].session` / `[server.<port>].cache`（整段：连接、时长与规则挂载期构造）/ 限流限额 / 幂等窗口
 - `[data.persistent]`、`[data.redis]`、`[data.locker]`、`[data.cache]`（连接构造期）
 - `[consumer]` / `[producer]` 的 engine 与各引擎段（运行器接线期）

@@ -274,7 +274,8 @@ func TestValidate_UnrecognizedEnvWarns(t *testing.T) {
 	for _, env := range []string{"", "dev", "staging"} {
 		cfg := &ProjectConfig{}
 		cfg.App.Env = env
-		cfg.App.Secret = "not-empty" // 免受空 secret 告警干扰（该告警另有专项用例）
+		cfg.App.Secret = "not-empty"        // 免受空 secret 告警干扰（该告警另有专项用例）
+		cfg.App.EncryptionKey = "not-empty" // 免受空 encryption_key 告警干扰
 		warnings, err := cfg.validate()
 		require.NoError(t, err, "env=%q 未识别取值只告警不报错", env)
 		require.Len(t, warnings, 1, "env=%q 未识别取值应恰有一条告警, got: %+v", env, warnings)
@@ -285,7 +286,8 @@ func TestValidate_UnrecognizedEnvWarns(t *testing.T) {
 	for _, env := range []string{"prod", "production", "local", "localhost", "test", "qa"} {
 		cfg := &ProjectConfig{}
 		cfg.App.Env = env
-		cfg.App.Secret = "not-empty" // 免受空 secret 告警干扰（该告警另有专项用例）
+		cfg.App.Secret = "not-empty"        // 免受空 secret 告警干扰（该告警另有专项用例）
+		cfg.App.EncryptionKey = "not-empty" // 免受空 encryption_key 告警干扰
 		warnings, err := cfg.validate()
 		require.NoError(t, err, "env=%q 合法取值不应报错", env)
 		assert.Empty(t, warnings, "env=%q 合法取值不应告警, got: %+v", env, warnings)
@@ -404,6 +406,7 @@ ip_per_minute = 1
 		"config contains unrecognized keys (ignored)",
 		`[app].env = "devn" is not a recognized value, treated as production (legal: prod, production, local, localhost, test, qa)`,
 		"[app].secret 为空：JWT 无法签发，登录会失败——请设置 [app].secret 后重启",
+		"[app].encryption_key 为空：凭证相关功能不可用——请设置 [app].encryption_key 后重启（留空 = 不启用）",
 		"[app.trace] enabled but sample_ratio unset (0.0) — all spans dropped; set sample_ratio = 1.0 to sample all",
 	}, messages)
 
@@ -538,5 +541,30 @@ func TestValidateWarnsOnEmptySecret(t *testing.T) {
 	require.NoError(t, err, "非空 secret 的配置应通过校验")
 	for _, w := range warnings {
 		assert.NotContains(t, w.Message, "secret 为空", "非空 secret 不应告警")
+	}
+}
+
+// TestValidateWarnsOnEmptyEncryptionKey 空 [app].encryption_key 的早期暴露：
+// 配置照常通过校验（留空 = 不启用凭证加密，不报错），但校验期返回告警；
+// encryption_key 非空时不告警。
+func TestValidateWarnsOnEmptyEncryptionKey(t *testing.T) {
+	cfg := &ProjectConfig{}
+	cfg.App.Secret = "not-empty" // 免受空 secret 告警干扰（该告警另有专项用例）
+	warnings, err := cfg.validate()
+	require.NoError(t, err, "空 encryption_key 不应使校验失败")
+	var found bool
+	for _, w := range warnings {
+		if strings.Contains(w.Message, "encryption_key") && strings.Contains(w.Message, "凭证") {
+			found = true
+			assert.NotEmpty(t, w.Keys, "空 encryption_key 告警应点名配置键")
+		}
+	}
+	assert.True(t, found, "空 encryption_key 应产生告警，got: %+v", warnings)
+
+	cfg.App.EncryptionKey = "not-empty"
+	warnings, err = cfg.validate()
+	require.NoError(t, err, "非空 encryption_key 的配置应通过校验")
+	for _, w := range warnings {
+		assert.NotContains(t, w.Message, "encryption_key 为空", "非空 encryption_key 不应告警")
 	}
 }

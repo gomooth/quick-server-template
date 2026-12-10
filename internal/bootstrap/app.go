@@ -16,6 +16,7 @@ import (
 	"server-api/internal/global"
 	"server-api/internal/mqhelper"
 	"server-api/internal/registry"
+	"server-api/internal/secrets"
 	"server-api/internal/server/adminport"
 	"server-api/internal/server/crontab"
 	"server-api/internal/server/openapiport"
@@ -46,6 +47,11 @@ func initialize(cnf Param, localname string) error {
 	// idgen_worker_id——见 docs/configuration.md）
 	if err := global.InitIDGen(global.Config().App.IDGenWorkerID); err != nil {
 		return fmt.Errorf("init idgen failed: %w", err)
+	}
+
+	// 初始化凭证加密（[app].encryption_key；留空 = 不启用，非法密钥启动即报）
+	if err := secrets.Init(global.Config().App.EncryptionKey); err != nil {
+		return fmt.Errorf("init secrets failed: %w", err)
 	}
 
 	// 初始化链路追踪（DB 之前：gorm/redis 的 span 插件需 provider 先就位；

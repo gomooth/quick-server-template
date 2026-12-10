@@ -193,6 +193,16 @@ func (cnf *ProjectConfig) validate() ([]Warning, error) {
 		})
 	}
 
+	// 凭证加密密钥为空同样是告警而非报错：留空 = 不启用，凭证相关功能
+	// 不可用（secrets.Encrypt / Decrypt 返回 ErrNotConfigured）——启动期暴露，
+	// 免得到首次保存凭证时才发现
+	if cnf.App.EncryptionKey == "" {
+		warnings = append(warnings, Warning{
+			Message: "[app].encryption_key 为空：凭证相关功能不可用——请设置 [app].encryption_key 后重启（留空 = 不启用）",
+			Keys:    []string{"app.encryption_key"},
+		})
+	}
+
 	// 链路采样率缺省零值显式告警（sample_ratio 缺省 0.0=全丢弃——enabled
 	// 漏配 ratio 即静默无 span，排障盲区；不报错：保留理论上有意全丢的场景）
 	if cnf.App.Trace.Enabled && cnf.App.Trace.SampleRatio <= 0 {
