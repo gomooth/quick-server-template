@@ -61,7 +61,8 @@ func seedAdmin(db *gorm.DB, account, password string) error {
 	// 管理员从未创建——显式告警（静默无操作会吞掉配置漂移，仅日志可循）
 	if admin.Account != account {
 		slog.Warn("seed admin: id=1 occupied by other account, configured admin not created",
-			"configured", account, "occupied_by", admin.Account)
+			"configured", account, "occupied_by", admin.Account,
+			"hint", "处置办法见 rbac 模块文档")
 	}
 
 	// 管理员角色

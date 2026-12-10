@@ -101,6 +101,7 @@ func dropPGProbes(t *testing.T, db *gorm.DB) {
 		"upd_probe_pg_test",
 		"upd_probe_pg_no_time_test",
 		"upd_probe_pg_no_pk_test",
+		"upd_probe_pg_id1_test",
 	} {
 		require.NoError(t, db.Exec(`DROP TABLE IF EXISTS "`+tbl+`" CASCADE`).Error)
 	}
@@ -200,36 +201,36 @@ func TestAutoMigratePostgreSQLUpdatedAtTrigger(t *testing.T) {
 
 	row := pgProbe{Title: "x"}
 	require.NoError(t, db.Create(&row).Error)
-	require.EqualValues(t, 1, row.ID)
+	require.EqualValues(t, 2, row.ID, "迁移后空表首个自增 id 应为 2（id 1 保留）")
 
 	var before time.Time
-	require.NoError(t, db.Raw(`SELECT updated_at FROM upd_probe_pg_test WHERE id = 1`).Scan(&before).Error)
+	require.NoError(t, db.Raw(`SELECT updated_at FROM upd_probe_pg_test WHERE id = 2`).Scan(&before).Error)
 
 	time.Sleep(20 * time.Millisecond)
-	require.NoError(t, db.Exec(`UPDATE upd_probe_pg_test SET title = 'y' WHERE id = 1`).Error)
+	require.NoError(t, db.Exec(`UPDATE upd_probe_pg_test SET title = 'y' WHERE id = 2`).Error)
 
 	var afterBare time.Time
-	require.NoError(t, db.Raw(`SELECT updated_at FROM upd_probe_pg_test WHERE id = 1`).Scan(&afterBare).Error)
+	require.NoError(t, db.Raw(`SELECT updated_at FROM upd_probe_pg_test WHERE id = 2`).Scan(&afterBare).Error)
 	assert.True(t, afterBare.After(before), "裸 SQL 修改字段后 updated_at 应自动前进")
 
 	time.Sleep(100 * time.Millisecond)
-	require.NoError(t, db.Exec(`UPDATE upd_probe_pg_test SET title = 'y' WHERE id = 1`).Error)
+	require.NoError(t, db.Exec(`UPDATE upd_probe_pg_test SET title = 'y' WHERE id = 2`).Error)
 
 	var afterNoop time.Time
-	require.NoError(t, db.Raw(`SELECT updated_at FROM upd_probe_pg_test WHERE id = 1`).Scan(&afterNoop).Error)
+	require.NoError(t, db.Raw(`SELECT updated_at FROM upd_probe_pg_test WHERE id = 2`).Scan(&afterNoop).Error)
 	assert.True(t, afterNoop.Equal(afterBare), "裸 SQL 未变更任何字段时 updated_at 应保持不变")
 
 	fixed := time.Date(2020, 1, 1, 0, 0, 0, 0, time.UTC)
-	require.NoError(t, db.Exec(`UPDATE upd_probe_pg_test SET updated_at = ? WHERE id = 1`, fixed).Error)
+	require.NoError(t, db.Exec(`UPDATE upd_probe_pg_test SET updated_at = ? WHERE id = 2`, fixed).Error)
 
 	var afterManual time.Time
-	require.NoError(t, db.Raw(`SELECT updated_at FROM upd_probe_pg_test WHERE id = 1`).Scan(&afterManual).Error)
+	require.NoError(t, db.Raw(`SELECT updated_at FROM upd_probe_pg_test WHERE id = 2`).Scan(&afterManual).Error)
 	assert.True(t, afterManual.Equal(fixed), "显式指定 updated_at 时触发器不应覆盖")
 
-	require.NoError(t, db.Model(&pgProbe{}).Where("id = ?", 1).Update("title", "g").Error)
+	require.NoError(t, db.Model(&pgProbe{}).Where("id = ?", 2).Update("title", "g").Error)
 
 	var afterGorm time.Time
-	require.NoError(t, db.Raw(`SELECT updated_at FROM upd_probe_pg_test WHERE id = 1`).Scan(&afterGorm).Error)
+	require.NoError(t, db.Raw(`SELECT updated_at FROM upd_probe_pg_test WHERE id = 2`).Scan(&afterGorm).Error)
 	assert.True(t, afterGorm.After(fixed), "gorm 更新字段后 updated_at 应晚于此前固定值")
 }
 
@@ -246,19 +247,21 @@ func TestAutoMigratePostgreSQLAlignsSequence(t *testing.T) {
 	require.NoError(t, database.AutoMigrateWithComment(db, &pgProbe{}, "探针表"))
 	first := pgProbe{Title: "first"}
 	require.NoError(t, db.Create(&first).Error)
-	assert.EqualValues(t, 1, first.ID)
+	assert.EqualValues(t, 2, first.ID, "空表迁移后首个自增 id 应为 2（id 1 保留）")
 
+	// 删表重建后：显式主键 1 落库不推进序列，迁移的对齐把下一条推回 max+1
 	require.NoError(t, db.Exec(`DROP TABLE IF EXISTS "upd_probe_pg_test" CASCADE`).Error)
 	require.NoError(t, database.AutoMigrateWithComment(db, &pgProbe{}, "探针表"))
 
 	require.NoError(t, db.Create(&pgProbe{ID: 1, Title: "seed"}).Error)
-	err := db.Create(&pgProbe{Title: "clash"}).Error
-	require.Error(t, err, "序列未对齐时下一条自增应撞显式主键")
+	next := pgProbe{Title: "auto"}
+	require.NoError(t, db.Create(&next).Error)
+	assert.EqualValues(t, 2, next.ID, "空表自增起点为 2，显式 id=1 不占用自增位")
 
 	require.NoError(t, database.AutoMigrateWithComment(db, &pgProbe{}, "探针表"))
-	next := pgProbe{Title: "after-align"}
-	require.NoError(t, db.Create(&next).Error)
-	assert.EqualValues(t, 2, next.ID, "迁移对齐序列后下一条自增应从 2 开始")
+	after := pgProbe{Title: "after-align"}
+	require.NoError(t, db.Create(&after).Error)
+	assert.EqualValues(t, 3, after.ID, "迁移对齐序列后下一条自增应为最大 id + 1")
 }
 
 func TestAlignSequencePostgreSQL(t *testing.T) {
@@ -275,6 +278,36 @@ func TestAlignSequencePostgreSQL(t *testing.T) {
 	assert.EqualValues(t, 10, next.ID, "下一次自增应为最大 id + 1")
 
 	assert.NoError(t, database.AlignSequence(db, &pgProbeNoPK{}), "无主键模型应无操作")
+}
+
+// id1Probe 用户表等价的探针（uint 自增主键），验证迁移后空表首个自增 id
+// 为 2——真实 users 表归 account 模块（平台测试不 import 模块），自增起点
+// 语义按模型逐表生效，探针同构可代。
+type id1Probe struct {
+	ID    uint   `gorm:"primaryKey"`
+	Title string `gorm:"size:32"`
+}
+
+func (*id1Probe) TableName() string { return "upd_probe_pg_id1_test" }
+
+// 迁移后空表首个自增 id 为 2（id 1 保留给种子管理员）；显式写入 id=1 后
+// AlignSequence 下一条回到 max+1，后续自增不再撞主键。
+func TestAutoMigratePostgreSQLReservesFirstID(t *testing.T) {
+	db := pgTestDB(t)
+
+	require.NoError(t, database.AutoMigrateWithComment(db, &id1Probe{}, "id 保留探针"))
+	first := id1Probe{Title: "first"}
+	require.NoError(t, db.Create(&first).Error)
+	assert.EqualValues(t, 2, first.ID, "迁移后空表首个自增 id 应为 2")
+
+	require.NoError(t, db.Migrator().DropTable(&id1Probe{}))
+	require.NoError(t, database.AutoMigrateWithComment(db, &id1Probe{}, "id 保留探针"))
+	require.NoError(t, db.Exec(`INSERT INTO upd_probe_pg_id1_test (id, title) VALUES (1, 'seed')`).Error)
+	require.NoError(t, database.AlignSequence(db, &id1Probe{}))
+
+	after := id1Probe{Title: "after"}
+	require.NoError(t, db.Create(&after).Error)
+	assert.EqualValues(t, 2, after.ID, "显式 id=1 后对齐序列，下一条自增应为 2")
 }
 
 func TestAlignSequenceNonPostgreSQLNoop(t *testing.T) {

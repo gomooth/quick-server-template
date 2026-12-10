@@ -107,6 +107,8 @@ func (manager) CloseAll() error                          { return CloseAll() }
 // AutoMigrateWithComment 按方言落表注释与时间列补丁：MySQL 建表语句带
 // COMMENT 表选项 + 时间列 DDL 补丁；PostgreSQL 建表后 COMMENT ON TABLE +
 // 自增序列对齐 + updated_at 触发器，列注释由驱动原生发出；其余驱动只建表。
+// 三种数据库统一把空表的自增起点抬到 2（id 1 保留给种子管理员；非空表不动，
+// 存量库 id 1 被占用的告警由种子链路负责）。
 // 迁移期禁用关联外键创建（模板规则：禁止外键约束，引用外部表 id 做软约束）——
 // 模型 has-many tag 不再让迁移器生成 FOREIGN KEY；连接层 Config 由共享包
 // dbutil 构造、未暴露该开关，故在统一迁移入口复制实例覆盖（只影响迁移会话）。
@@ -115,6 +117,9 @@ func AutoMigrateWithComment(db *gorm.DB, model any, comment string) error {
 	switch dialectName(mdb) {
 	case "mysql":
 		if err := mdb.Set("gorm:table_options", fmt.Sprintf("COMMENT='%s'", comment)).AutoMigrate(model); err != nil {
+			return err
+		}
+		if err := reserveAutoIncrementMySQL(mdb, model); err != nil {
 			return err
 		}
 	case "postgres":
@@ -130,6 +135,11 @@ func AutoMigrateWithComment(db *gorm.DB, model any, comment string) error {
 	default:
 		if err := mdb.AutoMigrate(model); err != nil {
 			return err
+		}
+		if dialectName(mdb) == "sqlite" {
+			if err := reserveAutoIncrementSQLite(mdb, model); err != nil {
+				return err
+			}
 		}
 	}
 	return patchTimeColumns(mdb, model)
@@ -159,7 +169,7 @@ func dialectName(db *gorm.DB) string {
 }
 
 // AlignSequence 方言感知的自增主键序列对齐入口：PostgreSQL 上把自增主键序列
-// 对齐到「当前最大 id + 1」（空表复位到 1），MySQL/sqlite 等其余方言无操作。
+// 对齐到「当前最大 id + 1」（空表复位到 2，id 1 保留），MySQL/sqlite 等其余方言无操作。
 // 供显式主键写入方（如种子数据落库）在写入后调用，防止后续自增插入撞主键。
 func AlignSequence(db *gorm.DB, model any) error {
 	if dialectName(db) != "postgres" {

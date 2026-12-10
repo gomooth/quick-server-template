@@ -117,7 +117,8 @@ func patchTimeColumnsPostgreSQL(db *gorm.DB, model any) error {
 	return nil
 }
 
-// alignSequencePostgreSQL 把自增主键序列对齐到「当前最大 id + 1」（空表复位到 1）。
+// alignSequencePostgreSQL 把自增主键序列对齐到「当前最大 id + 1」（空表复位到 2——
+// id 1 保留给种子管理员，迁移层保证新建表的自增起点不小于 2）。
 // 表名实参带双引号防止大小写折叠，列名实参不带引号以匹配 pg_get_serial_sequence 语义。
 func alignSequencePostgreSQL(db *gorm.DB, model any) error {
 	s, err := parseModel(db, model)
@@ -130,7 +131,7 @@ func alignSequencePostgreSQL(db *gorm.DB, model any) error {
 	}
 
 	table := `"` + strings.ReplaceAll(s.Table, `"`, `""`) + `"`
-	if err := db.Exec("SELECT setval(pg_get_serial_sequence(?, ?), COALESCE((SELECT MAX(?) FROM ?), 0) + 1, false)",
+	if err := db.Exec("SELECT setval(pg_get_serial_sequence(?, ?), COALESCE((SELECT MAX(?) FROM ?), 1) + 1, false)",
 		table, pk.DBName, clause.Column{Name: pk.DBName}, clause.Table{Name: s.Table}).Error; err != nil {
 		return fmt.Errorf("align sequence %s failed: %w", s.Table, err)
 	}
