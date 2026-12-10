@@ -29,7 +29,8 @@ import (
 // Register 相位登记的角色校验件按注册序全部挂载、任一拒绝即止（登记非空时出厂默认
 // 不叠加；注入位契约见 internal/registry RegisterAdminRoleCheck）。
 // 身份注入为审计中间件写入操作者身份（sharedaudit.IdentityKey——模块→模块
-// 的解耦键，平台侧不 import 模块）；链尾缓存件在鉴权与身份注入之后：
+// 的解耦键，平台侧不 import 模块），并把同一操作者以 sharedaudit.Actor 注入请求
+// ctx；链尾缓存件在鉴权与身份注入之后：
 // 未登录/无权限请求到不了缓存，命中回放时审计身份已就绪。
 func AdminGuard() []gin.HandlerFunc {
 	if SessionMode() == SessionModeStateful {
@@ -151,6 +152,8 @@ func faceGuard(face string) gin.HandlerFunc {
 // 与复析失败同语义）。审计中间件在后置采集阶段读取该键取操作者身份。
 // Role 取最强角色（genre 最大）：管理员常持 roles=[user,super]，取首个
 // 会把管理操作记成 user。
+// 同一操作者另以 sharedaudit.Actor 注入请求 ctx：HTTP 级采集读 gin context
+// 键，业务 service 在请求内读 ctx（领域审计事件 Emit 的缺省操作者来源）。
 func auditIdentitySetter() gin.HandlerFunc {
 	return func(c *gin.Context) {
 		user := UserFromContext(c)
@@ -170,5 +173,10 @@ func auditIdentitySetter() gin.HandlerFunc {
 			Account: user.Account,
 			Role:    role,
 		})
+		c.Request = c.Request.WithContext(sharedaudit.WithActor(c.Request.Context(), sharedaudit.Actor{
+			UserID:  user.ID,
+			Account: user.Account,
+			IP:      c.ClientIP(),
+		}))
 	}
 }

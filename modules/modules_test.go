@@ -8,6 +8,7 @@ import (
 
 	"server-api/internal/global"
 	"server-api/internal/registry"
+	sharedevents "server-api/shared/events"
 )
 
 // TestRegisterAllWiresRegistry 装配清单登记态完整性（模块级——清单内每个
@@ -35,7 +36,18 @@ func TestRegisterAllWiresRegistry(t *testing.T) {
 	if _, ok := registry.CommandByName("lang:reload"); !ok {
 		t.Error("平台命令 lang:reload 应已登记（sharedlang.RegisterCommands）")
 	}
-	assert.NotEmpty(t, registry.Consumers(), "消费者登记应为非空（example redis）")
+	assert.NotEmpty(t, registry.Consumers(), "消费者登记应为非空（example redis + audit 领域审计）")
+	assert.Contains(t,
+		[]string{func() string {
+			for _, c := range registry.Consumers() {
+				if c.Topic == sharedevents.TopicAuditDomain {
+					return c.Topic
+				}
+			}
+			return ""
+		}()},
+		sharedevents.TopicAuditDomain,
+		"audit 模块应登记领域审计事件消费者（topic audit.domain）")
 
 	// 启动钩子（account 管理员种子）
 	require.NotEmpty(t, registry.BootHooks(), "启动钩子应为非空（account 管理员种子）")
