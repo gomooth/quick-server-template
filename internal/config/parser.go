@@ -183,6 +183,16 @@ func (cnf *ProjectConfig) validate() ([]Warning, error) {
 		return nil, xerror.Errorf("[app].secret 为出厂默认值——生产环境必须更换（默认值随模板公开，未更换即可伪造凭证）")
 	}
 
+	// 空 secret 早期暴露（告警而非报错：最小测试配置可以不带 secret，报错会
+	// 波及大量用例）：空 secret 能通过启动期的其余全部检查，进程看似健康，
+	// 直到首次登录签发 JWT 时才失败
+	if cnf.App.Secret == "" {
+		warnings = append(warnings, Warning{
+			Message: "[app].secret 为空：JWT 无法签发，登录会失败——请设置 [app].secret 后重启",
+			Keys:    []string{"app.secret"},
+		})
+	}
+
 	// 链路采样率缺省零值显式告警（sample_ratio 缺省 0.0=全丢弃——enabled
 	// 漏配 ratio 即静默无 span，排障盲区；不报错：保留理论上有意全丢的场景）
 	if cnf.App.Trace.Enabled && cnf.App.Trace.SampleRatio <= 0 {

@@ -274,6 +274,7 @@ func TestValidate_UnrecognizedEnvWarns(t *testing.T) {
 	for _, env := range []string{"", "dev", "staging"} {
 		cfg := &ProjectConfig{}
 		cfg.App.Env = env
+		cfg.App.Secret = "not-empty" // 免受空 secret 告警干扰（该告警另有专项用例）
 		warnings, err := cfg.validate()
 		require.NoError(t, err, "env=%q 未识别取值只告警不报错", env)
 		require.Len(t, warnings, 1, "env=%q 未识别取值应恰有一条告警, got: %+v", env, warnings)
@@ -284,6 +285,7 @@ func TestValidate_UnrecognizedEnvWarns(t *testing.T) {
 	for _, env := range []string{"prod", "production", "local", "localhost", "test", "qa"} {
 		cfg := &ProjectConfig{}
 		cfg.App.Env = env
+		cfg.App.Secret = "not-empty" // 免受空 secret 告警干扰（该告警另有专项用例）
 		warnings, err := cfg.validate()
 		require.NoError(t, err, "env=%q 合法取值不应报错", env)
 		assert.Empty(t, warnings, "env=%q 合法取值不应告警, got: %+v", env, warnings)
@@ -401,6 +403,7 @@ ip_per_minute = 1
 	assert.Equal(t, []string{
 		"config contains unrecognized keys (ignored)",
 		`[app].env = "devn" is not a recognized value, treated as production (legal: prod, production, local, localhost, test, qa)`,
+		"[app].secret 为空：JWT 无法签发，登录会失败——请设置 [app].secret 后重启",
 		"[app.trace] enabled but sample_ratio unset (0.0) — all spans dropped; set sample_ratio = 1.0 to sample all",
 	}, messages)
 
@@ -511,4 +514,29 @@ func TestValidateHTTPCacheRules(t *testing.T) {
 	_, err = cfgWithRule("openapi", HTTPCacheRule{Path: "/x", ByUser: &falseVal}).validate()
 	require.Error(t, err, "openapi 端口不支持 by_user = false")
 	assert.Contains(t, err.Error(), "[server.openapi].cache.rules[0].by_user")
+}
+
+// TestValidateWarnsOnEmptySecret 空 secret 的早期暴露：[app].secret 为空时配置
+// 照常通过校验（不报错——最小测试配置可以不带 secret，报错会波及大量用例），
+// 但校验期返回告警，文案说明 JWT 无法签发、登录会失败；secret 非空时不告警。
+func TestValidateWarnsOnEmptySecret(t *testing.T) {
+	cfg := &ProjectConfig{} // App.Secret 零值 = 空
+	warnings, err := cfg.validate()
+	require.NoError(t, err, "空 secret 不应使校验失败")
+	var found bool
+	for _, w := range warnings {
+		if strings.Contains(w.Message, "secret") &&
+			strings.Contains(w.Message, "JWT") && strings.Contains(w.Message, "登录") {
+			found = true
+			assert.NotEmpty(t, w.Keys, "空 secret 告警应点名配置键")
+		}
+	}
+	assert.True(t, found, "空 secret 应产生告警，got: %+v", warnings)
+
+	cfg.App.Secret = "not-empty"
+	warnings, err = cfg.validate()
+	require.NoError(t, err, "非空 secret 的配置应通过校验")
+	for _, w := range warnings {
+		assert.NotContains(t, w.Message, "secret 为空", "非空 secret 不应告警")
+	}
 }
