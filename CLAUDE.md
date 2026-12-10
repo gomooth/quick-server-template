@@ -5,7 +5,7 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 ## 项目概述
 
 基于 Go 的**领域模块化单体** monorepo 模板（Gin 框架）：平台层 + 业务模块（`modules/`），
-支持多种运行形态（用户端/管理端/OpenAPI 三个端口、定时任务、消息消费者、一次性命令），
+支持多种运行形态（用户端/管理端/OpenAPI 三个端口、定时任务、消息消费者、后台 worker、一次性命令），
 端口可同进程也可分进程部署（部署决策而非架构决策）。
 
 ## 常用命令
@@ -25,6 +25,7 @@ make hooks                    # 启用 pre-commit 本地闸（可选，一次性
 ./main -mode=openapi          # 只启动三方开放面（:8002）
 ./main -mode=cronjob          # 只启动定时任务
 ./main -mode=consumer         # 只启动消息消费者
+./main -mode=worker           # 后台 worker（定时任务+消息消费，分进程部署的异步合一形态）
 ./main -mode=cmd -cmd.name=example-simple          # 执行一次性命令
 ./main -mode=cmd -cmd.name=example-simple -cmd.args=key1:value1
 ./main -version               # 查看版本

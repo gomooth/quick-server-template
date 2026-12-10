@@ -34,7 +34,10 @@ WantedBy=multi-user.target
 ExecStart=/opt/server-api/main -mode=user     # 用户端实例
 ExecStart=/opt/server-api/main -mode=admin    # 管理端实例（仅内网暴露）
 ExecStart=/opt/server-api/main -mode=openapi  # 三方开放面实例
+ExecStart=/opt/server-api/main -mode=worker   # 后台任务实例（定时任务+消息消费合一）
 ```
+
+运行形态 `-mode`：`all`（缺省，全部）/ `user` / `admin` / `openapi` / `cronjob`（别名 `cron`/`job`）/ `consumer` / `worker`（cronjob+consumer 合跑）/ `cmd`（别名 `command`，一次性命令）。模块可登记「形态作用域启动钩子」：只属于某一形态的启动职责（如常驻同步器只随 api 进程）经 `registry.RegisterBootHookScoped` 按形态登记，其余进程不执行；全形态都要跑的启动职责仍走普通启动钩子。形态名区分大小写（`ALL`、`Worker` 非法值启动即报，与装配 switch 的 fatal 同语义）。
 
 ## Docker 部署
 

@@ -23,6 +23,34 @@ const (
 	PortOpenAPI Port = "openapi" // 三方开放面
 )
 
+// Scope 形态作用域启动钩子的作用域名（RegisterBootHookScoped / BootHooksScoped），
+// 取值即运行形态名：同一镜像分进程部署时，只属于某一形态的启动职责按此归组。
+const (
+	ScopeUser     = "user"     // 用户端进程
+	ScopeAdmin    = "admin"    // 管理端进程
+	ScopeOpenAPI  = "openapi"  // 三方开放面进程
+	ScopeCronjob  = "cronjob"  // 定时任务进程
+	ScopeConsumer = "consumer" // 消息消费进程
+)
+
+// Mode 运行形态名（-mode 取值）。单形态与其作用域同名；其余为组合形态与别名：
+// all = 全部运行器；worker = 定时任务 + 消息消费；cmd / command = 一次性命令；
+// cron / job = cronjob 的别名。形态 → 运行器的装配在 cmd/server/main.go，形态 →
+// 钩子作用域的映射在 internal/bootstrap/mode.go，两处都引用这组常量。
+const (
+	ModeAll      = "all"
+	ModeUser     = ScopeUser
+	ModeAdmin    = ScopeAdmin
+	ModeOpenAPI  = ScopeOpenAPI
+	ModeCronjob  = ScopeCronjob
+	ModeCron     = "cron"
+	ModeJob      = "job"
+	ModeConsumer = ScopeConsumer
+	ModeWorker   = "worker"
+	ModeCmd      = "cmd"
+	ModeCommand  = "command"
+)
+
 var (
 	mu                sync.Mutex
 	routeSet          = make(map[Port][]func(*gin.Engine))
@@ -31,6 +59,7 @@ var (
 	commands          = make(map[string]Command)
 	mqList            []Consumer
 	bootHooks         []func(ctx context.Context) error
+	scopedBootHooks   []scopedBootHookEntry
 	migrations        []func(ctx context.Context) error
 
 	// adminRoleCheckFactories 管理端守卫角色段注入位（追加；未登记=出厂默认）。
@@ -51,6 +80,7 @@ func ResetForTest() {
 	commands = make(map[string]Command)
 	mqList = nil
 	bootHooks = nil
+	scopedBootHooks = nil
 	migrations = nil
 	adminRoleCheckFactories = nil
 	adminLoginGates = nil
@@ -119,6 +149,44 @@ func BootHooks() []func(ctx context.Context) error {
 	mu.Lock()
 	defer mu.Unlock()
 	return bootHooks
+}
+
+// scopedBootHookEntry 形态作用域启动钩子登记项：scope=运行形态名，fn=钩子。
+type scopedBootHookEntry struct {
+	scope string
+	fn    func(ctx context.Context) error
+}
+
+// RegisterBootHookScoped 登记形态作用域启动钩子：执行时机同 RegisterBootHook
+// （基础设施初始化与迁移完成后），但只在作用域属于本进程运行形态时才跑。
+// scope 取形态作用域名（ScopeUser / ScopeAdmin / ScopeOpenAPI / ScopeCronjob /
+// ScopeConsumer），本进程的作用域集合由 bootstrap 按 -mode 映射（modeScopes）。
+// 用途：同一镜像分进程部署时，只属于某一形态的启动职责（如常驻同步器只随
+// api 进程）不得在别的进程（如 worker）里启动；全形态都要跑的启动职责仍用
+// RegisterBootHook。scope 不是形态名（如 all、worker、cmd）的钩子没有任何进程
+// 会执行——登记处不校验，调用方按形态名登记。同 scope 多钩子按注册顺序执行；
+// nil 钩子或空 scope 直接返回（不入列）。
+func RegisterBootHookScoped(scope string, fn func(ctx context.Context) error) {
+	if fn == nil || scope == "" {
+		return
+	}
+	mu.Lock()
+	defer mu.Unlock()
+	scopedBootHooks = append(scopedBootHooks, scopedBootHookEntry{scope: scope, fn: fn})
+}
+
+// BootHooksScoped 取某作用域的全部启动钩子（注册顺序；未登记的 scope 返回
+// 空）。返回切片为副本，调用方改动不回写注册表。
+func BootHooksScoped(scope string) []func(ctx context.Context) error {
+	mu.Lock()
+	defer mu.Unlock()
+	var out []func(ctx context.Context) error
+	for _, h := range scopedBootHooks {
+		if h.scope == scope {
+			out = append(out, h.fn)
+		}
+	}
+	return out
 }
 
 // RegisterMigration 登记迁移钩子：表的所有者（模块或平台 store）声明自己的

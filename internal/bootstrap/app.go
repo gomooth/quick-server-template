@@ -96,6 +96,12 @@ func Boot(cnf Param) error {
 		}
 	}
 
+	// 执行形态作用域启动钩子（全量钩子之后；只跑本进程运行形态的作用域——
+	// 同一镜像分进程部署时，只属于 api 进程的启动职责不进 worker 进程）
+	if err := runScopedBootHooks(ctx, cnf.Mode); err != nil {
+		return failRelease(err)
+	}
+
 	// 初始化语言包
 	if err := lang.Init(ctx); nil != err {
 		return failRelease(xerror.Wrap(err, "lang init failed"))
