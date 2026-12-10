@@ -144,6 +144,12 @@ func ParseConfig(content []byte) (*ProjectConfig, []Warning, error) {
 	warnings := unrecognizedKeyWarnings(md)
 	warnings = append(warnings, unknownModuleWarnings(&cfg)...)
 
+	// 环境变量覆盖启动必需项（compose / Docker secrets 注入）——先于
+	// validate，校验看到的是最终值；热重载走本入口，同样生效
+	if err := ApplyEnvOverrides(&cfg); err != nil {
+		return nil, nil, err
+	}
+
 	cfgWarnings, err := cfg.validate()
 	if nil != err {
 		return nil, nil, err

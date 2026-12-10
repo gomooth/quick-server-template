@@ -245,13 +245,30 @@ db_connect = "platform"
 
 ## 环境变量
 
-配置以文件为权威，**没有「环境变量 > 配置文件 > 默认值」的通用覆盖机制**（未守护）——仅测试基建认识一个约定变量：
+### 启动必需项覆盖（环境变量 > 配置文件 > 内置默认）
+
+启动必需项支持经环境变量覆盖（compose / Docker secrets 注入，不依赖配置中心）。覆盖变量形如 `<前缀>_<后缀>`：前缀经 `QST_ENV_PREFIX` 指定（去首尾空白，缺省 `QST`）——克隆项目可保留自有品牌的变量名（如 `DEPLOYX_SECRET`），同机多实例也不互扰。解析与热重载同入口生效，覆盖先于校验（校验看到的是最终值）。
+
+| 后缀 | 覆盖目标 | 校验 |
+|---|---|---|
+| `APP_ENV` | `[app].env` | — |
+| `SECRET` | `[app].secret` | — |
+| `ADMIN_ACCOUNT` / `ADMIN_PASSWORD` | `[app.admin]` 初始账号/密码 | — |
+| `IDGEN_WORKER_ID` | `[app].idgen_worker_id` | 0–1023，越界启动报错 |
+| `ENCRYPTION_KEY` | `[app].encryption_key` | — |
+| `DB_DRIVER` / `DB_DSN` | platform 连接的 type / dsn | 连接不存在且有 DSN 时按内置默认追加（缺省 type=mysql）；只给 driver 不追加 |
+| `REDIS_ADDR` / `REDIS_PASSWORD` / `REDIS_DB` | 五处 redis 段（`[data.redis]`、`[data.locker.redis]`、`[data.cache.redis]`、`[consumer.redis]`、`[producer.redis]`） | 库号 ≥0，越界启动报错 |
+
+- **Docker secrets 约定**：任一覆盖变量值为 `file:<路径>` 时读取文件内容并去首尾空白；文件缺失或内容为空均启动报错，不静默成空串（守护测试：`TestResolveSecretFileMissing`、`TestResolveSecretRejectsEmptyFile`、`TestApplyEnvOverridesReadsSecretFile`、`TestApplyEnvOverridesSecretFileMissingErrors`）
+- **非空才覆盖**：未设置、空串或纯空白等价于「不覆盖」（守护测试：`TestApplyEnvOverridesEmptyDoesNotOverride`、`TestApplyEnvOverridesBlankDoesNotOverride`、`TestParseConfigAppliesEnv`、`TestParseConfigAppliesEnvBeforeValidate`）
+
+### 测试与约定变量
 
 ```bash
 export TEST_CONFIG_PATH=/path/to/config.toml   # 仅测试进程生效（testhelper 配置发现优先级之一）
 ```
 
-环境标识（`global.Env()` 的 prod/local/test 判定，驱动 CORS fail-secure、出厂密钥拦截、调试开关、`/endpoint` 挂载等）读 `[app].env` 配置值，不读 `APP_ENV` 环境变量。合法取值（大小写不敏感）：`prod`/`production`=生产、`local`/`localhost`=本地、`test`/`qa`=测试；**只有显式的本地与测试才是非生产**，其余取值（未配置、拼错如 `dev`/`staging`）一律按生产形态处理并在解析时告警，出厂密钥未更换则启动报错（守护测试：`TestEnvClassifies`、`TestEnvClass`、`TestValidate_UnrecognizedEnvWarns`、`TestValidate_DefaultSecretRejectedInProd`）。
+环境标识（`global.Env()` 的 prod/local/test 判定，驱动 CORS fail-secure、出厂密钥拦截、调试开关、`/endpoint` 挂载等）读 `[app].env` 配置值（可经 `<前缀>_APP_ENV` 覆盖）。合法取值（大小写不敏感）：`prod`/`production`=生产、`local`/`localhost`=本地、`test`/`qa`=测试；**只有显式的本地与测试才是非生产**，其余取值（未配置、拼错如 `dev`/`staging`）一律按生产形态处理并在解析时告警，出厂密钥未更换则启动报错（守护测试：`TestEnvClassifies`、`TestValidate_UnrecognizedEnvWarns`、`TestValidate_DefaultSecretRejectedInProd`）。
 
 ## 三个清理/监听开关的交互
 
