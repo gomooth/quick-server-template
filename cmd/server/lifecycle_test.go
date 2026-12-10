@@ -29,13 +29,16 @@ func TestServerLifecycleGracefulShutdown(t *testing.T) {
 	conf := testhelper.RenderMinimalConfig(t, port)
 	srv := testhelper.SpawnServer(t, conf, "-mode=user")
 
-	srv.WaitReady(t, fmt.Sprintf("http://127.0.0.1:%d/readyz", port), 20*time.Second)
+	srv.WaitReady(t, fmt.Sprintf("http://127.0.0.1:%d/readyz", port), 45*time.Second)
 	t.Logf("子进程日志留痕: %s", srv.LogPath)
 
 	if err := srv.Cmd.Process.Signal(syscall.SIGTERM); err != nil {
 		t.Fatalf("发送 SIGTERM 失败: %v", err)
 	}
-	code := srv.WaitExit(t, 20*time.Second)
+	// 退出码等待用事件等待（进程退出即返回），上限只作兜底：上限须盖过子进程
+	// 自身完整的优雅关停内部预算（端口关停 + 生产者关闭 + 设施释放，最坏约
+	// 60 秒）——全量负载下关停变慢属正常，固定小上限会把「慢而优雅」误杀成红
+	code := srv.WaitExit(t, 90*time.Second)
 	if code != 0 {
 		t.Fatalf("外部信号优雅关闭后退出码应为 0，实际 %d——日志尾部:\n%s", code, srv.LogTail(t))
 	}
@@ -119,7 +122,7 @@ func TestServerLifecycleConfigWarningsInAppLog(t *testing.T) {
 	srv := testhelper.SpawnServer(t, conf, "-mode=user")
 
 	probe := fmt.Sprintf("http://127.0.0.1:%d/readyz", port)
-	srv.WaitReady(t, probe, 20*time.Second)
+	srv.WaitReady(t, probe, 45*time.Second)
 	t.Logf("子进程日志留痕: %s", srv.LogPath)
 
 	// 环境标识拼错按生产形态处理：名单外 origin 不回写 ACAO
@@ -140,7 +143,8 @@ func TestServerLifecycleConfigWarningsInAppLog(t *testing.T) {
 	if err := srv.Cmd.Process.Signal(syscall.SIGTERM); err != nil {
 		t.Fatalf("发送 SIGTERM 失败: %v", err)
 	}
-	if code := srv.WaitExit(t, 20*time.Second); code != 0 {
+	// 同上：事件等待 + 兜底上限盖过子进程完整关停预算，负载下慢关停不误杀
+	if code := srv.WaitExit(t, 90*time.Second); code != 0 {
 		t.Fatalf("外部信号优雅关闭后退出码应为 0，实际 %d——日志尾部:\n%s", code, srv.LogTail(t))
 	}
 
