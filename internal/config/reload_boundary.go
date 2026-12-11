@@ -36,6 +36,10 @@ var unhotReloadable = []struct {
 	{"server.user.addr", func(a, b *ProjectConfig) bool { return a.Server.User.Addr == b.Server.User.Addr }},
 	{"server.admin.addr", func(a, b *ProjectConfig) bool { return a.Server.Admin.Addr == b.Server.Admin.Addr }},
 	{"server.openapi.addr", func(a, b *ProjectConfig) bool { return a.Server.OpenAPI.Addr == b.Server.OpenAPI.Addr }},
+	// 端口优雅关停预算在 Runner 构造期定值（重载无人重建端口运行器）
+	{"server.shutdown_timeout", func(a, b *ProjectConfig) bool {
+		return a.Server.ShutdownTimeoutSeconds == b.Server.ShutdownTimeoutSeconds
+	}},
 	{"server.user.isolation", func(a, b *ProjectConfig) bool { return a.Server.User.Isolation == b.Server.User.Isolation }},
 	{"server.admin.isolation", func(a, b *ProjectConfig) bool { return a.Server.Admin.Isolation == b.Server.Admin.Isolation }},
 	{"server.openapi.isolation", func(a, b *ProjectConfig) bool { return a.Server.OpenAPI.Isolation == b.Server.OpenAPI.Isolation }},
