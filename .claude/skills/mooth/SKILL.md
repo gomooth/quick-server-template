@@ -19,7 +19,7 @@ mooth 是本模板配套的代码生成 CLI（独立仓 gomooth/mooth，与模�
 - **上手与排障第一步 `mooth doctor`**（模板仓根执行，只读零写入；`--json` 输出
   稳定 schema 供机器消费）：版本配套 / config 完整性 / 引擎接线 / 编译一次看清，
   fail 时退出码 1。
-- **版本配套权威源 = 仓根 `.mooth-layout`**（`TEMPLATE_LAYOUT_V6`）：mooth 每条
+- **版本配套权威源 = 仓根 `.mooth/layout`**（`TEMPLATE_LAYOUT_V6`）：mooth 每条
   命令前置对拍，漂移在第一秒硬报错并给重装指令；收尾自动依次 `go build ./...`
   与 `go vet ./...`（失败不回滚、指路 doctor）。
 
@@ -49,7 +49,7 @@ mooth 是本模板配套的代码生成 CLI（独立仓 gomooth/mooth，与模�
   依赖非零拒绝删除并列出调用方（先解除引用再退役）；`--dry-run` 预演零写入。
   数据面不碰库：已建表残留需自行 drop；ecode 号段随删除自动释放（README 声明随树消失）。
   引擎接线处置：退役模块是某引擎登记的最后一个使用方时，连带拆除该引擎接线
-  （归属记录在仓根 `.mooth-engines.toml`，随项目入库；还有其他使用方则接线保留）。
+  （归属记录在 `.mooth/engines.toml`，随项目入库；还有其他使用方则接线保留）。
   上手期试错场景推荐「--dry-run 看一眼 → 真删 → new-module 同名重来」。
 - `regen-manifest`：无参数。任何时候可安全重跑；remove 后清单重生成失败时
   （如剩余模块恰为 V3 形态），它就是修复入口——两命令互为救生索。
@@ -111,7 +111,7 @@ go build -C ../mooth -o mooth . && ../mooth/mooth gen-api -c user -m order -d pr
 ## 排障
 
 - mooth 下载/运行报 sumdb 404（goproxy.cn 镜像对新伪版本传播延迟）→ `GONOSUMDB=github.com/gomooth` 前缀重试，属瞬态
-- 子命令不存在 / 生成物 archtest 红 → mooth 与模板版本漂移：`mooth doctor` 对拍（权威源 `.mooth-layout`；第一秒硬报错给重装指令 `go install github.com/gomooth/mooth@latest`）
+- 子命令不存在 / 生成物 archtest 红 → mooth 与模板版本漂移：`mooth doctor` 对拍（权威源 `.mooth/layout`；第一秒硬报错给重装指令 `go install github.com/gomooth/mooth@latest`）
 - 生成代码「不生效」→ gen-api/gen-repo 的挂载与登记已命令内闭环且失败即报错，
   先查命令输出报错（锚缺失/缺面/缺 migrate.go 均有指路）；再查引擎接线后配置切换
 

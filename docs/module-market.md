@@ -146,7 +146,7 @@ mooth list-modules --json          # 机器读（AI/脚本消费，字段稳定�
 mooth list-modules --source /path/to/modules-clone   # 离线/网络不稳
 ```
 
-数据源是市场仓根的 `.mooth-index.toml` 目录索引，并与 `modules/` 树
+数据源是市场仓的 `.mooth/index.toml` 目录索引，并与 `modules/` 树
 双向对拍：树有目录而索引无条目（漏登记）或索引有条目而树无目录
 （索引幻觉）都会红（退出码 1）——发现漂移时去市场仓补索引，别绕过。
 
