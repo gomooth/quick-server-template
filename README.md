@@ -103,9 +103,10 @@ mooth add-cmd order --name order:export
 
 ## AI 辅助开发（随仓出厂）
 
-仓库自带两套 AI 约定资产，clone 即得：
+仓库自带三套 AI 约定资产，clone 即得：
 
 - `.claude/rules/` —— 编码约定（分层聚合 / 命名 / 错误码与词条 / 测试分档等），编辑匹配路径的代码时自动注入上下文（工具行为本体未守护；规则文件的 frontmatter 合法性与路径匹配（守护测试：`TestRulesFrontmatterValid`、`TestRulesPathMatch`））；其他工具用户可直接阅读作约定参考
+- `.claude/CLAUDE.md` —— 平台说明（运行形态、mooth 命令、架构树），随模板升级更新；根 `CLAUDE.md` 与 `.claude/rules/project/` 归项目自己的说明与约定，升级永不触碰
 - `.claude/skills/mooth/` —— mooth 脚手架全量用法（命令族、生成后收尾、验证闭环）
 
 Claude Code 使用者开箱即得上述注入；mooth 命令细节见 [mooth 文档](https://github.com/gomooth/mooth/tree/main/docs)。

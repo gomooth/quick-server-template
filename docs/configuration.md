@@ -187,7 +187,7 @@ db_connect = "platform"
 引擎的连接地址未配置时启动即报错**（如 engine=redis 而 `[consumer.redis].addr` 为
 空——含「未登记任何该引擎消费者」的裸裁剪部署；此前静默跳过的行为已改为显式报错）
 （守护测试：`TestGetProducerNoEngine`、`TestGetProducerWithoutAddrs`、`TestRedisEngineWired`、`TestNonRedisEnginesNotWiredByDefault`）。
-不用某引擎的克隆者裁剪方式见 `docs/mq.md`「装配与裁剪」。
+不用某引擎的裁剪方式见 `docs/mq.md`「装配与裁剪」。
 
 ## pprof 调试服务
 

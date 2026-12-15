@@ -49,7 +49,7 @@ tokenStr, err := tk.ToString(ctx)
 ```
 
 - 密钥来自 `global.Config().App.Secret`（生产环境必须改为强随机值）
-- **会话双窗口（滑动过期）**：`.WithExpiration(helper.SessionAbsoluteTTL)`（绝对上限，到期强制重登）+ `.WithIdleTTL(helper.SessionIdleTTL)`（空闲超时，受保护路由命中即顺延）——两端与 guard 接线配同值（常量在 `helper/jwt_option.go`，克隆者按安全策略调整后重启）
+- **会话双窗口（滑动过期）**：`.WithExpiration(helper.SessionAbsoluteTTL)`（绝对上限，到期强制重登）+ `.WithIdleTTL(helper.SessionIdleTTL)`（空闲超时，受保护路由命中即顺延）——两端与 guard 接线配同值（常量在 `helper/jwt_option.go`，项目按安全策略调整后重启）
 - 凭证头约定：请求侧经 **`Authorization: Bearer <token>`**（标准头，`jwt.AuthorizationValue` 构造）；登录 token 经**响应 body** 返回（`accessToken` 字段，OAuth token 端点惯例），响应侧不占用 Authorization（RFC 9110 定义其为请求头语义）；有状态会话续期走滑动顺延**零回发**（token 恒不变）
 
 ## 中间件（路由组挂载，见各面路由文件）

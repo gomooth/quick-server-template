@@ -27,7 +27,7 @@ mooth 是本模板配套的代码生成 CLI（独立仓 gomooth/mooth，与模�
 
 | 需求 | 命令 |
 |------|------|
-| 从零起新项目（仓外命令，本仓尚不存在时） | `mooth init <目录>`（空目录亦可；`--tag` 钉版、`--branch` 走分支、`--source` 离线；详见 references/init.md） |
+| 从零起新项目（仓外命令，本仓尚不存在时） | `mooth init <目录>`（空目录亦可；不携带模板 CHANGELOG；`--tag` 钉版、`--branch` 走分支、`--source` 离线；详见 references/init.md） |
 | 新领域（新模块树） | `mooth new-module <n> --faces user,admin` |
 | 既有模块加面 | `mooth add-face <n> --face consumer` |
 | 模块加消费者（topic 级） | `mooth add-consumer <m> --topic <topic> [--engine kafka] [--kafka-group <g>]` |
