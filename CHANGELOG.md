@@ -1,6 +1,19 @@
 # Changelog
 
-本文件记录模板仓对外可见的变更。使用者经 `mooth upgrade-template` 升级时，报告会引用此处条目。发版（tag）必附条目，破坏性变更显式标注。
+本文件记录模板仓对外可见的变更，发版（tag）必附条目，破坏性变更显式标注。本文件不随 `mooth init` 进入你的项目；`mooth upgrade-template` 在升级报告里展示两版之间的增量，破坏性变更单列。
+
+## v0.5.3（2026-12-16）
+
+升级通道结构版：mooth 仓根落点收进 `.mooth/` 命名空间（永久双读旧路径，`mooth upgrade-template` 成功时自动迁移存量项目）；`mooth upgrade-template` 引入文件所有权策略——`CHANGELOG.md`、`CLAUDE.md`、`README.md`、`LICENSE.md` 与 `.claude/rules/project/` 归项目所有、升级永不覆盖，`.gitignore` 双边修改先自动三方合并，升级报告展示上游变更记录（破坏性变更单列）；模板 `CLAUDE.md` 一分为二，平台说明归 `.claude/CLAUDE.md`。配套 mooth v0.12.0。
+
+### 破坏性变更
+
+- **仓根 mooth 落点收拢到 `.mooth/`**：`.mooth-origin`、`.mooth-layout`、`.mooth-engines.toml`、升级备份与 gen-api 备份目录全部迁入 `.mooth/`（`.mooth/origin`、`.mooth/layout`、`.mooth/engines.toml`、`.mooth/upgrade/backup/`、`.mooth/gen-backup/`）。存量项目零手工迁移：`mooth upgrade-template` 成功时自动迁入被跟踪文件；旧版 mooth 读不到新布局标记时只告警放行——升级模板后请同步升级 mooth
+- **`CLAUDE.md` 一分为二，`CHANGELOG.md` 不再随 `mooth init` 出生**：平台说明迁入 `.claude/CLAUDE.md`（平台权威，随升级更新），根 `CLAUDE.md` 归项目说明；`CHANGELOG.md`、`README.md`、`LICENSE.md` 与 `.claude/rules/project/` 同为项目权威文件，`mooth upgrade-template` 对它们永不接收、永不复活，模板的变更记录改经升级报告展示。存量项目升级后：根 `CLAUDE.md` 里的平台内容可删除，`CHANGELOG.md` 里的模板版本节可删除
+
+### 配套要求
+
+- mooth ≥ v0.12.0（`.mooth/` 布局、文件所有权策略表、升级报告展示变更记录）
 
 ## v0.5.2（2026-12-11）
 
