@@ -66,6 +66,10 @@ var (
 	adminRoleCheckFactories []func() gin.HandlerFunc
 	// adminLoginGates 管理端登录资格闸注入位（追加；未登记=出厂默认）。
 	adminLoginGates []func(ctx context.Context, userID uint) bool
+	// adminRoleHook 管理端默认角色钩子注入位（单值，后注册覆盖）。
+	adminRoleHook *AdminRoleHook
+	// selfServiceRoutes 本人自助路由登记表（追加去重；授权模块据此放行）。
+	selfServiceRoutes []SelfServiceRoute
 )
 
 // ResetForTest 清空全部注册表（测试专用：进程内复跑重置——
@@ -84,6 +88,8 @@ func ResetForTest() {
 	migrations = nil
 	adminRoleCheckFactories = nil
 	adminLoginGates = nil
+	adminRoleHook = nil
+	selfServiceRoutes = nil
 }
 
 // RegisterAdminRoleCheck 登记管理端守卫的角色校验段实现（模块 Register 相位
@@ -131,6 +137,87 @@ func AdminLoginGates() []func(ctx context.Context, userID uint) bool {
 	gates := make([]func(ctx context.Context, userID uint) bool, len(adminLoginGates))
 	copy(gates, adminLoginGates)
 	return gates
+}
+
+// AdminRoleHook 管理端默认角色钩子：角色模块 Register 相位注入，account 的
+// 自动建号/超管判定链路消费（未登记时调用方走出厂默认——登记即接管、卸载
+// 自动回退）。IsSuper 必填，其余三函数可选（nil 表示无该能力）；实现方查库
+// 失败返回 error、不得 panic、不得慢查询拖垮登录链路。
+type AdminRoleHook struct {
+	// IsSuper 判定用户是否超管（必填，缺失的钩子不予登记）。
+	IsSuper func(ctx context.Context, userID uint) (bool, error)
+	// CheckDefaultRole 判定角色是否默认角色（可选）。
+	CheckDefaultRole func(ctx context.Context, roleID uint) (bool, error)
+	// BindRole 为用户绑定角色（可选）。
+	BindRole func(ctx context.Context, userID, roleID uint) error
+	// FallbackDefaultRoleID 取兜底默认角色 ID（可选）。
+	FallbackDefaultRoleID func(ctx context.Context) (uint, error)
+}
+
+// RegisterAdminRoleHook 登记管理端默认角色钩子（单值注入位：与追加型注入位
+// 不同，后登记覆盖先登记，只认最后一份完整实现）。IsSuper 缺失视为不完整
+// 实现，不登记并告警。
+func RegisterAdminRoleHook(h AdminRoleHook) {
+	if h.IsSuper == nil {
+		slog.Warn("admin role hook missing IsSuper, skip registration")
+		return
+	}
+	mu.Lock()
+	defer mu.Unlock()
+	adminRoleHook = &h
+}
+
+// AdminRoleHookFunc 取管理端默认角色钩子（未登记返回 false，调用方走出厂
+// 默认）。返回结构为副本，改动不回写注册表。
+func AdminRoleHookFunc() (AdminRoleHook, bool) {
+	mu.Lock()
+	defer mu.Unlock()
+	if adminRoleHook == nil {
+		return AdminRoleHook{}, false
+	}
+	return *adminRoleHook, true
+}
+
+// SelfServiceRoute 本人自助路由登记项：Port 为所属端口，Method+Path 是
+// 精确放行键（Path 为含前缀的完整路由模板）。
+type SelfServiceRoute struct {
+	Port   Port
+	Method string
+	Path   string
+}
+
+// RegisterSelfServiceRoute 登记已登录用户的本人自助路由（登出、改密等；
+// 挂载期注入，与路由定义同处求值）。用途：授权模块的权限校验件对已登录用户的
+// 本人自助路由按 method + 路由模板精确放行——这些请求不落角色权限判定。
+// 登记方用与路由注册处同一表达式拼前缀（facepath.Prefix，兼容目录/域名
+// 两种端口隔离）。method 或 path 为空不入列；同一三元组重复登记忽略。
+func RegisterSelfServiceRoute(port Port, method, fullPath string) {
+	if method == "" || fullPath == "" {
+		return
+	}
+	mu.Lock()
+	defer mu.Unlock()
+	r := SelfServiceRoute{Port: port, Method: method, Path: fullPath}
+	for _, got := range selfServiceRoutes {
+		if got == r {
+			return
+		}
+	}
+	selfServiceRoutes = append(selfServiceRoutes, r)
+}
+
+// SelfServiceRoutes 取某端口的本人自助路由（登记序；返回副本，改动不回写
+// 注册表）。未登记返回空。
+func SelfServiceRoutes(port Port) []SelfServiceRoute {
+	mu.Lock()
+	defer mu.Unlock()
+	var out []SelfServiceRoute
+	for _, r := range selfServiceRoutes {
+		if r.Port == port {
+			out = append(out, r)
+		}
+	}
+	return out
 }
 
 // RegisterBootHook 登记启动钩子：在基础设施初始化与迁移完成后执行

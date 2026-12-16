@@ -1,10 +1,13 @@
 package auth
 
 import (
+	"net/http"
+
 	"github.com/gin-gonic/gin"
 	"github.com/gomooth/pkg/http/middleware"
 
 	"server-api/internal/global"
+	"server-api/internal/registry"
 	"server-api/modules/account/internal/helper"
 	accountmw "server-api/modules/account/internal/middleware"
 	"server-api/shared/facepath"
@@ -32,4 +35,10 @@ func Register(router gin.IRouter) {
 		ra2.DELETE("/tokens", api.Logout)
 		ra2.PUT("/passwords", api.ChangePwd)
 	}
+
+	// 登记给授权模块的本人自助路由放行用：与上面路由定义同一表达式、同在
+	// 挂载期求值（隔离模式运行时决定）；重复登记由 registry 去重（挂载闭包
+	// 可被多次调用：测试与权限点同步的临时引擎）
+	registry.RegisterSelfServiceRoute(registry.PortAdmin, http.MethodDelete, facepath.Prefix("admin", "account")+"/auth/tokens")
+	registry.RegisterSelfServiceRoute(registry.PortAdmin, http.MethodPut, facepath.Prefix("admin", "account")+"/auth/passwords")
 }
