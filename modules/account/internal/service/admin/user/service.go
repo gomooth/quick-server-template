@@ -120,7 +120,13 @@ func (s *Service) Create(ctx context.Context, in *CreateRequest) (*Entity, error
 		return nil, xerror.WrapWithXCode(err, ecode.ErrorSavedData)
 	}
 
-	return reloadEntity(ctx, record.ID)
+	entity, err := reloadEntity(ctx, record.ID)
+	if nil != err {
+		return nil, err
+	}
+	emitAudit(ctx, entity.ID, actionUserCreate, nil, entity)
+
+	return entity, nil
 }
 
 // Modify 改用户。防线裁决序（读出目标后、构造变更集前，彼此不可换序）：自
@@ -138,6 +144,9 @@ func (s *Service) Modify(ctx context.Context, id uint, in *ModifyRequest) (*Enti
 	if nil != err {
 		return nil, xerror.WrapWithXCode(err, ecode.ErrorRequestData)
 	}
+
+	// 修改前快照读出即固化，供落库后的领域审计（含改名的原账号）
+	before := toEntity(record)
 
 	actor, ok := sharedaudit.ActorFrom(ctx)
 	// 无操作者身份时无法判定是否自禁用，按 fail-secure 一律拒绝
@@ -220,7 +229,13 @@ func (s *Service) Modify(ctx context.Context, id uint, in *ModifyRequest) (*Enti
 		helper.UnblockAdminUser(ctx, id)
 	}
 
-	return reloadEntity(ctx, id)
+	entity, err := reloadEntity(ctx, id)
+	if nil != err {
+		return nil, err
+	}
+	emitAudit(ctx, id, actionUserModify, before, entity)
+
+	return entity, nil
 }
 
 // isSuperUser 判定目标用户是否超管（删除/禁用类操作的目标侧）：固定主键 1 是
@@ -283,9 +298,18 @@ func (s *Service) Delete(ctx context.Context, id uint) error {
 		return xerror.NewXCode(moecode.UserSelfOperationDenied)
 	}
 
+	// 快照读出即固化（软删后默认 scope 读不到；快照取自内存 record，事件
+	// 后移无读取障碍）
+	before := toEntity(record)
+
 	if err := dao.NewUser().SoftDelete(ctx, id); nil != err {
 		return xerror.WrapWithXCode(err, ecode.ErrorSavedData)
 	}
+
+	// 事件只在软删成功后发出（与建号/修改「成功才发」对称——软删失败不得
+	// 落「已删除」审计）
+	emitAudit(ctx, id, actionUserDelete, before, nil)
+
 	kickAdminSessions(ctx, id)
 
 	return nil
