@@ -150,6 +150,12 @@ import 白名单管「谁能引用谁」；本节管「新包放哪、哪些包�
 装配（Redis 未启用降级直通）；签名/鉴权件仍属 account（域 router 挂载，跨模块经 facade 出口——
 域内聚布局见 modules/account 模块 README）。
 
+守卫链相关另有两个非中间件的 registry 契约位，均为「注入即接管、卸载自动回退」：
+`RegisterAdminRoleHook` 管理端默认角色钩子（角色模块 Register 相位注入，`IsSuper` 必填、
+其余三函数可选，单值注入后登记覆盖——account 的自动建号/超管判定未登记时走出厂默认）；
+`RegisterSelfServiceRoute` 本人自助路由登记（登出、改密等，按端口 + method + 路由模板
+精确登记，供授权模块的角色校验件精确放行）。
+
 ## 启动流程
 
 ```
