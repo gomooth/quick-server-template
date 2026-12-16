@@ -86,3 +86,20 @@ func (c *Controller) Modify(ctx *gin.Context) {
 
 	rru.Post(record)
 }
+
+func (c *Controller) Delete(ctx *gin.Context) {
+	rru := helper.NewResponse(ctx, true)
+
+	id := valutil.Int(ctx.Param("id"))
+	if id <= 0 {
+		rru.WithError(xerror.NewXCode(xcode.RequestParamError, "id 必须大于 0"))
+		return
+	}
+
+	if err := new(svc.Service).Delete(ctx.Request.Context(), uint(id)); nil != err {
+		rru.WithError(err)
+		return
+	}
+
+	rru.Delete(nil)
+}

@@ -11,11 +11,14 @@ import (
 	"github.com/gomooth/xerror"
 	"github.com/gomooth/xerror/xcode"
 
+	"server-api/internal/registry"
 	"server-api/modules/account/internal/attr"
 	"server-api/modules/account/internal/dao"
+	moecode "server-api/modules/account/internal/ecode"
 	"server-api/modules/account/internal/filter"
 	"server-api/modules/account/internal/helper"
 	"server-api/modules/account/internal/model"
+	sharedaudit "server-api/shared/audit"
 	"server-api/shared/ecode"
 )
 
@@ -164,6 +167,74 @@ func (s *Service) Modify(ctx context.Context, id uint, in *ModifyRequest) (*Enti
 	}
 
 	return reloadEntity(ctx, id)
+}
+
+// isSuperUser 判定目标用户是否超管（删除/禁用类操作的目标侧）：固定主键 1 是
+// 保留账号恒超管；角色模块经 registry 登记了判定钩子时以钩子为准（角色行
+// 不再参与——RBAC 子管理员等非 genre 口径由钩子裁决）；未登记回落出厂的角色
+// 行判定。失败方向有意与操作者侧相反：钩子出错按超管处理——判不出来就不删
+// （宁可少删，不可误删超管）。
+func isSuperUser(ctx context.Context, id uint, u *model.VWUser) bool {
+	if id == 1 {
+		return true
+	}
+	if h, ok := registry.AdminRoleHookFunc(); ok && h.IsSuper != nil {
+		super, err := h.IsSuper(ctx, id)
+		return err != nil || super
+	}
+	return u.HasRole(uint8(attr.RoleSuper))
+}
+
+// isSuperActor 判定操作者是否超管（自操作类防线的操作者侧）：固定主键 1 恒
+// 超管；钩子登记时以钩子为准；未登记按库内角色行判定。失败方向：钩子出错
+// 与读库失败均按非超管处理——判不出来就不放行（宁可拒绝，不可把普通用户
+// 当超管放行）。
+func isSuperActor(ctx context.Context, actor sharedaudit.Actor) bool {
+	if actor.UserID == 1 {
+		return true
+	}
+	if h, ok := registry.AdminRoleHookFunc(); ok && h.IsSuper != nil {
+		super, err := h.IsSuper(ctx, actor.UserID)
+		return err == nil && super
+	}
+	record, err := dao.NewVWUser().First(ctx, actor.UserID, "UserRoles")
+	if err != nil {
+		return false
+	}
+	return record.HasRole(uint8(attr.RoleSuper))
+}
+
+// Delete 软删用户并即时踢下线其管理端会话。防线裁决序：保留账号与超管目标
+// （11017）先于自操作（11016）——固定主键 1 删自己也落在超管保护；ctx 未带
+// 操作者身份恒拒绝——缺身份不得退化成任何调用方都能删。
+func (s *Service) Delete(ctx context.Context, id uint) error {
+	if id == 0 {
+		return xerror.NewXCode(ecode.ErrorBadRequest)
+	}
+
+	record, err := dao.NewVWUser().First(ctx, id, "UserRoles")
+	if nil != err {
+		return xerror.WrapWithXCode(err, ecode.ErrorRequestData)
+	}
+
+	actor, ok := sharedaudit.ActorFrom(ctx)
+	if !ok {
+		return xerror.NewXCode(ecode.ErrorBadRequest, "缺少操作者身份")
+	}
+
+	if isSuperUser(ctx, id, record) {
+		return xerror.NewXCode(moecode.UserDeleteSuperDenied)
+	}
+	if actor.UserID == id {
+		return xerror.NewXCode(moecode.UserSelfOperationDenied)
+	}
+
+	if err := dao.NewUser().SoftDelete(ctx, id); nil != err {
+		return xerror.WrapWithXCode(err, ecode.ErrorSavedData)
+	}
+	kickAdminSessions(ctx, id)
+
+	return nil
 }
 
 // kickAdminSessions 管理端即时踢下线：打短期封禁标记（无状态 access 寿命内

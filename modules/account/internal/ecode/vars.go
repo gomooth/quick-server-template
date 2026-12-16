@@ -28,4 +28,8 @@ var (
 	OldPasswordMismatch = xcode.NewWithHTTPStatus(11014, http.StatusBadRequest, "原密码错误")
 	// NOTE: 11015 可选邮箱格式/长度校验（[account] admin user 域 create/modify request.go）
 	UserEmailInvalid = xcode.NewWithHTTPStatus(11015, http.StatusBadRequest, "邮箱格式不正确")
+	// NOTE: 11016 管理端账号自操作拦截（[account] admin user 域 modify/delete）
+	UserSelfOperationDenied = xcode.NewWithHTTPStatus(11016, http.StatusBadRequest, "不能禁用或删除当前登录账号")
+	// NOTE: 11017 超管账号删除保护（[account] admin user 域 delete）
+	UserDeleteSuperDenied = xcode.NewWithHTTPStatus(11017, http.StatusForbidden, "不能删除或禁用超级管理员账号")
 )

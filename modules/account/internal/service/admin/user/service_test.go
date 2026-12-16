@@ -2,6 +2,7 @@ package user
 
 import (
 	"context"
+	"errors"
 	"os"
 	"reflect"
 	"testing"
@@ -10,15 +11,22 @@ import (
 	"github.com/alicebob/miniredis/v2"
 	httmodel "github.com/gomooth/pkg/http/httpmodel"
 	"github.com/gomooth/utils/userutil"
+	"github.com/gomooth/xerror"
 	goredis "github.com/redis/go-redis/v9"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
+	"gorm.io/gorm"
 
+	"server-api/internal/database"
 	"server-api/internal/global"
+	"server-api/internal/registry"
 	"server-api/modules/account/internal/attr"
 	"server-api/modules/account/internal/dao"
+	moecode "server-api/modules/account/internal/ecode"
 	"server-api/modules/account/internal/helper"
 	"server-api/modules/account/internal/model"
+	sharedaudit "server-api/shared/audit"
+	"server-api/shared/ecode"
 	"server-api/testhelper"
 )
 
@@ -586,4 +594,207 @@ func TestKickAdminSessionsDegradesWithoutRedis(t *testing.T) {
 	require.NoError(t, err, "Redis 未装配时禁用修改应成功返回（静默降级）")
 	require.NotNil(t, got)
 	assert.Equal(t, int8(0), got.State, "禁用修改应正常落库")
+}
+
+// —— 软删端点防线（保留账号 / 超管目标 / 自操作 / 操作者身份）与超管判定原语 ——
+
+// seedDeleteUser 建一个测试用户（角色随建）并按账号登记用后清理，返回主键。
+func seedDeleteUser(t *testing.T, account string, genres ...int8) uint {
+	t.Helper()
+	removeUserByAccount(t, account)
+	t.Cleanup(func() { removeUserByAccount(t, account) })
+
+	pwdHash, err := userutil.Sum("delete-pass-123")
+	require.NoError(t, err)
+	record := &model.User{
+		Account:      account,
+		Nickname:     "软删测试",
+		Password:     pwdHash,
+		State:        1,
+		CheckedGenre: uint8(genres[len(genres)-1]),
+	}
+	require.NoError(t, dao.NewUser().Create(context.Background(), genres, record,
+		&model.UserStat{FromPlatformID: attr.UserFromPlatformAccount}))
+	return record.ID
+}
+
+// userExists 用户在默认 scope 下可读（未被软删）。
+func userExists(t *testing.T, id uint) bool {
+	t.Helper()
+	_, err := dao.NewVWUser().First(context.Background(), id)
+	return err == nil
+}
+
+// deleteReservedID1Rows 硬删固定主键 1 的用户及其角色、统计行（三表 Unscoped）。
+func deleteReservedID1Rows(db *gorm.DB) error {
+	for _, step := range []struct {
+		table any
+		where string
+	}{
+		{&model.UserRole{}, "user_id = ?"},
+		{&model.UserStat{}, "user_id = ?"},
+		{&model.User{}, "id = ?"},
+	} {
+		if err := db.Unscoped().Where(step.where, 1).Delete(step.table).Error; err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+// seedReservedID1User 确保固定主键 1 的用户存在（保留账号：恒超管，与角色行
+// 无关）：先硬删三表中 id=1 的残留，再以显式主键建一个仅持普通用户角色行的
+// 用户——不带 super 角色行，证明保留账号的超管判定不依赖角色行。须先于用例
+// 内其它自增用户落位（空库首个自增主键也是 1，后插会撞）；PostgreSQL 下显式
+// 主键写入不推进自增序列，对齐后后续不带主键的插入不撞主键。用后硬删并撤销
+// 其踢下线封禁标记。
+func seedReservedID1User(t *testing.T, account string) {
+	t.Helper()
+	db, _ := global.Database().Get("platform")
+	require.NoError(t, deleteReservedID1Rows(db))
+	t.Cleanup(func() {
+		assert.NoError(t, deleteReservedID1Rows(db))
+		helper.UnblockAdminUser(context.Background(), 1)
+	})
+
+	require.NoError(t, db.Create(&model.User{
+		ID: 1, Account: account, Nickname: "保留账号", Password: "x", State: 1,
+		CheckedGenre: uint8(attr.RoleUser),
+	}).Error)
+	require.NoError(t, db.Create(&model.UserRole{UserID: 1, Genre: uint8(attr.RoleUser)}).Error)
+	require.NoError(t, database.AlignSequence(db, &model.User{}))
+}
+
+// TestDeleteGuards 软删防线的裁决序：保留账号与超管目标（11017）先于自操作
+// （11016）；无操作者身份拒绝（ErrorBadRequest）；正常删除软删目标并打管理端
+// 封禁标记（即时踢下线）；主键为空与目标不存在分别落 ErrorBadRequest 与
+// ErrorRequestData。
+func TestDeleteGuards(t *testing.T) {
+	setupDB(t) // 自带 miniredis 顶替管理端会话客户端（封禁标记存取隔离在进程内）
+
+	ctx := context.Background()
+	svc := new(Service)
+	asActor := func(userID uint) context.Context {
+		return sharedaudit.WithActor(ctx, sharedaudit.Actor{UserID: userID, Account: "actor"})
+	}
+
+	// 保留账号先落位（显式主键 1 的写入须先于本用例其它自增用户）
+	seedReservedID1User(t, "del-reserved-1")
+
+	// 用例 A 自删：操作者删自己（普通用户目标——超管目标先落 11017）→ 11016，
+	// 目标未删
+	selfID := seedDeleteUser(t, "del-self@t.com", int8(attr.RoleUser))
+	err := svc.Delete(asActor(selfID), selfID)
+	assert.True(t, xerror.IsXCode(err, moecode.UserSelfOperationDenied), "自删应拒绝 11016，实际: %v", err)
+	assert.True(t, userExists(t, selfID), "自删被拒后目标不得被删")
+
+	// 用例 B 删超管：目标持 super 角色行，操作者为另一超管 → 11017
+	actorID := seedDeleteUser(t, "del-actor-super@t.com", int8(attr.RoleSuper))
+	superID := seedDeleteUser(t, "del-target-super@t.com", int8(attr.RoleUser), int8(attr.RoleSuper))
+	err = svc.Delete(asActor(actorID), superID)
+	assert.True(t, xerror.IsXCode(err, moecode.UserDeleteSuperDenied), "删超管应拒绝 11017，实际: %v", err)
+	assert.True(t, userExists(t, superID), "超管被拒后不得被删")
+
+	// 用例 C 保留账号：固定主键 1 恒超管（仅持普通用户角色行）→ 11017；
+	// 保留账号自删同样落在超管保护（11017 先于 11016）
+	err = svc.Delete(asActor(actorID), 1)
+	assert.True(t, xerror.IsXCode(err, moecode.UserDeleteSuperDenied), "保留账号应拒绝 11017，实际: %v", err)
+	err = svc.Delete(asActor(1), 1)
+	assert.True(t, xerror.IsXCode(err, moecode.UserDeleteSuperDenied), "保留账号自删应落在超管保护 11017，实际: %v", err)
+	assert.True(t, userExists(t, 1), "保留账号不得被删")
+
+	// 用例 D 无 Actor：ErrorBadRequest，目标未删
+	noActorID := seedDeleteUser(t, "del-no-actor@t.com", int8(attr.RoleUser))
+	err = svc.Delete(ctx, noActorID)
+	assert.True(t, xerror.IsXCode(err, ecode.ErrorBadRequest), "无操作者身份应拒绝 ErrorBadRequest，实际: %v", err)
+	assert.True(t, userExists(t, noActorID), "缺操作者身份被拒后目标不得被删")
+
+	// 入参防线：主键为空 → ErrorBadRequest；目标不存在 → ErrorRequestData
+	err = svc.Delete(asActor(actorID), 0)
+	assert.True(t, xerror.IsXCode(err, ecode.ErrorBadRequest), "主键为空应拒绝，实际: %v", err)
+	err = svc.Delete(asActor(actorID), 999999999)
+	assert.True(t, xerror.IsXCode(err, ecode.ErrorRequestData), "目标不存在应落 ErrorRequestData，实际: %v", err)
+
+	// 用例 E 正常：超管操作者删普通用户 → 成功、软删、打封禁标记
+	normalID := seedDeleteUser(t, "del-normal@t.com", int8(attr.RoleUser))
+	assert.False(t, helper.IsAdminUserBlocked(ctx, normalID), "前置：新用户不应有封禁标记")
+	require.NoError(t, svc.Delete(asActor(actorID), normalID))
+	assert.False(t, userExists(t, normalID), "目标应已软删")
+	assert.True(t, helper.IsAdminUserBlocked(ctx, normalID), "软删应打管理端封禁标记（即时踢下线）")
+}
+
+// TestDeleteWithoutActorDenied 单独钉住：无操作者身份的 Delete 恒拒绝
+// （ErrorBadRequest），目标未被软删、也未打封禁标记——缺身份不得退化成
+// 「任何调用方都能删」。
+func TestDeleteWithoutActorDenied(t *testing.T) {
+	setupDB(t)
+
+	ctx := context.Background()
+	id := seedDeleteUser(t, "del-no-actor-pinned@t.com", int8(attr.RoleUser))
+
+	err := new(Service).Delete(ctx, id)
+	require.Error(t, err)
+	assert.True(t, xerror.IsXCode(err, ecode.ErrorBadRequest), "无操作者身份应拒绝 ErrorBadRequest，实际: %v", err)
+	assert.True(t, userExists(t, id), "被拒的删除不得软删目标")
+	assert.False(t, helper.IsAdminUserBlocked(ctx, id), "被拒的删除不得打封禁标记")
+}
+
+// TestSuperPrimitivesFailDirections 超管判定原语（两侧失败方向相反，均为有意
+// 的安全取舍）：目标侧 isSuperUser——固定主键 1 恒真；钩子注入以钩子为准
+// （角色行不再参与）；钩子出错按真（宁可不删）；未注入按角色行。操作者侧
+// isSuperActor——固定主键 1 恒真；钩子注入以钩子为准；钩子出错按假（宁可不
+// 放行）；未注入按库内角色行，读失败按假。
+func TestSuperPrimitivesFailDirections(t *testing.T) {
+	setupDB(t)
+
+	ctx := context.Background()
+	t.Cleanup(registry.ResetForTest)
+
+	superGenre := uint8(attr.RoleSuper)
+	plain := &model.VWUser{}
+	super := &model.VWUser{User: model.User{UserRoles: []*model.UserRole{{Genre: superGenre}}}}
+
+	// 未注入：按角色行；固定主键 1 恒真
+	assert.True(t, isSuperUser(ctx, 7, super), "持 super 角色行即超管")
+	assert.False(t, isSuperUser(ctx, 7, plain), "无角色行不是超管")
+	assert.True(t, isSuperUser(ctx, 1, plain), "固定主键 1 恒超管（不看角色行）")
+
+	// 注入：以钩子为准
+	registry.RegisterAdminRoleHook(registry.AdminRoleHook{IsSuper: func(context.Context, uint) (bool, error) {
+		return false, nil
+	}})
+	assert.False(t, isSuperUser(ctx, 7, super), "钩子注入后以钩子为准（角色行不参与）")
+	assert.True(t, isSuperUser(ctx, 1, plain), "固定主键 1 恒超管（钩子不参与）")
+
+	// 注入出错：目标侧按真
+	registry.RegisterAdminRoleHook(registry.AdminRoleHook{IsSuper: func(context.Context, uint) (bool, error) {
+		return false, errors.New("boom")
+	}})
+	assert.True(t, isSuperUser(ctx, 7, plain), "钩子出错目标侧按超管处理（宁可不删）")
+
+	// —— 操作者侧 ——
+	registry.ResetForTest()
+
+	// 未注入：按库内角色行；读失败按假；固定主键 1 恒真
+	actorSuper := seedDeleteUser(t, "del-prim-actor-super@t.com", int8(attr.RoleSuper))
+	actorPlain := seedDeleteUser(t, "del-prim-actor-plain@t.com", int8(attr.RoleUser))
+	assert.True(t, isSuperActor(ctx, sharedaudit.Actor{UserID: actorSuper}), "持 super 角色行的操作者是超管")
+	assert.False(t, isSuperActor(ctx, sharedaudit.Actor{UserID: actorPlain}), "普通用户操作者不是超管")
+	assert.False(t, isSuperActor(ctx, sharedaudit.Actor{UserID: 999999999}), "用户不存在读失败按非超管")
+	assert.True(t, isSuperActor(ctx, sharedaudit.Actor{UserID: 1}), "固定主键 1 恒超管")
+
+	// 注入：以钩子为准
+	registry.RegisterAdminRoleHook(registry.AdminRoleHook{IsSuper: func(_ context.Context, userID uint) (bool, error) {
+		return userID == actorPlain, nil
+	}})
+	assert.False(t, isSuperActor(ctx, sharedaudit.Actor{UserID: actorSuper}), "钩子注入后以钩子为准（角色行不参与）")
+	assert.True(t, isSuperActor(ctx, sharedaudit.Actor{UserID: actorPlain}), "钩子注入后以钩子为准")
+	assert.True(t, isSuperActor(ctx, sharedaudit.Actor{UserID: 1}), "固定主键 1 恒超管（钩子不参与）")
+
+	// 注入出错：操作者侧按假
+	registry.RegisterAdminRoleHook(registry.AdminRoleHook{IsSuper: func(context.Context, uint) (bool, error) {
+		return true, errors.New("boom")
+	}})
+	assert.False(t, isSuperActor(ctx, sharedaudit.Actor{UserID: actorSuper}), "钩子出错操作者侧按非超管处理（宁可不放行）")
+	assert.True(t, isSuperActor(ctx, sharedaudit.Actor{UserID: 1}), "固定主键 1 恒超管（钩子出错不影响）")
 }
