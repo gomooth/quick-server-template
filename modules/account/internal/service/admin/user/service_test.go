@@ -7,14 +7,17 @@ import (
 	"testing"
 	"time"
 
+	"github.com/alicebob/miniredis/v2"
 	httmodel "github.com/gomooth/pkg/http/httpmodel"
 	"github.com/gomooth/utils/userutil"
+	goredis "github.com/redis/go-redis/v9"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
 	"server-api/internal/global"
 	"server-api/modules/account/internal/attr"
 	"server-api/modules/account/internal/dao"
+	"server-api/modules/account/internal/helper"
 	"server-api/modules/account/internal/model"
 	"server-api/testhelper"
 )
@@ -29,13 +32,30 @@ func TestMain(m *testing.M) {
 
 // setupDB 用例内建库：初始化测试环境并自建 account 全表（进程隔离派生库为
 // 空库）。环境不可用时跳过当前用例——依赖数据库的用例各自调用，纯单测
-// 不受影响。
+// 不受影响。同时把管理端会话客户端顶替为 miniredis：改用户的禁用/降权
+// 触发会写短期封禁标记，标记不得落共享 Redis 槽位——派生库自增 ID 每个测试
+// 进程都从小号起，残留标记会误伤并行进程同号新用户（守卫链 401 假红）。
 func setupDB(t *testing.T) {
 	t.Helper()
 	if err := testhelper.SetupTestWithDB(); err != nil {
 		t.Skipf("skip user service tests: setup failed: %v", err)
 	}
 	dao.SetupAccountTablesForTest()
+	setAdminSessionRedis(t)
+}
+
+// setAdminSessionRedis 用 miniredis 顶替管理端会话客户端（踢下线标记的存取
+// 装配），原值经 t.Cleanup 还原。
+func setAdminSessionRedis(t *testing.T) {
+	t.Helper()
+	mr := miniredis.RunT(t)
+	client := goredis.NewClient(&goredis.Options{Addr: mr.Addr()})
+	saved := global.AdminSessionStoreClient
+	global.AdminSessionStoreClient = client
+	t.Cleanup(func() {
+		global.AdminSessionStoreClient = saved
+		_ = client.Close()
+	})
 }
 
 func TestToEntity(t *testing.T) {
@@ -443,4 +463,127 @@ func TestPaginateKeywordLiteralWildcard(t *testing.T) {
 
 	// 普通子串命中账号
 	assert.Equal(t, []string{"kw-alpha"}, search("kw-alp"), "keyword=kw-alp 应命中账号含该子串的用户")
+}
+
+// —— 修改用户即时踢下线（禁用 / 重新启用 / 降权触发）——
+
+// TestModifyTriggersKickOnDisableAndDowngrade 修改触发踢下线：state 与角色
+// 都不变的修改不打标；禁用（state 1→0）打短期封禁标记；重新启用（0→1）撤标；
+// 持 super 角色的用户被移除 super（角色集缩水）同样打标——无状态 access
+// 在寿命内不可吊销，封禁标记使其即时失效。
+func TestModifyTriggersKickOnDisableAndDowngrade(t *testing.T) {
+	setupDB(t) // 自带 miniredis 顶替管理端会话客户端（标记存取隔离在进程内）
+
+	ctx := context.Background()
+	account := "kick-trigger-1"
+	removeUserByAccount(t, account)
+	t.Cleanup(func() { removeUserByAccount(t, account) })
+
+	svc := new(Service)
+	created, err := svc.Create(ctx, &CreateRequest{
+		Account: account, Password: "123456", Nickname: "踢下线触发",
+		Genres: []uint8{uint8(attr.RoleUser), uint8(attr.RoleSuper)},
+	})
+	require.NoError(t, err)
+	require.NotZero(t, created.ID)
+	assert.False(t, helper.IsAdminUserBlocked(ctx, created.ID), "前置：新用户不应有封禁标记")
+
+	// Modify(state=1, genres 含 super)：无变化不打标
+	_, err = svc.Modify(ctx, created.ID, &ModifyRequest{
+		Account: account, Nickname: "踢下线触发", State: 1,
+		Genres: []uint8{uint8(attr.RoleUser), uint8(attr.RoleSuper)},
+	})
+	require.NoError(t, err)
+	assert.False(t, helper.IsAdminUserBlocked(ctx, created.ID), "state 与角色均未变化的修改不应打封禁标记")
+
+	// Modify(state=0)：禁用触发打标
+	_, err = svc.Modify(ctx, created.ID, &ModifyRequest{
+		Account: account, Nickname: "踢下线触发", State: 0,
+		Genres: []uint8{uint8(attr.RoleUser), uint8(attr.RoleSuper)},
+	})
+	require.NoError(t, err)
+	assert.True(t, helper.IsAdminUserBlocked(ctx, created.ID), "禁用应打短期封禁标记")
+
+	// Modify(state=1)：重新启用撤标
+	_, err = svc.Modify(ctx, created.ID, &ModifyRequest{
+		Account: account, Nickname: "踢下线触发", State: 1,
+		Genres: []uint8{uint8(attr.RoleUser), uint8(attr.RoleSuper)},
+	})
+	require.NoError(t, err)
+	assert.False(t, helper.IsAdminUserBlocked(ctx, created.ID), "重新启用应撤销封禁标记")
+
+	// Modify(state=1, genres 不含 super)：降权触发打标
+	_, err = svc.Modify(ctx, created.ID, &ModifyRequest{
+		Account: account, Nickname: "踢下线触发", State: 1,
+		Genres: []uint8{uint8(attr.RoleUser)},
+	})
+	require.NoError(t, err)
+	assert.True(t, helper.IsAdminUserBlocked(ctx, created.ID), "移除 super 角色应打短期封禁标记（降权即时失效）")
+}
+
+// TestModifyReenableWithDowngradeKeepsBlock 重启用合并降权保留封禁标记：
+// 禁用且持 super 的用户被单次 Modify(state=1, genres 不含 super)「重启用并
+// 降权」——踢下线优先、两分支互斥，解封不得把刚打的标记抵消（否则禁用前
+// 签发的 access 在残余寿命内重新放行，封禁被静默撤销）。
+func TestModifyReenableWithDowngradeKeepsBlock(t *testing.T) {
+	setupDB(t) // 自带 miniredis 顶替管理端会话客户端（标记存取隔离在进程内）
+
+	ctx := context.Background()
+	account := "kick-merge-1"
+	removeUserByAccount(t, account)
+	t.Cleanup(func() { removeUserByAccount(t, account) })
+
+	svc := new(Service)
+	created, err := svc.Create(ctx, &CreateRequest{
+		Account: account, Password: "123456", Nickname: "重启用合并降权",
+		Genres: []uint8{uint8(attr.RoleUser), uint8(attr.RoleSuper)},
+	})
+	require.NoError(t, err)
+
+	// 前置：先禁用（打标）
+	_, err = svc.Modify(ctx, created.ID, &ModifyRequest{
+		Account: account, Nickname: "重启用合并降权", State: 0,
+		Genres: []uint8{uint8(attr.RoleUser), uint8(attr.RoleSuper)},
+	})
+	require.NoError(t, err)
+	assert.True(t, helper.IsAdminUserBlocked(ctx, created.ID), "前置：禁用应已打封禁标记")
+
+	// 单次 Modify 同时重启用并降权：标记必须保留
+	got, err := svc.Modify(ctx, created.ID, &ModifyRequest{
+		Account: account, Nickname: "重启用合并降权", State: 1,
+		Genres: []uint8{uint8(attr.RoleUser)},
+	})
+	require.NoError(t, err)
+	assert.True(t, helper.IsAdminUserBlocked(ctx, created.ID), "重启用合并降权应保留封禁标记（踢下线优先）")
+	assert.Equal(t, []int8{int8(attr.RoleUser)}, got.Genres, "角色应已降为纯 user")
+}
+
+// TestKickAdminSessionsDegradesWithoutRedis Redis 未装配的降级形态：禁用
+// 修改不报错、正常返回实体（封禁标记与有状态清理静默跳过——登录与刷新
+// 防线仍在数据库状态）。
+func TestKickAdminSessionsDegradesWithoutRedis(t *testing.T) {
+	setupDB(t)
+	saved := global.AdminSessionStoreClient
+	global.AdminSessionStoreClient = nil
+	t.Cleanup(func() { global.AdminSessionStoreClient = saved })
+
+	ctx := context.Background()
+	account := "kick-noredis-1"
+	removeUserByAccount(t, account)
+	t.Cleanup(func() { removeUserByAccount(t, account) })
+
+	svc := new(Service)
+	created, err := svc.Create(ctx, &CreateRequest{
+		Account: account, Password: "123456", Nickname: "无 Redis 降级",
+		Genres: []uint8{uint8(attr.RoleUser)},
+	})
+	require.NoError(t, err)
+
+	got, err := svc.Modify(ctx, created.ID, &ModifyRequest{
+		Account: account, Nickname: "无 Redis 降级", State: 0,
+		Genres: []uint8{uint8(attr.RoleUser)},
+	})
+	require.NoError(t, err, "Redis 未装配时禁用修改应成功返回（静默降级）")
+	require.NotNil(t, got)
+	assert.Equal(t, int8(0), got.State, "禁用修改应正常落库")
 }

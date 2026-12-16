@@ -88,7 +88,7 @@ tk, err := jwt.ParseRefreshTokenLoose(in.RefreshToken, jwtOpt)
 
 ## 注销
 
-清理服务端 store（用端口对应的 store，Clean 只影响本端口会话；无状态形态下登出只吊销 refresh——已签发的 access 到期前仍可通过验签，残留窗口上限即 `[app].access_token_ttl` 加验签宽限（30 秒），需即时失效改用 stateful）：
+清理服务端 store（用端口对应的 store，Clean 只影响本端口会话；无状态形态下登出只吊销 refresh——已签发的 access 到期前仍可通过验签，残留窗口上限即 `[app].access_token_ttl` 加验签宽限（30 秒），需即时失效改用 stateful；管理端禁用/删除/移除 super 角色时另有软撤销通道：`helper.BlockAdminUser` 打短期封禁标记（TTL = access 寿命 + 验签宽限），无状态链 `blockedUserGuard` 命中即 401——依赖 Redis，未装配或瞬断按未封禁降级，只覆盖管理端会话；被降权用户在标记 TTL 内重新登录也会被同一标记挡在管理端外（标记按用户 id、不分新旧 token），属有意的安全取舍）：
 
 ```go
 if err := helper.AdminStatefulStore().Clean(ctx, owner.GetID()); err != nil { ... }

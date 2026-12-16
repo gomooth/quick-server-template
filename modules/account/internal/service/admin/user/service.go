@@ -2,15 +2,19 @@ package user
 
 import (
 	"context"
+	"log/slog"
 	"slices"
 
 	"github.com/gomooth/framework/dbquery"
+	"github.com/gomooth/pkg/http/jwt"
 	"github.com/gomooth/utils/userutil"
 	"github.com/gomooth/xerror"
 	"github.com/gomooth/xerror/xcode"
 
+	"server-api/modules/account/internal/attr"
 	"server-api/modules/account/internal/dao"
 	"server-api/modules/account/internal/filter"
+	"server-api/modules/account/internal/helper"
 	"server-api/modules/account/internal/model"
 	"server-api/shared/ecode"
 )
@@ -103,10 +107,15 @@ func (s *Service) Modify(ctx context.Context, id uint, in *ModifyRequest) (*Enti
 		return nil, xerror.NewXCode(ecode.ErrorBadRequest)
 	}
 
-	record, err := dao.NewVWUser().First(ctx, id)
+	record, err := dao.NewVWUser().First(ctx, id, "UserRoles")
 	if nil != err {
 		return nil, xerror.WrapWithXCode(err, ecode.ErrorRequestData)
 	}
+
+	// 记写入前状态供落库后判定踢下线触发（禁用 / 降权即时失效——无状态
+	// access 签发后不可吊销，封禁标记压平残余窗口）
+	wasActive := record.State == 1
+	hadSuper := record.HasRole(uint8(attr.RoleSuper))
 
 	// 按列变更集：只带本次要写的资料列；当前选择角色按新角色集重算
 	changes := dao.UserChanges{
@@ -144,7 +153,47 @@ func (s *Service) Modify(ctx context.Context, id uint, in *ModifyRequest) (*Enti
 		return nil, xerror.WrapWithXCode(err, ecode.ErrorSavedData)
 	}
 
+	// 踢下线触发（对比写入前状态）：禁用、或持 super 角色被移出 super（降权）
+	// 即时失效管理端会话；重新启用则撤封禁标记即时恢复。两分支互斥、踢下线
+	// 优先：「重启用并降权」合并在一次修改时只踢不解——否则解封会抵消刚打的
+	// 标记，禁用前签发的 access 在残余寿命内重新放行
+	if (in.State == 0 && wasActive) || (hadSuper && !slices.Contains(in.Genres, uint8(attr.RoleSuper))) {
+		kickAdminSessions(ctx, id)
+	} else if in.State == 1 && !wasActive {
+		helper.UnblockAdminUser(ctx, id)
+	}
+
 	return reloadEntity(ctx, id)
+}
+
+// kickAdminSessions 管理端即时踢下线：打短期封禁标记（无状态 access 寿命内
+// 即 401），并清理管理端有状态会话与 refresh token 两个 store（只影响管理端，
+// 用户端不连坐）。被降权用户在标记 TTL 内重新登录也会被同一标记挡在管理端外
+// （标记按用户 id、不分新旧 token）——有意的安全取舍。Redis 未装配
+// （ErrSessionRedisDisabled）静默降级——登录与刷新防线仍在数据库状态；其余
+// 失败记 Warn 不阻断业务（不影响修改本身的成功）。落库已提交后请求可能随即
+// 被取消：Redis 写与会话清理换用脱离取消的 ctx（踢下线不因请求取消静默落空），
+// 日志仍挂原 ctx 保链路。
+func kickAdminSessions(ctx context.Context, userID uint) {
+	opCtx := context.WithoutCancel(ctx)
+	helper.BlockAdminUser(opCtx, userID)
+
+	for _, open := range []func() (jwt.StatefulStore, error){
+		helper.AdminStatefulStore,
+		helper.RefreshAdminStatefulStore,
+	} {
+		store, err := open()
+		if err != nil {
+			// Redis 未装配属合法形态（无状态登录不依赖会话 store），静默跳过
+			if !xerror.IsErrorCode(err, helper.ErrSessionRedisDisabled.ErrorCode()) {
+				slog.WarnContext(ctx, "kick admin sessions: open session store failed", "user_id", userID, "err", err)
+			}
+			continue
+		}
+		if err := store.Clean(opCtx, userID); err != nil {
+			slog.WarnContext(ctx, "kick admin sessions: clean session store failed", "user_id", userID, "err", err)
+		}
+	}
 }
 
 // reloadEntity 落库后按主键重新加载用户（含角色关联）并转响应实体：响应

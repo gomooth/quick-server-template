@@ -12,12 +12,16 @@ import (
 
 	"server-api/internal/global"
 	"server-api/modules/account/internal/dao"
+	"server-api/modules/account/internal/helper"
 	"server-api/modules/account/internal/model"
 	adminuser "server-api/modules/account/internal/service/admin/user"
 )
 
-// deleteSeedRows 硬删 ID=1 的用户及其角色、统计行（三表 Unscoped）。
-// 表尚未建（进程独占测试库为空库，迁移在其后执行）时跳过。
+// deleteSeedRows 硬删 ID=1 的用户及其角色、统计行（三表 Unscoped），并撤销
+// 其踢下线封禁标记：降权用例的修改触发会经全局会话客户端向共享 Redis 槽位
+// 写短期标记（TTL 覆盖 access 残余窗口），行删除不覆盖它——种子账号固定主键
+// 1，残留标记会让守卫链对 ID=1 的请求假 401。表尚未建（进程独占测试库为空
+// 库，迁移在其后执行）时跳过建表相关删除。
 func deleteSeedRows() error {
 	db, err := global.Database().Get("platform")
 	if err != nil {
@@ -39,6 +43,7 @@ func deleteSeedRows() error {
 			return err
 		}
 	}
+	helper.UnblockAdminUser(context.Background(), 1)
 	return nil
 }
 
