@@ -74,13 +74,31 @@ func (s *Service) Paginate(ctx context.Context, in *PaginateRequest) ([]*Entity,
 	return res, total, nil
 }
 
+// Create 建用户。授 super 须由超管操作者发起（11019），缺操作者身份按非超管
+// 论；账号占用判定跨软删行（users.account 唯一索引不因软删释放），撞上已删
+// 账号按账号名占位拒绝（11018）。
 func (s *Service) Create(ctx context.Context, in *CreateRequest) (*Entity, error) {
+	actor, _ := sharedaudit.ActorFrom(ctx)
+	if !isSuperActor(ctx, actor) && slices.Contains(in.Genres, uint8(attr.RoleSuper)) {
+		return nil, xerror.NewXCode(moecode.UserModifySuperDenied)
+	}
+
 	// 判断重复：命中（err==nil）才折叠「已存在」；其余 DB 错误原样上抛
 	//（连接故障误报「数据已存在」误导排障）
 	if _, err := dao.NewVWUser().FirstByAccount(ctx, in.Account); err == nil {
 		return nil, xerror.NewXCode(ecode.ErrorRecordExist)
 	} else if !xerror.IsXCode(err, xcode.DBRecordNotFound) {
 		return nil, err
+	}
+
+	// 占用判定须跨软删行：默认 scope 查不到的已删账号，重建仍撞唯一键——撞上
+	// 即按账号名占位拒绝，不让数据库细节外泄
+	exists, err := dao.NewUser().AccountExistsUnscoped(ctx, in.Account)
+	if err != nil {
+		return nil, err
+	}
+	if exists {
+		return nil, xerror.NewXCode(moecode.UserAccountArchived)
 	}
 
 	pwd, err := userutil.Sum(in.Password)
@@ -105,6 +123,12 @@ func (s *Service) Create(ctx context.Context, in *CreateRequest) (*Entity, error
 	return reloadEntity(ctx, record.ID)
 }
 
+// Modify 改用户。防线裁决序（读出目标后、构造变更集前，彼此不可换序）：自
+// 禁用（11016，缺操作者身份判不出是否自禁用，按 fail-secure 一律拒绝）先于
+// 保留账号（11017）——固定主键 1 禁用自己落在自操作、不可禁用也不可去掉
+// super 角色；再是超管保护（11019）——非超管操作者不得改超管目标（仅改昵称
+// 也拒）、不得授 super（含自我提权）。缺操作者身份按非超管论：判不出来就不
+// 放行。改名撞上已软删账号按账号名占位拒绝（11018）。
 func (s *Service) Modify(ctx context.Context, id uint, in *ModifyRequest) (*Entity, error) {
 	if id == 0 {
 		return nil, xerror.NewXCode(ecode.ErrorBadRequest)
@@ -113,6 +137,26 @@ func (s *Service) Modify(ctx context.Context, id uint, in *ModifyRequest) (*Enti
 	record, err := dao.NewVWUser().First(ctx, id, "UserRoles")
 	if nil != err {
 		return nil, xerror.WrapWithXCode(err, ecode.ErrorRequestData)
+	}
+
+	actor, ok := sharedaudit.ActorFrom(ctx)
+	// 无操作者身份时无法判定是否自禁用，按 fail-secure 一律拒绝
+	if in.State == 0 && (!ok || actor.UserID == id) {
+		return nil, xerror.NewXCode(moecode.UserSelfOperationDenied)
+	}
+	if id == 1 && in.State == 0 {
+		return nil, xerror.NewXCode(moecode.UserDeleteSuperDenied)
+	}
+	// 保留账号须始终持有 super 角色——超管基数 ≥1 的锚点
+	if id == 1 && !slices.Contains(in.Genres, uint8(attr.RoleSuper)) {
+		return nil, xerror.NewXCode(moecode.UserDeleteSuperDenied)
+	}
+	actorSuper := isSuperActor(ctx, actor)
+	if isSuperUser(ctx, id, record) && !actorSuper {
+		return nil, xerror.NewXCode(moecode.UserModifySuperDenied)
+	}
+	if !actorSuper && slices.Contains(in.Genres, uint8(attr.RoleSuper)) {
+		return nil, xerror.NewXCode(moecode.UserModifySuperDenied)
 	}
 
 	// 记写入前状态供落库后判定踢下线触发（禁用 / 降权即时失效——无状态
@@ -140,6 +184,16 @@ func (s *Service) Modify(ctx context.Context, id uint, in *ModifyRequest) (*Enti
 			return nil, err
 		}
 
+		// 占用判定须跨软删行：默认 scope 查不到的已删账号，改名落去仍撞唯一键
+		//——撞上即按账号名占位拒绝，不让数据库细节外泄
+		exists, err := dao.NewUser().AccountExistsUnscoped(ctx, in.Account)
+		if err != nil {
+			return nil, err
+		}
+		if exists {
+			return nil, xerror.NewXCode(moecode.UserAccountArchived)
+		}
+
 		changes.Account = in.Account
 	}
 
@@ -153,7 +207,7 @@ func (s *Service) Modify(ctx context.Context, id uint, in *ModifyRequest) (*Enti
 	}
 
 	if err := dao.NewUser().Update(ctx, id, changes, genresFromRequest(in.Genres)); nil != err {
-		return nil, xerror.WrapWithXCode(err, ecode.ErrorSavedData)
+		return nil, wrapUpdateErr(err)
 	}
 
 	// 踢下线触发（对比写入前状态）：禁用、或持 super 角色被移出 super（降权）
@@ -235,6 +289,16 @@ func (s *Service) Delete(ctx context.Context, id uint) error {
 	kickAdminSessions(ctx, id)
 
 	return nil
+}
+
+// wrapUpdateErr 改用户落库错误出口：撞唯一约束折叠为账号占用码——占用预检
+// 通过后、落库前账号被并发请求占住（改名竞态），预检拦不住，由 users.account
+// 唯一索引兜底；其余落库错误按保存失败包装。
+func wrapUpdateErr(err error) error {
+	if dao.IsUniqueConstraintErr(err) {
+		return xerror.NewXCode(moecode.UserAccountArchived)
+	}
+	return xerror.WrapWithXCode(err, ecode.ErrorSavedData)
 }
 
 // kickAdminSessions 管理端即时踢下线：打短期封禁标记（无状态 access 寿命内

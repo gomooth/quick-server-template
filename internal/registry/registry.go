@@ -191,6 +191,8 @@ type SelfServiceRoute struct {
 // 本人自助路由按 method + 路由模板精确放行——这些请求不落角色权限判定。
 // 登记方用与路由注册处同一表达式拼前缀（facepath.Prefix，兼容目录/域名
 // 两种端口隔离）。method 或 path 为空不入列；同一三元组重复登记忽略。
+// 消费方契约：读取侧须在请求期调用 SelfServiceRoutes 取放行表，不得在守卫
+// 构造期快照——登记可能晚于守卫构造（宿主模块挂载序不定）。
 func RegisterSelfServiceRoute(port Port, method, fullPath string) {
 	if method == "" || fullPath == "" {
 		return
@@ -207,7 +209,8 @@ func RegisterSelfServiceRoute(port Port, method, fullPath string) {
 }
 
 // SelfServiceRoutes 取某端口的本人自助路由（登记序；返回副本，改动不回写
-// 注册表）。未登记返回空。
+// 注册表）。未登记返回空。须在请求期调用读取，不得在守卫构造期快照——登记
+// 可能晚于守卫构造（宿主模块挂载序不定）。
 func SelfServiceRoutes(port Port) []SelfServiceRoute {
 	mu.Lock()
 	defer mu.Unlock()

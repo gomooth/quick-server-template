@@ -30,6 +30,10 @@ var (
 	UserEmailInvalid = xcode.NewWithHTTPStatus(11015, http.StatusBadRequest, "邮箱格式不正确")
 	// NOTE: 11016 管理端账号自操作拦截（[account] admin user 域 modify/delete）
 	UserSelfOperationDenied = xcode.NewWithHTTPStatus(11016, http.StatusBadRequest, "不能禁用或删除当前登录账号")
-	// NOTE: 11017 超管账号删除保护（[account] admin user 域 delete）
+	// NOTE: 11017 超管账号删除保护（[account] admin user 域 modify/delete）
 	UserDeleteSuperDenied = xcode.NewWithHTTPStatus(11017, http.StatusForbidden, "不能删除或禁用超级管理员账号")
+	// NOTE: 11018 账号名撞历史软删行（[account] admin user 域 create/modify）
+	UserAccountArchived = xcode.NewWithHTTPStatus(11018, http.StatusBadRequest, "账号名已被使用（含已删除账号），请更换账号名")
+	// NOTE: 11019 非超管修改/禁用超管账号拦截（[account] admin user 域 modify/create）
+	UserModifySuperDenied = xcode.NewWithHTTPStatus(11019, http.StatusForbidden, "无权修改或禁用超级管理员账号")
 )

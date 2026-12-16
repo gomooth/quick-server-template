@@ -31,6 +31,8 @@ func TestHTTPStatusMapping(t *testing.T) {
 		{"11015 UserEmailInvalid", UserEmailInvalid, http.StatusBadRequest, 11015},
 		{"11016 UserSelfOperationDenied", UserSelfOperationDenied, http.StatusBadRequest, 11016},
 		{"11017 UserDeleteSuperDenied", UserDeleteSuperDenied, http.StatusForbidden, 11017},
+		{"11018 UserAccountArchived", UserAccountArchived, http.StatusBadRequest, 11018},
+		{"11019 UserModifySuperDenied", UserModifySuperDenied, http.StatusForbidden, 11019},
 	}
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {
