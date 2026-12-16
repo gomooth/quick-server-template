@@ -50,6 +50,7 @@ func (s *Service) Paginate(ctx context.Context, in *PaginateRequest) ([]*Entity,
 	records, total, err := dao.NewVWUser().Paginate(ctx, dbquery.NewQuery(
 		filter.User{
 			AccountLike: in.Account,
+			Keyword:     in.Keyword,
 		},
 		dbquery.WithSorts[filter.User](in.Sort),
 		dbquery.WithOffsetPage[filter.User](in.Start, in.Limit),
@@ -84,6 +85,7 @@ func (s *Service) Create(ctx context.Context, in *CreateRequest) (*Entity, error
 		Account:      in.Account,
 		Nickname:     in.Nickname,
 		AvatarURL:    in.AvatarURL,
+		Email:        in.Email,
 		Password:     pwd,
 		State:        1,
 		CheckedGenre: checkedGenreFromRequest(in.Genres),
@@ -111,6 +113,7 @@ func (s *Service) Modify(ctx context.Context, id uint, in *ModifyRequest) (*Enti
 		Account:      record.Account,
 		Nickname:     in.Nickname,
 		AvatarURL:    in.AvatarURL,
+		Email:        in.Email,
 		State:        in.State,
 		CheckedGenre: checkedGenreOnModify(record.CheckedGenre, in.Genres),
 	}
@@ -164,6 +167,7 @@ func toEntity(m *model.VWUser) *Entity {
 		UpdatedTime:  m.UpdatedAt.Format("2006-01-02 15:04:05"),
 		CheckedGenre: m.CheckedGenre,
 		Account:      m.Account,
+		Email:        m.Email,
 		Nickname:     m.Nickname,
 		Gender:       uint8(m.Gender),
 		GenderText:   m.Gender.String(),

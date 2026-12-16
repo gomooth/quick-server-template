@@ -7,6 +7,7 @@ import (
 	"testing"
 	"time"
 
+	httmodel "github.com/gomooth/pkg/http/httpmodel"
 	"github.com/gomooth/utils/userutil"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -318,4 +319,128 @@ func TestModifyRecalculatesCheckedGenre(t *testing.T) {
 	})
 	require.NoError(t, err)
 	assert.Equal(t, uint8(attr.RoleUser), got.CheckedGenre, "现值（普通用户）仍在新角色集内应保持，不被抬为超管") // 再 Modify Genres=[0,1]
+}
+
+// —— 邮箱全链路（创建回显 / 修改三态 / 关键词搜索）——
+
+// TestCreateModifyEmailEndToEnd 邮箱创建与修改全链路：创建带 email 响应回显；
+// 修改不带 email（nil）保留原值、传空串清空、传非空覆盖。
+func TestCreateModifyEmailEndToEnd(t *testing.T) {
+	setupDB(t)
+	removeUserByAccount(t, "email-e2e-1")
+	t.Cleanup(func() { removeUserByAccount(t, "email-e2e-1") })
+
+	ctx := context.Background()
+	svc := new(Service)
+
+	// 创建带 email → 响应回显
+	got, err := svc.Create(ctx, &CreateRequest{
+		Account: "email-e2e-1", Password: "123456", Nickname: "n",
+		Email: "a@b.com", Genres: []uint8{uint8(attr.RoleUser)},
+	})
+	require.NoError(t, err)
+	assert.Equal(t, "a@b.com", got.Email, "创建响应应回显邮箱")
+
+	// Modify 不带 email（nil）→ 仍为原值
+	got, err = svc.Modify(ctx, got.ID, &ModifyRequest{
+		Account: "email-e2e-1", Nickname: "n2", State: 1,
+		Genres: []uint8{uint8(attr.RoleUser)},
+	})
+	require.NoError(t, err)
+	assert.Equal(t, "a@b.com", got.Email, "修改不带 email 不得改动既有邮箱")
+
+	// Modify email="" → 清空
+	empty := ""
+	got, err = svc.Modify(ctx, got.ID, &ModifyRequest{
+		Account: "email-e2e-1", Nickname: "n3", State: 1,
+		Email: &empty, Genres: []uint8{uint8(attr.RoleUser)},
+	})
+	require.NoError(t, err)
+	assert.Empty(t, got.Email, "email 传空串应清空邮箱")
+
+	// Modify email="x@y" → 覆盖
+	cover := "x@y"
+	got, err = svc.Modify(ctx, got.ID, &ModifyRequest{
+		Account: "email-e2e-1", Nickname: "n4", State: 1,
+		Email: &cover, Genres: []uint8{uint8(attr.RoleUser)},
+	})
+	require.NoError(t, err)
+	assert.Equal(t, "x@y", got.Email, "email 传非空值应覆盖")
+}
+
+// TestModifyEmailTriState 请求体不含 email 字段（in.Email == nil）→ 落库后
+// email 不变：nil（不改）与空串（清空）是两种语义，不得合并。
+func TestModifyEmailTriState(t *testing.T) {
+	setupDB(t)
+	removeUserByAccount(t, "email-tri-1")
+	t.Cleanup(func() { removeUserByAccount(t, "email-tri-1") })
+
+	ctx := context.Background()
+	svc := new(Service)
+	created, err := svc.Create(ctx, &CreateRequest{
+		Account: "email-tri-1", Password: "123456", Nickname: "n",
+		Email: "keep@me.com", Genres: []uint8{uint8(attr.RoleUser)},
+	})
+	require.NoError(t, err)
+
+	// 请求不含 email 字段：Email 保持 nil
+	got, err := svc.Modify(ctx, created.ID, &ModifyRequest{
+		Account: "email-tri-1", Nickname: "改昵称", State: 1,
+		Genres: []uint8{uint8(attr.RoleUser)},
+	})
+	require.NoError(t, err)
+	assert.Equal(t, "keep@me.com", got.Email, "请求不含 email 字段时邮箱不得被改动")
+}
+
+// TestPaginateKeywordLiteralWildcard 关键词三列模糊的通配符字面量语义：
+// keyword 中的 % 与 _ 按字面匹配（不展开为通配符）、! 不命中任何行；
+// 普通子串命中账号。
+func TestPaginateKeywordLiteralWildcard(t *testing.T) {
+	setupDB(t)
+	accounts := []string{"kw-alpha", "kw-boss", "kw-score"}
+	for _, acc := range accounts {
+		removeUserByAccount(t, acc)
+	}
+	t.Cleanup(func() {
+		for _, acc := range accounts {
+			removeUserByAccount(t, acc)
+		}
+	})
+
+	ctx := context.Background()
+	svc := new(Service)
+	seed := []*CreateRequest{
+		{Account: "kw-alpha", Password: "123456", Nickname: "阿尔法", Email: "alpha@x.com", Genres: []uint8{uint8(attr.RoleUser)}},
+		{Account: "kw-boss", Password: "123456", Nickname: "100%boss", Email: "boss@x.com", Genres: []uint8{uint8(attr.RoleUser)}},
+		{Account: "kw-score", Password: "123456", Nickname: "分数老板", Email: "under_score@x.com", Genres: []uint8{uint8(attr.RoleUser)}},
+	}
+	for _, in := range seed {
+		_, err := svc.Create(ctx, in)
+		require.NoError(t, err)
+	}
+
+	search := func(keyword string) []string {
+		recs, _, err := svc.Paginate(ctx, &PaginateRequest{
+			SearchRequest: httmodel.SearchRequest{Limit: 100},
+			Keyword:       keyword,
+		})
+		require.NoError(t, err)
+		matched := make([]string, 0, len(recs))
+		for _, r := range recs {
+			matched = append(matched, r.Account)
+		}
+		return matched
+	}
+
+	// "%"：只命中昵称含字面 % 的那个（不按通配符展开成全量）
+	assert.Equal(t, []string{"kw-boss"}, search("%"), "keyword=%% 应按字面匹配，只命中昵称含 %% 的用户")
+
+	// "_"：只命中邮箱含字面 _ 的那个（不按任意单字符展开）
+	assert.Equal(t, []string{"kw-score"}, search("_"), "keyword=_ 应按字面匹配，只命中邮箱含 _ 的用户")
+
+	// "!"：转义符自身不命中任何行
+	assert.Empty(t, search("!"), "keyword=! 不应命中任何用户")
+
+	// 普通子串命中账号
+	assert.Equal(t, []string{"kw-alpha"}, search("kw-alp"), "keyword=kw-alp 应命中账号含该子串的用户")
 }

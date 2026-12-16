@@ -27,9 +27,11 @@ type IUser interface {
 	UpdatePassword(ctx context.Context, id uint, password string) error
 }
 
-// UserChanges 修改用户的按列变更集；Password 为空表示不改密。
+// UserChanges 修改用户的按列变更集；Password 为空表示不改密；Email 为指针
+// 三态：nil=不写列（不改）、指针空串=清空、指针非空=覆盖。
 type UserChanges struct {
 	Account, Nickname, AvatarURL string
+	Email                        *string
 	State                        int8
 	CheckedGenre                 uint8
 	Password                     string
@@ -107,6 +109,9 @@ func (u *user) Update(ctx context.Context, id uint, changes UserChanges, genres 
 			"avatar_url":    changes.AvatarURL,
 			"state":         changes.State,
 			"checked_genre": changes.CheckedGenre,
+		}
+		if changes.Email != nil {
+			columns["email"] = *changes.Email
 		}
 		if len(changes.Password) > 0 {
 			columns["password"] = changes.Password

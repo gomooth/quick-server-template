@@ -389,6 +389,42 @@ func TestUpdateLeavesLoginAuditColumnsUntouched(t *testing.T) {
 	assertUpdatedAtRefreshed(t, got.UpdatedAt, backdated, "带密码修改资料应自动维护 updated_at")
 }
 
+// TestUpdateEmailColumn 邮箱列三态落库：Email=nil 不写列（原值保留）、
+// 指针空串清空、指针非空覆盖。
+func TestUpdateEmailColumn(t *testing.T) {
+	ctx := context.Background()
+	account := "email-column-upd"
+	cleanupUserRowsByAccount(account)
+	t.Cleanup(func() { cleanupUserRowsByAccount(account) })
+
+	record := &model.User{Account: account, Nickname: "邮箱列", Password: "x", State: 1, Email: "a@b.com"}
+	require.NoError(t, NewUser().Create(ctx, []int8{int8(attr.RoleUser)}, record,
+		&model.UserStat{FromPlatformID: attr.UserFromPlatformAccount}))
+	db, err := global.Database().Get(DBName())
+	require.NoError(t, err)
+	changes := UserChanges{Account: account, Nickname: "邮箱列", State: 1, CheckedGenre: uint8(attr.RoleUser)}
+
+	// Email=nil：不写列，既有邮箱保留
+	require.NoError(t, NewUser().Update(ctx, record.ID, changes, []int8{int8(attr.RoleUser)}))
+	var got model.User
+	require.NoError(t, db.Where("id = ?", record.ID).First(&got).Error)
+	assert.Equal(t, "a@b.com", got.Email, "Email=nil 不得改动既有邮箱")
+
+	// 指针空串：清空
+	empty := ""
+	changes.Email = &empty
+	require.NoError(t, NewUser().Update(ctx, record.ID, changes, []int8{int8(attr.RoleUser)}))
+	require.NoError(t, db.Where("id = ?", record.ID).First(&got).Error)
+	assert.Empty(t, got.Email, "Email 指向空串应清空邮箱列")
+
+	// 指针非空：覆盖
+	next := "c@d.com"
+	changes.Email = &next
+	require.NoError(t, NewUser().Update(ctx, record.ID, changes, []int8{int8(attr.RoleUser)}))
+	require.NoError(t, db.Where("id = ?", record.ID).First(&got).Error)
+	assert.Equal(t, "c@d.com", got.Email, "Email 指向非空值应覆盖邮箱列")
+}
+
 // 按列更新方法的入参防线：主键为空拒绝、空密码拒绝。
 func TestColumnUpdateRejectsInvalidInput(t *testing.T) {
 	ctx := context.Background()

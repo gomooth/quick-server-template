@@ -12,5 +12,6 @@
   "11011": "Session store requires redis (enable [data.redis] and restart)",
   "11012": "Missing nonce (Nonce header)",
   "11013": "Replayed request (nonce already used)",
-  "11014": "Incorrect original password"
+  "11014": "Incorrect original password",
+  "11015": "Invalid email address"
 }

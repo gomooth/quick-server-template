@@ -26,4 +26,6 @@ var (
 	NonceReused = xcode.NewWithHTTPStatus(11013, http.StatusUnauthorized, "请求重复（nonce 已使用）")
 	// NOTE: 11014 修改密码旧密码校验失败（[account] auth 域 passwords）
 	OldPasswordMismatch = xcode.NewWithHTTPStatus(11014, http.StatusBadRequest, "原密码错误")
+	// NOTE: 11015 可选邮箱格式/长度校验（[account] admin user 域 create/modify request.go）
+	UserEmailInvalid = xcode.NewWithHTTPStatus(11015, http.StatusBadRequest, "邮箱格式不正确")
 )
