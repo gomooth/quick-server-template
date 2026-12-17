@@ -63,6 +63,27 @@ func TestConfigReloadHotFieldsNoWarn(t *testing.T) {
 // nilPtrBool 造 *bool（零值 false 的指针形态）。
 func nilPtrBool(v bool) *bool { return &v }
 
+// TestConfigReloadModuleSectionChangeRejected 模块私有配置段整段不可热：
+// Extras 变更与声明结构体值变更（模块按构造期快照消费，重载无人重建）
+// 都须可检出；两份配置 Modules 均为 nil 时不应误报。
+func TestConfigReloadModuleSectionChangeRejected(t *testing.T) {
+	old := &ProjectConfig{}
+
+	cur := &ProjectConfig{}
+	cur.Modules = map[string]ModuleConfig{"fake": {Extras: map[string]interface{}{"strict": true}}}
+	assert.Contains(t, DiffUnhotReloadable(old, cur), "modules",
+		"模块段 Extras 变更须可检出（需重启）")
+
+	cur = &ProjectConfig{}
+	cur.Modules = map[string]ModuleConfig{"fake": {Config: fakeModuleConfig{Name: "x"}}}
+	assert.Contains(t, DiffUnhotReloadable(old, cur), "modules",
+		"模块声明结构体值变更须可检出（需重启）")
+
+	cur = &ProjectConfig{}
+	assert.NotContains(t, DiffUnhotReloadable(old, cur), "modules",
+		"Modules 均为 nil 不应误报")
+}
+
 // TestHotReloadBoundaryCoversAllSections 结构对拍（Review Focus #3 的
 // 承诺落地）：ProjectConfig 展开到段级（app.log、server.user.cache、…），
 // 每段必须出现在不可热清单或可热清单——新配置段漏登记即红（曾经只靠
@@ -98,6 +119,11 @@ func TestHotReloadBoundaryCoversAllSections(t *testing.T) {
 		top := ct.Field(i)
 		sub := top.Type
 		if sub.Kind() != reflect.Struct {
+			// 非 struct 顶层字段（如 Modules map）无二级段可展开，整段
+			// 按段名直接对拍两表
+			if path := tomlName(top); !coveredBy(path) {
+				missing = append(missing, path)
+			}
 			continue
 		}
 		for j := 0; j < sub.NumField(); j++ {

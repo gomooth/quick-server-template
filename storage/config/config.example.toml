@@ -183,6 +183,7 @@ encryption_key = "${ENCRYPTION_KEY:-}"
 
 
 # 模块私有段（可选）：模块使用的数据库连接名（缺省 platform；audit_logs 重表可迁独立库）
+# 模块声明了配置结构体时（config.RegisterModuleConfig），段内未声明的键解析告警；见 docs/configuration.md「模块私有段」
 # [modules.audit]
 # db_connect = "platform"
 

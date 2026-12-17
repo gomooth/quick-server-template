@@ -82,6 +82,9 @@ var unhotReloadable = []struct {
 	{"producer.rabbitmq", func(a, b *ProjectConfig) bool { return reflect.DeepEqual(a.Producer.RabbitMQ, b.Producer.RabbitMQ) }},
 	// 超时在 crontab 启动期读入任务包装链，重载无人重建包装链
 	{"job.timeout", func(a, b *ProjectConfig) bool { return reflect.DeepEqual(a.Job.Timeout, b.Job.Timeout) }},
+	// 模块私有配置整段——声明结构体与 Extras 一并——首版整段不可热，
+	// 模块按构造期快照消费
+	{"modules", func(a, b *ProjectConfig) bool { return reflect.DeepEqual(a.Modules, b.Modules) }},
 }
 
 // DiffUnhotReloadable 返回 old→new 间发生变化的不可热重载字段路径列表

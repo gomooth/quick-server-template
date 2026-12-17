@@ -17,14 +17,19 @@ import (
 // collectModuleExtras 模块私有配置 catch-all 收集：BurntSushi 的 map 字段
 // 不吸收未匹配键（实测：无 tag 字段静默丢弃），故经 MetaData.Undecoded()
 // 找出 modules.<name>.<key> 形态的未消费键、值经原始树二次解析取得，填入
-// ModuleConfig.Extras。语义自演进：ModuleConfig 后续为某键加显式字段（转正）
-// 后，该键离开 Undecoded、自动退出 Extras。
+// ModuleConfig.Extras。只收未登记配置结构体的模块：登记了结构体的段由
+// decodeModuleConfigs 按结构体解码，未进结构体的键走告警、不进 Extras。
+// 语义自演进：ModuleConfig 后续为某键加显式字段（转正）后，该键离开
+// Undecoded、自动退出 Extras。
 func collectModuleExtras(content []byte, md toml.MetaData, cfg *ProjectConfig) {
 	// 未消费键索引：module -> key -> true
 	extraKeys := make(map[string]map[string]bool)
 	for _, key := range md.Undecoded() {
 		if len(key) == 3 && key[0] == "modules" {
 			module, k := key[1], key[2]
+			if declaredModuleConfig(module) != nil {
+				continue
+			}
 			if extraKeys[module] == nil {
 				extraKeys[module] = make(map[string]bool)
 			}
@@ -67,10 +72,13 @@ func collectModuleExtras(content []byte, md toml.MetaData, cfg *ProjectConfig) {
 // collectModuleExtras），四段以上且三段前缀本身已被收进 Extras 的（嵌套
 // 表随表值可达）都不算未识别——隐式中间表（写 [modules.x.a.b] 而不写
 // [modules.x.a] 表头）经解析管线的编码回文本同样物化为三段键，整棵子树
-// 随 Extras 可达；非 modules 段的未识别嵌套键按未识别告警。返回告警供调
-// 用方输出（启动与热重载都经 ParseConfig，两处同时产生）；无未识别键返
-// 回 nil。
-func unrecognizedKeyWarnings(md toml.MetaData) []Warning {
+// 随 Extras 可达；非 modules 段的未识别嵌套键按未识别告警。登记了配置
+// 结构体的模块段整段跳过：段内哪些键进了结构体以模块级解码为准（整树
+// 解码看不到模块结构体的字段），其未消费键由 decodeModuleConfigs 加
+// modules.<name>. 前缀后经 extraKeys 传入，与整树的未识别键合并（去重、
+// 字母序）走同一条告警。返回告警供调用方输出（启动与热重载都经
+// ParseConfig，两处同时产生）；无未识别键返回 nil。
+func unrecognizedKeyWarnings(md toml.MetaData, extraKeys []string) []Warning {
 	// 恰好三段的 modules.* 键即被 collectModuleExtras 收进 Extras 的键：
 	// 其下的嵌套键随 Extras 表值可达，不算未识别
 	private := make(map[string]struct{})
@@ -82,11 +90,21 @@ func unrecognizedKeyWarnings(md toml.MetaData) []Warning {
 
 	seen := make(map[string]struct{})
 	var keys []string
+	add := func(k string) {
+		if _, ok := seen[k]; ok {
+			return
+		}
+		seen[k] = struct{}{}
+		keys = append(keys, k)
+	}
 	for _, key := range md.Undecoded() {
 		if len(key) == 0 {
 			continue
 		}
 		if key[0] == "modules" {
+			if len(key) >= 2 && declaredModuleConfig(key[1]) != nil {
+				continue
+			}
 			if len(key) == 3 {
 				continue
 			}
@@ -96,12 +114,10 @@ func unrecognizedKeyWarnings(md toml.MetaData) []Warning {
 				}
 			}
 		}
-		k := key.String()
-		if _, ok := seen[k]; ok {
-			continue
-		}
-		seen[k] = struct{}{}
-		keys = append(keys, k)
+		add(key.String())
+	}
+	for _, k := range extraKeys {
+		add(k)
 	}
 	if len(keys) == 0 {
 		return nil
@@ -131,10 +147,10 @@ func LogWarnings(warnings []Warning) {
 }
 
 // ParseConfig 解析配置，返回配置与解析期的告警（未识别键、段名无对应模块、
-// 环境标识未识别、链路采样率未配）。单文件入口：无覆盖层叠加，变量引用按
-// 进程环境展开。解析先于日志初始化：调用方须在日志器就位后经 LogWarnings
-// 输出告警——解析期直接输出只到标准错误流、进不了文件日志。校验报错时不
-// 返回告警（启动以报错为准）。
+// 登记了结构体却不在清单的模块名、环境标识未识别、链路采样率未配）。单文件
+// 入口：无覆盖层叠加，变量引用按进程环境展开。解析先于日志初始化：调用方须
+// 在日志器就位后经 LogWarnings 输出告警——解析期直接输出只到标准错误流、
+// 进不了文件日志。校验报错时不返回告警（启动以报错为准）。
 func ParseConfig(content []byte) (*ProjectConfig, []Warning, error) {
 	tree, md, err := decodeTree(content)
 	if nil != err {

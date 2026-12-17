@@ -213,7 +213,9 @@ type loadedLayer struct {
 // MergeTree 的「overlay 引入 base 没有的顶层段」告警不在此产生）；变量引用
 // 展开后编码回文本，再经结构化解析取得校验元数据。展开必须在解析之前完成
 // ——变量值只落到被引用的键上、不参与结构解析（值里的段头不构成注入面），
-// 而未识别键告警与模块私有键收集都依赖解码器对最终文本的判定。
+// 而未识别键告警与模块私有键收集都依赖解码器对最终文本的判定。登记了配置
+// 结构体的模块段从同一棵展开后的树按段解码（取的是合并后的值），其未消费键
+// 并入未识别键告警。
 func assemble(chain []loadedLayer, opts LoadOptions) (*ProjectConfig, []Warning, error) {
 	if len(chain) == 0 {
 		return nil, nil, xerror.New("配置链为空")
@@ -252,9 +254,14 @@ func assemble(chain []loadedLayer, opts LoadOptions) (*ProjectConfig, []Warning,
 		return nil, nil, err
 	}
 
+	extraKeys, err := decodeModuleConfigs(tree, &cfg)
+	if err != nil {
+		return nil, nil, err
+	}
 	collectModuleExtras(text, md, &cfg)
-	warnings = append(warnings, unrecognizedKeyWarnings(md)...)
+	warnings = append(warnings, unrecognizedKeyWarnings(md, extraKeys)...)
 	warnings = append(warnings, unknownModuleWarnings(&cfg)...)
+	warnings = append(warnings, undeclaredModuleConfigWarnings()...)
 
 	// 启动期环境标识写入最终配置（旗标/环境变量命中时覆盖文件取值），先于
 	// 校验——出厂密钥拦截等按最终环境判定
