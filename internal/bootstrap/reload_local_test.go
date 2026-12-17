@@ -291,20 +291,24 @@ func TestReloadConfig_MixedChangeRejectsWholeReload(t *testing.T) {
 }
 
 // TestReloadConfigEmitsWarnings 热重载的配置告警经默认日志器输出（与应用
-// 日志同一出口），且只在重载被接受时输出——解析函数只返回告警，重载回调
-// 负责输出；拒绝路径不输出告警。
+// 日志同一出口）——重载被接受与无变化静默两路都输出（解析函数只返回告警，
+// 重载回调负责输出），拒绝路径不输出告警。无变化静默只跳过 Swap 与重载
+// 完成日志：运行中新增只产生告警的落盘变化（拼错段不落结构体、配置零
+// 变化）仍须让人看见，生效配置指针不变。
 func TestReloadConfigEmitsWarnings(t *testing.T) {
 	f := newReloadFixture(t)
 	f.loadAndSwap(t)
 
+	before := config.Current()
 	buf := captureDefaultLog(t)
 
-	// 段名拼错（rate_limt）：未识别键告警；文件其余部分与基线一致，重载被接受
+	// 段名拼错（rate_limt）：未识别键告警；该段不落结构体，配置零变化
 	withTypo := reloadBaseConfig + "\n[server.admin.rate_limt]\nip_per_minute = 1\n"
 	require.NoError(t, os.WriteFile(f.mainFile, []byte(withTypo), 0o644))
 
 	require.NoError(t, f.reloadMain())
 	assert.Contains(t, buf.String(), "server.admin.rate_limt.ip_per_minute", "重载告警应经默认日志器输出")
-	assert.Contains(t, buf.String(), "config reloaded", "被接受的重载应输出完成日志")
+	assert.NotContains(t, buf.String(), "config reloaded", "无变化重载不输出完成日志")
+	assert.Same(t, before, config.Current(), "无变化重载不 Swap")
 	assert.NotContains(t, buf.String(), "config reload rejected", "未触及不可热段的重载不得拒绝")
 }

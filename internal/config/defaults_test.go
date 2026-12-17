@@ -105,6 +105,21 @@ func TestJobTimeoutOrDefault(t *testing.T) {
 	assert.Equal(t, 30*time.Second, j.TimeoutOrDefault())
 }
 
+// TestConfigPollIntervalOrDefault 远程配置轮询间隔（[app].config_poll_interval）
+// 取值三态：未配置（nil）取缺省；显式 0 = 关闭、原样返回；正值按秒转 Duration。
+func TestConfigPollIntervalOrDefault(t *testing.T) {
+	var c ProjectConfig
+	assert.Equal(t, DefaultConfigPollIntervalSeconds*time.Second, c.ConfigPollIntervalOrDefault())
+
+	off := 0
+	c.App.ConfigPollInterval = &off
+	assert.Equal(t, time.Duration(0), c.ConfigPollIntervalOrDefault(), "显式 0 = 关闭轮询，原样返回")
+
+	secs := 30
+	c.App.ConfigPollInterval = &secs
+	assert.Equal(t, 30*time.Second, c.ConfigPollIntervalOrDefault())
+}
+
 // TestExampleDefaultNumbersMatchConstants 出厂 example 的数值键与缺省常量
 // 对齐：example 里写着的数字就是缺省值的文档形态，任一侧漂移即报警。
 // 开放面缓存 default_ttl（900）为示例值、非缺省，不入表。

@@ -173,3 +173,37 @@ func TestDiffUnhotReloadableDetectsEncryptionKey(t *testing.T) {
 
 	assert.Contains(t, changed, "app.encryption_key")
 }
+
+// TestConfigReloadPollIntervalChangeRejected 远程配置轮询间隔改后需重启（轮询器
+// 启动期读）：nil → 显式 0（关闭）、显式值 30 → 60 均须可检出；指针不同但指向
+// 值相同（两次 Load 的常态）不误报——比较的是指向值而非指针身份。
+func TestConfigReloadPollIntervalChangeRejected(t *testing.T) {
+	old := &ProjectConfig{}
+
+	zero := 0
+	cur := &ProjectConfig{}
+	cur.App.ConfigPollInterval = &zero
+	assert.Contains(t, DiffUnhotReloadable(old, cur), "app.config_poll_interval",
+		"nil → 显式 0（关闭）须可检出（需重启）")
+
+	thirty := 30
+	cur = &ProjectConfig{}
+	cur.App.ConfigPollInterval = &thirty
+	assert.Contains(t, DiffUnhotReloadable(old, cur), "app.config_poll_interval")
+
+	sixty := 60
+	prev := &ProjectConfig{}
+	prev.App.ConfigPollInterval = &thirty
+	cur = &ProjectConfig{}
+	cur.App.ConfigPollInterval = &sixty
+	assert.Contains(t, DiffUnhotReloadable(prev, cur), "app.config_poll_interval",
+		"显式值 30 → 60 须可检出（需重启）")
+
+	// 同值不同指针不误报：两份配置各自造 *int——共享同一指针会让「实现
+	// 改坏成指针身份比较」的缺陷也全绿（假钉），独立变量才钉得住指向值比较
+	sameVal := 60
+	same := &ProjectConfig{}
+	same.App.ConfigPollInterval = &sameVal
+	assert.NotContains(t, DiffUnhotReloadable(cur, same), "app.config_poll_interval",
+		"指向值相同（指针必不同）不应误报需重启")
+}

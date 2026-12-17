@@ -4,10 +4,11 @@ import (
 	"server-api/internal/config"
 )
 
-// GetConfigFilename 解析配置文件落盘路径（支持远程 URL；缺省路径缺
-// config.toml 时报错并指明起步操作）。
-func GetConfigFilename(filename string) (string, error) {
-	return config.GetConfigFilename(filename)
+// GetConfigFilename 解析配置文件落盘路径（支持远程 URL，返回远程源实例供
+// 运行期拉取；缺省路径缺 config.toml 时报错并指明起步操作）。告警输出时机
+// 归调用方——启动期须在日志初始化之后。
+func GetConfigFilename(filename string, opts config.RemoteOptions) (string, *config.Remote, []config.Warning, error) {
+	return config.GetConfigFilename(filename, opts)
 }
 
 // Config 返回当前生效配置（原子读取；热重载安全）。

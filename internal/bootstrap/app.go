@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"log/slog"
 	"os"
+	"reflect"
 	"strings"
 	"time"
 
@@ -87,20 +88,25 @@ func initialize(cnf Param, mainFiles []string) (*config.Loaded, config.LoadOptio
 func Boot(cnf Param) error {
 	// 一次性解析主文件清单的落盘路径：远程 URL 仅此下载一次，后续
 	// initialize/watcher/热重载统一走本地路径（重载读本地文件，不触发远程
-	// 重下载——回调若用原始 URL 会形成「事件→重下载→rename→新事件」循环）
+	// 重下载——回调若用原始 URL 会形成「事件→重下载→rename→新事件」循环）。
+	// 远程源实例此处不消费：运行期拉取另行接入。远程源告警（明文 http 放行、
+	// 验签关闭）收集后延后到日志器就位再输出——解析先于日志初始化
 	var localnames []string
+	var remoteWarnings []config.Warning
 	for _, name := range cnf.MainConfigFiles() {
-		localname, err := global.GetConfigFilename(name)
+		localname, _, warnings, err := global.GetConfigFilename(name, config.RemoteOptions{})
 		if err != nil {
 			return fmt.Errorf("resolve config file failed: %w", err)
 		}
 		localnames = append(localnames, localname)
+		remoteWarnings = append(remoteWarnings, warnings...)
 	}
 
 	loaded, opts, err := initialize(cnf, localnames)
 	if nil != err {
 		return fmt.Errorf("initialize failed: %w", err)
 	}
+	config.LogWarnings(remoteWarnings)
 
 	ctx := context.Background()
 
@@ -222,18 +228,25 @@ func failRelease(err error) error {
 }
 
 // reloadConfig 热重载：以启动时的同一份入参重跑整条加载链（主文件叠加
-// 覆盖层、变量引用展开、校验），候选配置整体替换生效配置。不可热重载段
-// （构造期定型——端口监听/isolation 前缀/会话键空间/链路装配/基础设施
-// 连接，清单见 config.DiffUnhotReloadable）发生变更时拒绝本次重载且不
-// Swap——半新半旧形态无告警是最险的：看似生效实则旧值仍在跑（app.env
-// 翻转实时改变 Env().IsProd() 判定而 gin mode 已定型）；拒绝按当前生效
-// 配置逐次重新判定，不残留上次的拒绝状态。解析失败原样返回错误，同样
-// 不换配置。
+// 覆盖层、变量引用展开、校验），候选配置整体替换生效配置。候选与当前生效
+// 配置深度相等（无变化）时静默返回：不 Swap、不输出重载完成日志（告警仍
+// 照常输出——只产生告警的落盘变化不得无人看见），轮询器与 watcher 双触发
+// 同一份内容时只出一条重载日志。不可热重载段（构造期定型——端口监听/
+// isolation 前缀/会话键空间/链路装配/基础设施连接，清单见
+// config.DiffUnhotReloadable）发生变更时拒绝本次重载且不 Swap——半新半旧
+// 形态无告警是最险的：看似生效实则旧值仍在跑（app.env 翻转实时改变
+// Env().IsProd() 判定而 gin mode 已定型）；拒绝按当前生效配置逐次重新判定，
+// 不残留上次的拒绝状态。解析失败原样返回错误，同样不换配置。
 func reloadConfig(mainFiles []string, opts config.LoadOptions) error {
 	old := config.Current()
 	loaded, err := config.Load(mainFiles, opts)
 	if err != nil {
 		return err
+	}
+	if reflect.DeepEqual(old, loaded.Config) {
+		// 无变化静默只免 Swap 与完成日志，告警照常输出
+		config.LogWarnings(loaded.Warnings)
+		return nil
 	}
 	if changed := config.DiffUnhotReloadable(old, loaded.Config); len(changed) > 0 {
 		slog.Error("config reload rejected: changed fields require restart", "fields", strings.Join(changed, ", "))

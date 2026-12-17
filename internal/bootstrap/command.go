@@ -11,6 +11,7 @@ import (
 	pkgtelemetry "github.com/gomooth/framework/telemetry"
 	"go.opentelemetry.io/otel/codes"
 
+	"server-api/internal/config"
 	"server-api/internal/global"
 	"server-api/internal/registry"
 )
@@ -18,19 +19,23 @@ import (
 // Command 执行一次性命令（-mode=cmd）：命令经 registry 装配清单登记。
 func Command(cnf Param) error {
 	// 一次性解析主文件清单的落盘路径（远程 URL 仅此下载一次；与 Boot 同构。
-	// 命令形态无 watcher，不监听覆盖层与 .env 的变更）
+	// 命令形态无 watcher，不监听覆盖层与 .env 的变更）。远程源实例此处不
+	// 消费；远程源告警收集后延后到日志器就位再输出——解析先于日志初始化
 	var localnames []string
+	var remoteWarnings []config.Warning
 	for _, name := range cnf.MainConfigFiles() {
-		localname, err := global.GetConfigFilename(name)
+		localname, _, warnings, err := global.GetConfigFilename(name, config.RemoteOptions{})
 		if err != nil {
 			return fmt.Errorf("resolve config file failed: %w", err)
 		}
 		localnames = append(localnames, localname)
+		remoteWarnings = append(remoteWarnings, warnings...)
 	}
 
 	if _, _, err := initialize(cnf, localnames); nil != err {
 		return fmt.Errorf("initialize failed: %w", err)
 	}
+	config.LogWarnings(remoteWarnings)
 
 	conf := cnf.CMDParam
 	ctx := context.Background()

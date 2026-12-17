@@ -527,6 +527,8 @@ func TestValidateNumericRanges(t *testing.T) {
 			"[app.trace].sample_ratio 非法取值 NaN（合法：0-1；0 = 全丢弃）"},
 		{"job.timeout", "[job]\ntimeout = -1\n",
 			fmt.Sprintf("[job].timeout 非法取值 -1（合法：>=0 的整数秒，0 = 关闭；缺省 %d）", int64(DefaultJobTimeout/time.Second))},
+		{"app.config_poll_interval", "config_poll_interval = -1\n",
+			fmt.Sprintf("[app].config_poll_interval 非法取值 -1（合法：>=0 的整数秒；0 = 关闭；缺省 %d）", DefaultConfigPollIntervalSeconds)},
 
 		// 同构段逐端口、同构键逐实例的其余清单键
 		{"server.admin.rate_limit.ip_per_minute", "[server.admin.rate_limit]\nip_per_minute = -1\n",
@@ -668,6 +670,7 @@ timeout = 0
 	assert.NoError(t, parse(localApp+"\n[app.trace]\nsample_ratio = 1.0\n"), "采样率上界 1.0 应放行")
 	assert.NoError(t, parse(localApp+"idgen_worker_id = 1023\n"), "机器 ID 上界 1023 应放行")
 	assert.NoError(t, parse(localApp+"\n[job]\ntimeout = 0\n"), "定时任务超时 0（关闭）应放行")
+	assert.NoError(t, parse(localApp+"config_poll_interval = 0\n"), "轮询间隔 0（关闭）应放行")
 
 	// 会话 DB 不设上界：库号上界随服务端 databases 配置，钉死会拦自定义部署
 	for _, port := range []string{"user", "admin"} {

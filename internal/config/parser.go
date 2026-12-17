@@ -1,6 +1,7 @@
 package config
 
 import (
+	"context"
 	"fmt"
 	"log/slog"
 	"math"
@@ -299,6 +300,10 @@ func (cnf *ProjectConfig) validateNumeric() error {
 	if v := cnf.App.AccessTokenTTL; v < 0 {
 		return errNegativeDefault("[app].access_token_ttl", int64(v), unitSeconds, DefaultAccessTokenTTLSeconds)
 	}
+	// 远程配置轮询间隔：指针区分未配置（nil）与显式 0（关闭轮询）
+	if v := cnf.App.ConfigPollInterval; v != nil && *v < 0 {
+		return xerror.Errorf("[app].config_poll_interval 非法取值 %d（合法：>=0 的整数秒；0 = 关闭；缺省 %d）", *v, DefaultConfigPollIntervalSeconds)
+	}
 	// 机器 ID 带上界：此前要到启动期 InitIDGen 才报，解析期即报
 	if v := cnf.App.IDGenWorkerID; v < 0 || v > MaxIDGenWorkerID {
 		return xerror.Errorf("[app].idgen_worker_id 非法取值 %d（合法：0-%d 的整数；0 = 单进程形态）", v, MaxIDGenWorkerID)
@@ -411,35 +416,60 @@ func errNegativeZero(key string, value int64, unit, zero string) error {
 
 const exampleConfigFilename = "config.example.toml" // APP 配置样例文件
 
-func GetConfigFilename(filename string) (string, error) {
+// pubkeyIgnoredWarning 本地路径（显式或缺省路径）配公钥时的忽略告警：本地
+// 文件不经传输、无签名可验，公钥写了不生效须让人看见。
+func pubkeyIgnoredWarning() Warning {
+	return Warning{Message: "-conf-pubkey ignored: config is a local path"}
+}
+
+// GetConfigFilename 解析主配置文件名为本地落盘路径。显式本地路径快速
+// 返回（remote=nil，零副作用：不建目录、不落盘）；空文件名解析缺省路径
+// storage/config/config.toml（缺席即报错）——两条本地路径上公钥都不参与
+// （不经传输、无签名可验），公钥非零即出 ignored 告警；远程 URL 首拉落盘到
+// 同一路径并返回远程源实例（供运行期拉取），告警（明文 http 放行、验签关闭）
+// 由调用方在日志器就位后输出——解析先于日志初始化。报错时不返回告警。
+func GetConfigFilename(filename string, opts RemoteOptions) (localPath string, remote *Remote, warnings []Warning, err error) {
 	// 快速路径：显式本地路径直接返回，零副作用（不建目录、不落盘）。
 	// 历史缺陷：无条件先执行 storage.Disk("config").Path() 触发 MkdirAll，
 	// 纯查询也会在 CWD 下建出 storage/config。
 	if len(filename) > 0 &&
 		!strings.HasPrefix(filename, "https://") && !strings.HasPrefix(filename, "http://") {
-		return filename, nil
+		if opts.PubKey != "" {
+			// 本地文件不经传输、无签名可验：公钥不参与，但写了不生效须让人看见
+			warnings = append(warnings, pubkeyIgnoredWarning())
+		}
+		return filename, nil, warnings, nil
 	}
 
 	cnfPath := storage.Disk("config")
 	basePath, err := cnfPath.Path()
 	if err != nil {
-		return "", xerror.Wrap(err, "get config path failed")
+		return "", nil, nil, xerror.Wrap(err, "get config path failed")
 	}
 	exampleFilename := path.Join(basePath, exampleConfigFilename)
 	localFilename := strings.ReplaceAll(exampleFilename, ".example.", ".")
 	if len(filename) == 0 {
 		if fsutil.Exist(localFilename) {
-			return localFilename, nil
+			// 缺省路径同样是本地文件：公钥不参与，与显式本地路径快速路径同口径
+			if opts.PubKey != "" {
+				warnings = append(warnings, pubkeyIgnoredWarning())
+			}
+			return localFilename, nil, warnings, nil
 		}
 
 		// 缺配置 fail-loud：不自动复制 example（静默起步会让密钥、环境标识
 		// 等关键项全部落在模板缺省值上），报错并指明新建项目与手工起步两条路
-		return "", xerror.Errorf("配置文件 %s 不存在。新建项目请用 mooth init；手工起步：cp storage/config/config.example.toml storage/config/config.toml，在同目录 .env 设置 SECRET（或用 -env-file 指定），并以 -env=local 启动；也可用 -conf=<路径> 指定配置文件。", localFilename)
+		return "", nil, nil, xerror.Errorf("配置文件 %s 不存在。新建项目请用 mooth init；手工起步：cp storage/config/config.example.toml storage/config/config.toml，在同目录 .env 设置 SECRET（或用 -env-file 指定），并以 -env=local 启动；也可用 -conf=<路径> 指定配置文件。", localFilename)
 	}
 
-	// 如果是远程连接，则从远程下载
-	if err := fsutil.Download(localFilename, filename); nil != err {
-		return "", xerror.Wrapf(err, "get config from remote failed, url=%s", filename)
+	// 远程源：仅 https（http 须显式放行）、可选 ed25519 签名校验、原子落盘；
+	// 验签或拉取失败即报错，本地文件保持原样
+	remote, warnings, err = NewRemote(filename, localFilename, opts)
+	if err != nil {
+		return "", nil, nil, err
 	}
-	return localFilename, nil
+	if _, err := remote.Pull(context.Background()); err != nil {
+		return "", nil, nil, err
+	}
+	return localFilename, remote, warnings, nil
 }

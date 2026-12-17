@@ -26,6 +26,11 @@ var unhotReloadable = []struct {
 	// 调用，重载无人重建）——热改级别不生效且无告警曾是排障盲区
 	{"app.log", func(a, b *ProjectConfig) bool { return reflect.DeepEqual(a.App.Log, b.App.Log) }},
 	{"app.watch_config_enabled", func(a, b *ProjectConfig) bool { return a.App.WatchConfigEnabled == b.App.WatchConfigEnabled }},
+	// 远程配置轮询间隔轮询器启动期读，改后需重启（DeepEqual 比较指向值：
+	// 两次 Load 的指针必不同，指针身份比会同值误报——先例同 job.timeout）
+	{"app.config_poll_interval", func(a, b *ProjectConfig) bool {
+		return reflect.DeepEqual(a.App.ConfigPollInterval, b.App.ConfigPollInterval)
+	}},
 	{"app.pprof_enabled", func(a, b *ProjectConfig) bool { return a.App.PProfEnabled == b.App.PProfEnabled }},
 	{"app.pprof_addr", func(a, b *ProjectConfig) bool { return a.App.PProfAddr == b.App.PProfAddr }},
 	{"app.admin", func(a, b *ProjectConfig) bool { return reflect.DeepEqual(a.App.Admin, b.App.Admin) }},

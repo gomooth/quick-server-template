@@ -118,6 +118,8 @@ id = "server-api"
 name = "应用名"
 # 监听配置文件变更，自动更新配置
 watch_config_enabled = false
+# 远程配置轮询间隔（秒）；仅 -conf 为远程 URL 时生效，缺省 60，0 = 关闭（改后需重启）
+# config_poll_interval = 60
 # pprof 调试服务（默认关闭；开启后 127.0.0.1:6060 提供 /debug/pprof/ 与 goroutineleak 诊断）
 pprof_enabled = false
 pprof_addr = "127.0.0.1:6060"

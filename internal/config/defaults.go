@@ -22,6 +22,9 @@ const (
 	// DefaultAccessTokenTTLSeconds 无状态 access 令牌寿命缺省 30 分钟：[app].access_token_ttl 未配置或 <=0 时生效。
 	DefaultAccessTokenTTLSeconds = 1800
 
+	// DefaultConfigPollIntervalSeconds 远程配置轮询间隔缺省 60 秒：[app].config_poll_interval 未配置（nil）时生效；显式 0 = 关闭轮询。
+	DefaultConfigPollIntervalSeconds = 60
+
 	// DefaultLoginRateIPPerMinute 登录限流单 IP 每分钟缺省 10 次：[server.<port>].rate_limit.ip_per_minute 未配置或 <=0 时生效。
 	DefaultLoginRateIPPerMinute int64 = 10
 
@@ -60,6 +63,16 @@ func (c *ProjectConfig) AccessTokenTTLOrDefault() time.Duration {
 		return DefaultAccessTokenTTLSeconds * time.Second
 	}
 	return time.Duration(c.App.AccessTokenTTL) * time.Second
+}
+
+// ConfigPollIntervalOrDefault 远程配置轮询间隔（[app].config_poll_interval，
+// 整数秒）：未配置（nil）取 DefaultConfigPollIntervalSeconds；非 nil 原值返回
+// ——显式 0 = 关闭轮询，原样返回不改写。轮询器启动期读，改动需重启。
+func (c *ProjectConfig) ConfigPollIntervalOrDefault() time.Duration {
+	if c.App.ConfigPollInterval == nil {
+		return DefaultConfigPollIntervalSeconds * time.Second
+	}
+	return time.Duration(*c.App.ConfigPollInterval) * time.Second
 }
 
 // UserSessionRedisDB 用户端会话 Redis DB（[server.user.session].db）：0（未配置）

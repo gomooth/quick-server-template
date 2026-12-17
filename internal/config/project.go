@@ -105,6 +105,11 @@ type ProjectConfig struct {
 		Env                string `toml:"env"`                  // 环境标识（大小写不敏感）：prod/production=生产，local/localhost=本地，test/qa=测试；其余取值与未配置按生产形态处理（合法取值表见 env.go）
 		WatchConfigEnabled bool   `toml:"watch_config_enabled"` // 监听配置文件变更，自动更新配置
 
+		// ConfigPollInterval 远程配置轮询间隔（整数秒；仅 -conf 为远程 URL 时
+		// 生效）：*int 指针区分未配置（nil，取缺省 DefaultConfigPollIntervalSeconds）
+		// 与显式 0（关闭轮询）；改后需重启（不参与热重载）
+		ConfigPollInterval *int `toml:"config_poll_interval"`
+
 		// 会话形态（改后需重启）：stateless=无状态 access+refresh token 双轨
 		// （access 短寿命，过期后凭 refresh token 调刷新端点换新，默认）；
 		// stateful=有状态滑动过期（受保护路由命中顺延空闲窗口）

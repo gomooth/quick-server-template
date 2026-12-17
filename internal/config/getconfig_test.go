@@ -36,10 +36,12 @@ func TestGetConfigFilenameFastPathNoSideEffect(t *testing.T) {
 	src := filepath.Join(tmp, "exists.toml")
 	require.NoError(t, os.WriteFile(src, []byte("app_env = \"test\"\n"), 0o644))
 
-	got, err := config.GetConfigFilename(src)
+	got, remote, warnings, err := config.GetConfigFilename(src, config.RemoteOptions{})
 
 	assert.NoError(t, err)
 	assert.Equal(t, src, got, "显式本地路径应原样返回")
+	assert.Nil(t, remote, "本地路径不应返回远程源")
+	assert.Empty(t, warnings)
 	_, statErr := os.Stat(filepath.Join(tmp, "storage"))
 	assert.True(t, os.IsNotExist(statErr), "快速路径不应创建 storage 目录（查询零副作用）")
 }
@@ -56,10 +58,12 @@ func TestGetConfigFilenameEmptyMissingFailsLoud(t *testing.T) {
 	example := filepath.Join(dir, "config.example.toml")
 	require.NoError(t, os.WriteFile(example, []byte("# example marker\n"), 0o644))
 
-	got, err := config.GetConfigFilename("")
+	got, remote, warnings, err := config.GetConfigFilename("", config.RemoteOptions{})
 
 	require.Error(t, err, "缺 config.toml 应报错而非静默复制 example")
 	assert.Empty(t, got, "报错时不应返回路径")
+	assert.Nil(t, remote)
+	assert.Empty(t, warnings, "报错时不返回告警")
 	assert.Contains(t, err.Error(), "mooth init", "错误应指明新建项目的脚手架入口")
 	assert.Contains(t, err.Error(), "config.example.toml", "错误应指明手工起步的模板复制命令")
 	assert.Contains(t, err.Error(), "SECRET", "密钥注入方式应指向 .env 的 SECRET——与 example 的变量形态一致")
@@ -69,6 +73,28 @@ func TestGetConfigFilenameEmptyMissingFailsLoud(t *testing.T) {
 	assert.True(t, os.IsNotExist(statErr), "报错时不得自动落盘 config.toml")
 }
 
+// TestGetConfigFilenameDefaultPathPubKeyIgnored 空文件名走缺省路径（同样是
+// 本地文件）且公钥非零：与显式本地路径快速路径同一告警——公钥写了不生效
+// 须让人看见，不得因走了缺省分支就静默。
+func TestGetConfigFilenameDefaultPathPubKeyIgnored(t *testing.T) {
+	tmp := chdirTmp(t)
+
+	dir := filepath.Join(tmp, "storage", "config")
+	require.NoError(t, os.MkdirAll(dir, 0o755))
+	require.NoError(t, os.WriteFile(filepath.Join(dir, "config.example.toml"), []byte("# example marker\n"), 0o644))
+	configPath := filepath.Join(dir, "config.toml")
+	require.NoError(t, os.WriteFile(configPath, []byte("app_env = \"test\"\n"), 0o644))
+
+	got, remote, warnings, err := config.GetConfigFilename("", config.RemoteOptions{PubKey: filepath.Join(tmp, "config.pub")})
+
+	require.NoError(t, err)
+	assert.Equal(t, filepath.Join("storage", "config", "config.toml"), got, "缺省路径应命中已存在的 config.toml")
+	assert.Nil(t, remote)
+	require.Len(t, warnings, 1, "缺省本地路径配公钥应出 ignored 告警")
+	assert.Contains(t, warnings[0].Message, "-conf-pubkey ignored")
+	assert.Contains(t, warnings[0].Message, "local path")
+}
+
 // TestGetConfigFilenameExplicitMissingNoCopy 显式路径不存在时仍原样返回：
 // 不替用户复制 example、不建目录（防「手滑路径名被静默替换成默认配置」的惊讶面）。
 func TestGetConfigFilenameExplicitMissingNoCopy(t *testing.T) {
@@ -76,10 +102,11 @@ func TestGetConfigFilenameExplicitMissingNoCopy(t *testing.T) {
 
 	missing := filepath.Join(tmp, "nope.toml")
 
-	got, err := config.GetConfigFilename(missing)
+	got, remote, _, err := config.GetConfigFilename(missing, config.RemoteOptions{})
 
 	assert.NoError(t, err)
 	assert.Equal(t, missing, got, "显式缺失路径应原样返回")
+	assert.Nil(t, remote)
 	_, statErr := os.Stat(missing)
 	assert.True(t, os.IsNotExist(statErr), "不得替用户落盘该路径")
 }
