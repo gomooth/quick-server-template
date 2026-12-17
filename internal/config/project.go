@@ -150,7 +150,7 @@ type ProjectConfig struct {
 type Trace struct {
 	Enabled      bool    `toml:"enabled"`       // 是否启用链路追踪（关闭 = 全局 noop，零开销）
 	OtlpEndpoint string  `toml:"otlp_endpoint"` // OTLP collector 地址（host:port，http:// 前缀自动剥离；空 = 不上报）
-	SampleRatio  float64 `toml:"sample_ratio"`  // 采样率（0-1，越界收敛；0 = 全丢弃、1 = 全采样）
+	SampleRatio  float64 `toml:"sample_ratio"`  // 采样率（0-1，越界解析期报错；0 = 全丢弃、1 = 全采样）
 	DbSpan       bool    `toml:"db_span"`       // 是否生成数据库 span（GORM 插件）
 	RedisSpan    bool    `toml:"redis_span"`    // 是否生成 Redis span（go-redis hook）
 }
@@ -162,10 +162,6 @@ type Metrics struct {
 	OtlpEndpoint string `toml:"otlp_endpoint"` // OTLP collector 地址（空 = 不上报；http:// 前缀自动剥离，语义同 trace）
 	PromAddr     string `toml:"prom_addr"`     // Prometheus 出口地址（enabled 且非空才监听；默认 127.0.0.1:6061 仅本机）
 }
-
-// DefaultShutdownTimeoutSeconds 端口优雅关停超时缺省值：[server].shutdown_timeout
-// 未配置或 <=0 时生效。
-const DefaultShutdownTimeoutSeconds = 10
 
 // ShutdownTimeout 端口优雅关停超时（[server].shutdown_timeout，整数秒），
 // 供三端口运行器构造时读取——挂载期定值，不参与热重载。
@@ -390,9 +386,6 @@ type producerConfig struct {
 		Exchange string `toml:"exchange"`
 	} `toml:"rabbitmq"`
 }
-
-// DefaultJobTimeout 定时任务单轮执行默认超时（未配置 [job].timeout 时生效）。
-const DefaultJobTimeout = 3600 * time.Second
 
 // jobConfig 定时任务配置（[job]）。Timeout 为 *int64：指针区分未配置（nil，取缺省
 // DefaultJobTimeout）与显式 0（关闭）；启动期读入任务包装链，改动需重启。

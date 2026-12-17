@@ -2,10 +2,10 @@
 # 任意字符串值可写变量引用 ${VAR}（未设置留空）/ ${VAR:-缺省} / ${VAR:?未设置报错}，取值优先进程环境；
 # 与本文件同目录的 .env 作回退变量源——密钥经它注入，明文不入仓。
 [server]
-# 请求体上限（字节，三端口共用）：<=0 取 10MiB；每次请求读取，热重载即时生效。
+# 请求体上限（字节，三端口共用）：未配置取 10MiB；每次请求读取，热重载即时生效。
 # 超限返回 413；分块上传每块各受此限
 max_body_bytes = 10485760
-# 端口优雅关停超时（秒，三端口共用）：<=0 取 10；改后需重启（不参与热重载）。
+# 端口优雅关停超时（秒，三端口共用）：未配置取 10；改后需重启（不参与热重载）。
 # 须小于全局关停预算（缺省 30 秒），否则端口预算未到期全局关停已先超时
 # shutdown_timeout = 10
     # 静态资源（端口共享：上传域名与目录）
@@ -32,11 +32,11 @@ max_body_bytes = 10485760
         addr    = "127.0.0.1:6379"
         auth    = "${HTTP_CACHE_REDIS_AUTH:-}"
         db      = 4
-        default_ttl = 300   # 规则未写 ttl 时的缓存时长（秒）；<=0 取依赖包默认
+        default_ttl = 300   # 规则未写 ttl 时的缓存时长（秒）；未配置取 300
         # 规则示例（按需启用）：
         # [[server.user.cache.rules]]
         # path = "/user/account/users/:id"   # 路由模板（gin FullPath）
-        # ttl = 60                           # 可省：缓存时长（秒），<=0 取 default_ttl
+        # ttl = 60                           # 可省：缓存时长（秒），未配置取 default_ttl
         # by_user = true                     # 缺省 true：按用户维度；false = 已登录用户间共享
         # skip_query = ["v", "_t"]           # 可省：不计入缓存键的查询参数
         # scope = "public"                   # 可省：公开（无鉴权）路由的匿名缓存，仅用户端/管理端
@@ -98,7 +98,7 @@ max_body_bytes = 10485760
         # 开放面幂等键（三方重复投递/网络重试防护：同键同指纹窗口内回放首个
         # 响应，异指纹 409；仅 POST/PUT/DELETE；需 Redis）
         # enabled 缺省关、显式开（每请求读，热更）；window 为判重窗口（秒，
-        # 挂载期定值，<=0 取 86400）；Redis 未启用不挂载
+        # 挂载期定值，未配置取 86400）；Redis 未启用不挂载
         [server.openapi.idempotency]
         enabled = false
         window_seconds = 86400
@@ -122,11 +122,11 @@ watch_config_enabled = false
 pprof_enabled = false
 pprof_addr = "127.0.0.1:6060"
 # 分布式 ID 生成器机器 ID（0-1023；单进程形态缺省 0 即合法；多实例部署须各配
-# 不同值——同 ID 双实例序列独立必撞 ID；越界启动报错）
+# 不同值——同 ID 双实例序列独立必撞 ID；越界解析期报错）
 # idgen_worker_id = 0
 # 会话形态（改后需重启）：stateless=无状态 access+refresh token 双轨（默认）；stateful=有状态滑动过期（redis 会话键顺延）
 session_mode = "stateless"
-# 无状态 access 令牌寿命（秒）：未配置或 <=0 取 1800（30 分钟）。登出只吊销刷新凭证，
+# 无状态 access 令牌寿命（秒）：未配置取 1800（30 分钟）。登出只吊销刷新凭证，
 # 已签发的 access 在到期前仍可通过验签——残留窗口上限即此值加验签宽限（30 秒）；改后需重启（不参与热重载）
 access_token_ttl = 1800
 # 密钥：jwt 认证等（经同目录 .env 或环境变量 SECRET 提供）
@@ -165,7 +165,7 @@ encryption_key = "${ENCRYPTION_KEY:-}"
     enabled = false
     # OTLP collector 地址（host:port，http:// 前缀自动剥离；空 = 不上报，trace 仅进本地日志关联）
     otlp_endpoint = ""
-    # 采样率（0.0~1.0，越界收敛：0 = 全丢弃、1 = 全采样）
+    # 采样率（0.0~1.0，越界启动报错：0 = 全丢弃、1 = 全采样）
     sample_ratio = 1.0
     # 是否生成数据库 SQL span（GORM 插件；火焰图深度，默认关）
     db_span = false

@@ -3,6 +3,7 @@ package config
 import (
 	"fmt"
 	"log/slog"
+	"math"
 	"path"
 	"sort"
 	"strings"
@@ -251,9 +252,10 @@ func (cnf *ProjectConfig) validate() ([]Warning, error) {
 		}
 	}
 
-	// 定时任务超时取值校验（>=0 的整数秒；0=关闭，缺省 DefaultJobTimeout）
-	if cnf.Job.Timeout != nil && *cnf.Job.Timeout < 0 {
-		return nil, xerror.Errorf("[job].timeout 非法取值 %d（合法：>=0 的整数秒，0 = 关闭；缺省 %d）", *cnf.Job.Timeout, int64(DefaultJobTimeout/time.Second))
+	// 数值口径校验（负数与越界解析期报错）：先于下方「持久存储未启用提前
+	// 返回」——storage 禁用态下数值键照样要报（校验落位陷阱，同端口隔离校验）
+	if err := cnf.validateNumeric(); err != nil {
+		return nil, err
 	}
 
 	// 持久存储未启用时跳过连接校验
@@ -261,7 +263,7 @@ func (cnf *ProjectConfig) validate() ([]Warning, error) {
 		return warnings, nil
 	}
 
-	// 数据库连接名唯一且非空
+	// 数据库连接名唯一且非空；连接池参数随同一循环校验（同门控）
 	seen := make(map[string]bool)
 	for _, conn := range cnf.Data.Persistent.Connects {
 		if conn.Name == "" {
@@ -271,8 +273,140 @@ func (cnf *ProjectConfig) validate() ([]Warning, error) {
 			return nil, xerror.Errorf("database connect name duplicated: %s", conn.Name)
 		}
 		seen[conn.Name] = true
+		if err := conn.validatePool(); err != nil {
+			return nil, err
+		}
 	}
 	return warnings, nil
+}
+
+// validateNumeric 数值口径校验：数值键负数即报错，带上界的键越界即报错，首个
+// 错误即返回——启动与热重载同口径（重载候选校验不过即拒绝重载）。0 一律放行：
+// 缺省型取缺省（消费点经取值方法），合法零型取自身语义（定时任务超时关闭、
+// Redis 库号、单进程机器 ID、采样率全丢弃）。此前除 [job].timeout 外负数一律
+// 静默放行，靠消费点收敛或启动期才报。连接池参数不在此：连接只在持久存储
+// 启用时校验，随 validate 的连接名循环同门控（见 dBConnectConfig.validatePool）。
+func (cnf *ProjectConfig) validateNumeric() error {
+	if v := cnf.Server.MaxBodyBytes; v < 0 {
+		return errNegativeDefault("[server].max_body_bytes", v, "", DefaultMaxBodyBytes)
+	}
+	if v := cnf.Server.ShutdownTimeoutSeconds; v < 0 {
+		return errNegativeDefault("[server].shutdown_timeout", int64(v), unitSeconds, DefaultShutdownTimeoutSeconds)
+	}
+	if v := cnf.Server.OpenAPI.Idempotency.WindowSeconds; v < 0 {
+		return errNegativeDefault("[server.openapi.idempotency].window_seconds", int64(v), unitSeconds, DefaultIdempotencyWindowSeconds)
+	}
+	if v := cnf.App.AccessTokenTTL; v < 0 {
+		return errNegativeDefault("[app].access_token_ttl", int64(v), unitSeconds, DefaultAccessTokenTTLSeconds)
+	}
+	// 机器 ID 带上界：此前要到启动期 InitIDGen 才报，解析期即报
+	if v := cnf.App.IDGenWorkerID; v < 0 || v > MaxIDGenWorkerID {
+		return xerror.Errorf("[app].idgen_worker_id 非法取值 %d（合法：0-%d 的整数；0 = 单进程形态）", v, MaxIDGenWorkerID)
+	}
+	// 采样率越界报错而非静默收敛：写错的小数位不该被悄悄截成 0 或 1；
+	// NaN 对 <0 与 >1 两个比较皆为假、不拦即静默全丢弃，故单独点名
+	if r := cnf.App.Trace.SampleRatio; r < 0 || r > 1 || math.IsNaN(r) {
+		return xerror.Errorf("[app.trace].sample_ratio 非法取值 %v（合法：0-1；0 = 全丢弃）", r)
+	}
+
+	// 用户端/管理端同构段：登录限流限额与会话库号。会话库号不设上界——Redis
+	// 库号上界随服务端 databases 配置，钉死会拦自定义部署
+	for _, port := range []struct {
+		name           string
+		conf           httpServerConfig
+		sessionRedisDB int64
+	}{
+		{"user", cnf.Server.User, DefaultUserSessionRedisDB},
+		{"admin", cnf.Server.Admin, DefaultAdminSessionRedisDB},
+	} {
+		if v := port.conf.RateLimit.IPPerMinute; v < 0 {
+			return errNegativeDefault(fmt.Sprintf("[server.%s.rate_limit].ip_per_minute", port.name), v, "", DefaultLoginRateIPPerMinute)
+		}
+		if v := port.conf.RateLimit.AccountPerMinute; v < 0 {
+			return errNegativeDefault(fmt.Sprintf("[server.%s.rate_limit].account_per_minute", port.name), v, "", DefaultLoginRateAccountPerMinute)
+		}
+		if v := port.conf.Session.DB; v < 0 {
+			return errNegativeDefault(fmt.Sprintf("[server.%s.session].db", port.name), int64(v), "", port.sessionRedisDB)
+		}
+	}
+
+	// 三端口 HTTP 缓存段：缓存库号、段级缺省时长、规则级时长（数组元素按下标
+	// 定位并带 path——下标本身不足以在配置文件里定位）
+	for _, port := range []struct {
+		name  string
+		cache HTTPCacheConfig
+	}{
+		{"user", cnf.Server.User.Cache},
+		{"admin", cnf.Server.Admin.Cache},
+		{"openapi", cnf.Server.OpenAPI.Cache},
+	} {
+		if v := port.cache.DB; v < 0 {
+			return errNegativeZero(fmt.Sprintf("[server.%s.cache].db", port.name), int64(v), "", "Redis 缺省库")
+		}
+		if v := port.cache.DefaultTTL; v < 0 {
+			return errNegativeDefault(fmt.Sprintf("[server.%s.cache].default_ttl", port.name), int64(v), unitSeconds, DefaultHTTPCacheTTLSeconds)
+		}
+		for i, rule := range port.cache.Rules {
+			if rule.TTL < 0 {
+				return xerror.Errorf("[server.%s.cache.rules[%d]].ttl 非法取值 %d（合法：>=0 的整数秒；0 = 取段级 default_ttl（缺省 %d））——规则 path %q",
+					port.name, i, rule.TTL, DefaultHTTPCacheTTLSeconds, rule.Path)
+			}
+		}
+	}
+
+	// 定时任务超时：指针区分未配置（nil）与显式 0（关闭）
+	if cnf.Job.Timeout != nil && *cnf.Job.Timeout < 0 {
+		return xerror.Errorf("[job].timeout 非法取值 %d（合法：>=0 的整数秒，0 = 关闭；缺省 %d）", *cnf.Job.Timeout, int64(DefaultJobTimeout/time.Second))
+	}
+
+	// Redis 库号：0 即 0 号库，负数报错，不设上界（理由同会话库号）
+	for _, db := range []struct {
+		key string
+		v   int
+	}{
+		{"[data.redis].db", cnf.Data.Redis.DB},
+		{"[data.cache.redis].db", cnf.Data.Cache.Redis.DB},
+		{"[data.locker.redis].db", cnf.Data.Locker.Redis.DB},
+		{"[consumer.redis].db", cnf.Consumer.Redis.DB},
+		{"[producer.redis].db", cnf.Producer.Redis.DB},
+	} {
+		if db.v < 0 {
+			return errNegativeZero(db.key, int64(db.v), "", "Redis 缺省库")
+		}
+	}
+	return nil
+}
+
+// validatePool 连接池三键的数值口径：0 = 驱动缺省（database/sql 自身缺省，不设
+// 常量），负数报错；文案按连接名定位——数组元素没有稳定的配置键，下标随增删
+// 漂移。只在持久存储启用时由 validate 的连接名循环调用（同门控）。
+func (conn dBConnectConfig) validatePool() error {
+	section := "[data.persistent.connects." + conn.Name + "]"
+	if conn.MaxIdle < 0 {
+		return errNegativeZero(section+".max_idle", int64(conn.MaxIdle), "", "驱动缺省")
+	}
+	if conn.MaxOpen < 0 {
+		return errNegativeZero(section+".max_open", int64(conn.MaxOpen), "", "驱动缺省")
+	}
+	if conn.MaxLifeTime < 0 {
+		return errNegativeZero(section+".max_life_time", int64(conn.MaxLifeTime), unitSeconds, "驱动缺省")
+	}
+	return nil
+}
+
+// unitSeconds 以秒计的键在报错文案里的单位后缀（「整数秒」）。
+const unitSeconds = "秒"
+
+// errNegativeDefault 缺省型数值键（0 = 取缺省 def）的负数报错文案。
+func errNegativeDefault(key string, value int64, unit string, def int64) error {
+	return xerror.Errorf("%s 非法取值 %d（合法：>=0 的整数%s；0 = 取缺省 %d）", key, value, unit, def)
+}
+
+// errNegativeZero 合法零型数值键（0 自带语义 zero）的负数报错文案。两者与
+// [job].timeout 既有文案同款：点名键、实际取值、合法范围与 0 的语义；unit 为
+// 单位后缀（「秒」或空 = 无单位计数）。
+func errNegativeZero(key string, value int64, unit, zero string) error {
+	return xerror.Errorf("%s 非法取值 %d（合法：>=0 的整数%s；0 = %s）", key, value, unit, zero)
 }
 
 const exampleConfigFilename = "config.example.toml" // APP 配置样例文件

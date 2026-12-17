@@ -177,20 +177,11 @@ func initRedis() error {
 		return xerror.Wrap(err, "redis client connect failed")
 	}
 
-	// 用户端/管理端会话客户端：DB 隔离实现端口间键空间隔离（默认 user=10、admin=11）
-	userSessionDB := config.Current().Server.User.Session.DB
-	if userSessionDB == 0 {
-		userSessionDB = 10
-	}
-	adminSessionDB := config.Current().Server.Admin.Session.DB
-	if adminSessionDB == 0 {
-		adminSessionDB = 11
-	}
-
+	// 用户端/管理端会话客户端：DB 隔离实现端口间键空间隔离（缺省 user=10、admin=11）
 	SessionStoreClient = redis.NewClient(&redis.Options{
 		Addr:     config.Current().Data.Redis.Addr,
 		Password: config.Current().Data.Redis.Password,
-		DB:       userSessionDB,
+		DB:       config.Current().UserSessionRedisDB(),
 	})
 	if redisHook != nil {
 		SessionStoreClient.AddHook(redisHook)
@@ -202,7 +193,7 @@ func initRedis() error {
 	AdminSessionStoreClient = redis.NewClient(&redis.Options{
 		Addr:     config.Current().Data.Redis.Addr,
 		Password: config.Current().Data.Redis.Password,
-		DB:       adminSessionDB,
+		DB:       config.Current().AdminSessionRedisDB(),
 	})
 	if redisHook != nil {
 		AdminSessionStoreClient.AddHook(redisHook)
