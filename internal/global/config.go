@@ -1,13 +1,13 @@
 package global
 
 import (
-	"log"
 	"os"
 
 	"server-api/internal/config"
 )
 
-// GetConfigFilename 解析配置文件落盘路径（支持远程 URL 与 example 自动复制）。
+// GetConfigFilename 解析配置文件落盘路径（支持远程 URL；缺省路径缺
+// config.toml 时报错并指明起步操作）。
 func GetConfigFilename(filename string) (string, error) {
 	return config.GetConfigFilename(filename)
 }
@@ -36,19 +36,6 @@ func ParseConfig(filename string) ([]config.Warning, error) {
 	}
 
 	config.Swap(cnf)
-
-	// 清理文件
-	c := config.Current()
-	if c.App.ClearExampleFile {
-		config.ClearConfigExampleFile()
-	}
-	if c.App.ClearConfigFile {
-		if c.App.WatchConfigEnabled {
-			log.Println("set clear config file, but enabled watch it, skip delete")
-			return warnings, nil
-		}
-		_ = os.Remove(localFilename)
-	}
 	return warnings, nil
 }
 

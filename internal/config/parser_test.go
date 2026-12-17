@@ -308,8 +308,9 @@ func TestValidate_DefaultSecretCaseInsensitiveProd(t *testing.T) {
 
 // TestParseConfigWarnsUnknownKeys 未识别键告警：结构体没有对应字段的键
 // （拼错、已退役）解析时点名告警，不再静默忽略；模块私有段（modules.*）
-// 走 Extras 通用通道，属合法未消费键，不告警；经隐式中间表写下的嵌套键
-// 不进 Extras、无人消费，同样点名告警。
+// 走 Extras 通用通道，属合法未消费键，不告警。解析管线在变量展开后编码回
+// 文本再解码：隐式中间表（写 [modules.rbac.a.b] 而不写 [modules.rbac.a]
+// 表头）下的嵌套子树物化为表值、整棵随 Extras 可达，同样不告警。
 func TestParseConfigWarnsUnknownKeys(t *testing.T) {
 	raw := `[app]
 id = "x"
@@ -326,16 +327,24 @@ admin = true
 [modules.rbac.a.b]
 x = 1
 `
-	_, warnings, err := ParseConfig([]byte(raw))
+	cfg, warnings, err := ParseConfig([]byte(raw))
 	require.NoError(t, err)
 	w, ok := findWarning(warnings, "config contains unrecognized keys (ignored)")
 	require.True(t, ok, "未识别键应产生告警, got: %+v", warnings)
 	assert.Contains(t, w.Keys, "server.admin.rate_limt.ip_per_minute")
-	assert.Contains(t, w.Keys, "modules.rbac.a.b.x", "经隐式中间表写下的嵌套键无人消费，须告警")
 	assert.NotContains(t, w.Keys, "modules.rbac.perm", "段内直接写下的嵌套表随 Extras 表值可达，不告警")
+	assert.NotContains(t, w.Keys, "modules.rbac.a.b.x", "隐式中间表下的嵌套子树整棵进 Extras，不告警")
 	for _, key := range w.Keys {
 		assert.NotContains(t, key, "audit", "模块私有键走既有通道，不告警")
 	}
+
+	// 隐式中间表下的子树经 Extras 通道对模块可达：rbac.Extras["a"] 为表值，
+	// 其下 b.x 取得原值
+	a, ok := cfg.Modules["rbac"].Extras["a"].(map[string]interface{})
+	require.True(t, ok, `rbac.Extras["a"] 应为表值, got: %#v`, cfg.Modules["rbac"].Extras["a"])
+	b, ok := a["b"].(map[string]interface{})
+	require.True(t, ok, `Extras["a"]["b"] 应为表值, got: %#v`, a["b"])
+	assert.Equal(t, int64(1), b["x"], "整棵子树应经 Extras 可达")
 }
 
 // TestParseConfigWarnsUnknownModuleSections 模块私有段段名无对应模块（拼错

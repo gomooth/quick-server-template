@@ -3,7 +3,6 @@ package config
 import (
 	"fmt"
 	"log/slog"
-	"os"
 	"path"
 	"sort"
 	"strings"
@@ -65,10 +64,12 @@ func collectModuleExtras(content []byte, md toml.MetaData, cfg *ProjectConfig) {
 // 已退役的键与段）解析器一律静默忽略——写了不生效且无人知晓（退役段在
 // 配置文件里存续多个版本无人发现）。只告警不报错：存量配置带退役键不得
 // 启动失败。首段为 modules 的键：恰好三段的是模块私有键（见
-// collectModuleExtras），四段以上且三段前缀本身已被收进 Extras 的（嵌套表
-// 随表值可达），都不算未识别；其余（经隐式中间表写下的嵌套键）无人消费，
-// 按未识别告警。返回告警供调用方输出（启动与热重载都经 ParseConfig，两处
-// 同时产生）；无未识别键返回 nil。
+// collectModuleExtras），四段以上且三段前缀本身已被收进 Extras 的（嵌套
+// 表随表值可达）都不算未识别——隐式中间表（写 [modules.x.a.b] 而不写
+// [modules.x.a] 表头）经解析管线的编码回文本同样物化为三段键，整棵子树
+// 随 Extras 可达；非 modules 段的未识别嵌套键按未识别告警。返回告警供调
+// 用方输出（启动与热重载都经 ParseConfig，两处同时产生）；无未识别键返
+// 回 nil。
 func unrecognizedKeyWarnings(md toml.MetaData) []Warning {
 	// 恰好三段的 modules.* 键即被 collectModuleExtras 收进 Extras 的键：
 	// 其下的嵌套键随 Extras 表值可达，不算未识别
@@ -130,32 +131,16 @@ func LogWarnings(warnings []Warning) {
 }
 
 // ParseConfig 解析配置，返回配置与解析期的告警（未识别键、段名无对应模块、
-// 环境标识未识别、链路采样率未配）。解析先于日志初始化：调用方须在日志器
-// 就位后经 LogWarnings 输出告警——解析期直接输出只到标准错误流、进不了
-// 文件日志。校验报错时不返回告警（启动以报错为准）。
+// 环境标识未识别、链路采样率未配）。单文件入口：无覆盖层叠加，变量引用按
+// 进程环境展开。解析先于日志初始化：调用方须在日志器就位后经 LogWarnings
+// 输出告警——解析期直接输出只到标准错误流、进不了文件日志。校验报错时不
+// 返回告警（启动以报错为准）。
 func ParseConfig(content []byte) (*ProjectConfig, []Warning, error) {
-	var cfg ProjectConfig
-	md, err := toml.Decode(string(content), &cfg)
+	tree, md, err := decodeTree(content)
 	if nil != err {
 		return nil, nil, err
 	}
-
-	collectModuleExtras(content, md, &cfg)
-	warnings := unrecognizedKeyWarnings(md)
-	warnings = append(warnings, unknownModuleWarnings(&cfg)...)
-
-	// 环境变量覆盖启动必需项（compose / Docker secrets 注入）——先于
-	// validate，校验看到的是最终值；热重载走本入口，同样生效
-	if err := ApplyEnvOverrides(&cfg); err != nil {
-		return nil, nil, err
-	}
-
-	cfgWarnings, err := cfg.validate()
-	if nil != err {
-		return nil, nil, err
-	}
-
-	return &cfg, append(warnings, cfgWarnings...), nil
+	return assemble([]loadedLayer{{tree: tree, md: md}}, LoadOptions{})
 }
 
 // validate 校验配置项的合法性与唯一性约束，并返回只告警不报错的项
@@ -297,16 +282,9 @@ func GetConfigFilename(filename string) (string, error) {
 			return localFilename, nil
 		}
 
-		// 如果文件不存在，自动复制
-		if !fsutil.Exist(exampleFilename) {
-			return "", xerror.New("配置模板文件不存在")
-		}
-
-		if _, err := fsutil.Copy(exampleFilename, localFilename); nil != err {
-			return "", xerror.Wrap(err, "复制配置模板失败")
-		}
-
-		return localFilename, nil
+		// 缺配置 fail-loud：不自动复制 example（静默起步会让密钥、环境标识
+		// 等关键项全部落在模板缺省值上），报错并指明新建项目与手工起步两条路
+		return "", xerror.Errorf("配置文件 %s 不存在。新建项目请用 mooth init；手工起步：cp storage/config/config.example.toml storage/config/config.toml，在同目录 .env 设置 SECRET（或用 -env-file 指定），并以 -env=local 启动；也可用 -conf=<路径> 指定配置文件。", localFilename)
 	}
 
 	// 如果是远程连接，则从远程下载
@@ -314,14 +292,4 @@ func GetConfigFilename(filename string) (string, error) {
 		return "", xerror.Wrapf(err, "get config from remote failed, url=%s", filename)
 	}
 	return localFilename, nil
-}
-
-func ClearConfigExampleFile() {
-	cnfPath := storage.Disk("config")
-	basePath, err := cnfPath.Path()
-	if err != nil {
-		return
-	}
-	exampleFilename := path.Join(basePath, exampleConfigFilename)
-	_ = os.Remove(exampleFilename)
 }

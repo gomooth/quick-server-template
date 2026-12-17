@@ -103,8 +103,6 @@ type ProjectConfig struct {
 		ID                 string `toml:"id"`
 		Name               string `toml:"name"`
 		Env                string `toml:"env"`                  // 环境标识（大小写不敏感）：prod/production=生产，local/localhost=本地，test/qa=测试；其余取值与未配置按生产形态处理（合法取值表见 env.go）
-		ClearExampleFile   bool   `toml:"clear_example_file"`   // 是否自动删除样例文件
-		ClearConfigFile    bool   `toml:"clear_config_file"`    // 启动后是否自动删除配置文件
 		WatchConfigEnabled bool   `toml:"watch_config_enabled"` // 监听配置文件变更，自动更新配置
 
 		// 会话形态（改后需重启）：stateless=无状态 access+refresh token 双轨

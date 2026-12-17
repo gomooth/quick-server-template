@@ -1,6 +1,6 @@
 // Package config_test 验证 GetConfigFilename 的副作用边界：显式本地路径
-// 快速返回零副作用（不建目录不落盘）；空路径仍走 example 复制落盘
-// （落盘语义回归锚点）。
+// 快速返回零副作用（不建目录不落盘）；空路径且缺 config.toml 时报错并指
+// 明起步操作（不自动复制 example、不落盘）。
 package config_test
 
 import (
@@ -44,9 +44,11 @@ func TestGetConfigFilenameFastPathNoSideEffect(t *testing.T) {
 	assert.True(t, os.IsNotExist(statErr), "快速路径不应创建 storage 目录（查询零副作用）")
 }
 
-// TestGetConfigFilenameEmptyCopiesExample 空路径走落盘分支：复制 example
-// 模板为 config.toml（返回相对 CWD 的既有路径形态，行为不随快速路径改变）。
-func TestGetConfigFilenameEmptyCopiesExample(t *testing.T) {
+// TestGetConfigFilenameEmptyMissingFailsLoud 空路径且缺 config.toml 时报错
+// 并指明起步操作（不自动复制 example）：错误含 mooth init、example 模板
+// 路径、在 .env 设置 SECRET 的密钥注入方式与 -env=local 启动旗标，且不落盘
+// config.toml。
+func TestGetConfigFilenameEmptyMissingFailsLoud(t *testing.T) {
 	tmp := chdirTmp(t)
 
 	dir := filepath.Join(tmp, "storage", "config")
@@ -56,11 +58,15 @@ func TestGetConfigFilenameEmptyCopiesExample(t *testing.T) {
 
 	got, err := config.GetConfigFilename("")
 
-	assert.NoError(t, err)
-	assert.Equal(t, filepath.Join("storage", "config", "config.toml"), got, "空路径应返回相对 CWD 的落盘路径（既有形态）")
-	bs, rerr := os.ReadFile(got)
-	require.NoError(t, rerr)
-	assert.Equal(t, "# example marker\n", string(bs), "空路径应复制 example 模板内容")
+	require.Error(t, err, "缺 config.toml 应报错而非静默复制 example")
+	assert.Empty(t, got, "报错时不应返回路径")
+	assert.Contains(t, err.Error(), "mooth init", "错误应指明新建项目的脚手架入口")
+	assert.Contains(t, err.Error(), "config.example.toml", "错误应指明手工起步的模板复制命令")
+	assert.Contains(t, err.Error(), "SECRET", "密钥注入方式应指向 .env 的 SECRET——与 example 的变量形态一致")
+	assert.NotContains(t, err.Error(), "设置 [app].secret", "example 的 secret 已是变量形态，不应再让人去改配置文件的密钥")
+	assert.Contains(t, err.Error(), "-env=local", "错误应指明本地启动旗标")
+	_, statErr := os.Stat(filepath.Join(tmp, "storage", "config", "config.toml"))
+	assert.True(t, os.IsNotExist(statErr), "报错时不得自动落盘 config.toml")
 }
 
 // TestGetConfigFilenameExplicitMissingNoCopy 显式路径不存在时仍原样返回：
