@@ -103,26 +103,6 @@ func TestApplyEnvOverridesAppendsMissingConnect(t *testing.T) {
 	assert.Equal(t, "analytics-from-toml", cfg.Data.Persistent.Connects[0].Dsn, "既有连接不受影响")
 }
 
-// TestResolveSecretFileMissing 引用的文件不存在：报错信息含该路径（启动即报，
-// 不得静默成空串）。
-func TestResolveSecretFileMissing(t *testing.T) {
-	_, err := resolveSecret("file:/nonexistent")
-
-	require.Error(t, err)
-	assert.Contains(t, err.Error(), "/nonexistent")
-}
-
-// TestResolveSecretReadsTrimmed file: 引用取文件内容并去掉首尾空白。
-func TestResolveSecretReadsTrimmed(t *testing.T) {
-	path := filepath.Join(t.TempDir(), "secret")
-	require.NoError(t, os.WriteFile(path, []byte("  s3cret\n"), 0o600))
-
-	got, err := resolveSecret("file:" + path)
-
-	require.NoError(t, err)
-	assert.Equal(t, "s3cret", got)
-}
-
 // TestParseConfigAppliesEnv ParseConfig 接入覆盖：TOML 已有 DSN，环境变量非空
 // 即以环境值为准（环境变量 > 配置文件）。
 func TestParseConfigAppliesEnv(t *testing.T) {
@@ -327,18 +307,6 @@ func TestApplyEnvOverridesSecretFileMissingErrors(t *testing.T) {
 	require.Error(t, err)
 	assert.Contains(t, err.Error(), "QST_DB_DSN")
 	assert.Contains(t, err.Error(), missing)
-}
-
-// TestResolveSecretRejectsEmptyFile 引用的文件存在但去空白后为空：报错——
-// 引用了却取不到值属部署错误，静默成空串会把密码/密钥变成空值。
-func TestResolveSecretRejectsEmptyFile(t *testing.T) {
-	empty := filepath.Join(t.TempDir(), "empty")
-	require.NoError(t, os.WriteFile(empty, []byte("  \n"), 0o600))
-
-	_, err := resolveSecret("file:" + empty)
-
-	require.Error(t, err)
-	assert.Contains(t, err.Error(), empty)
 }
 
 // TestApplyEnvOverridesNilConfig nil 配置无事可做。

@@ -44,10 +44,6 @@ const (
 	platformDefaultMaxLifeTime = 3600
 )
 
-// secretFilePrefix secrets 文件引用前缀：值为 file:<路径> 时取文件内容
-// （Docker secrets 约定）。
-const secretFilePrefix = "file:"
-
 // envPrefix 取当前覆盖前缀：QST_ENV_PREFIX 去 首尾空白，空白（未设置或纯
 // 空白）回退缺省 QST。每次调用读取——热重载走同一入口，前缀改后同样生效。
 func envPrefix() string {
@@ -234,28 +230,9 @@ func envValue(name string) (string, bool, error) {
 	if strings.TrimSpace(raw) == "" {
 		return "", false, nil
 	}
-	v, err := resolveSecret(raw)
+	v, err := resolveFileRef(raw)
 	if err != nil {
 		return "", false, xerror.Wrapf(err, "读取环境变量 %s 失败", name)
 	}
 	return v, true, nil
-}
-
-// resolveSecret 解析配置值中的 secrets 文件引用：形如 file:<路径> 的值读取
-// 文件内容并去掉首尾空白，其余原样返回。文件缺失或内容为空均报错——引用了
-// 却取不到值属部署错误，静默成空串会把密码 / 密钥变成空值。
-func resolveSecret(v string) (string, error) {
-	if !strings.HasPrefix(v, secretFilePrefix) {
-		return v, nil
-	}
-	path := strings.TrimPrefix(v, secretFilePrefix)
-	bs, err := os.ReadFile(path)
-	if err != nil {
-		return "", xerror.Wrapf(err, "读取 secrets 文件失败 %s", path)
-	}
-	content := strings.TrimSpace(string(bs))
-	if content == "" {
-		return "", xerror.Errorf("secrets 文件为空 %s", path)
-	}
-	return content, nil
 }
