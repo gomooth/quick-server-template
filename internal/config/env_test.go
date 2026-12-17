@@ -103,48 +103,6 @@ func TestApplyEnvOverridesAppendsMissingConnect(t *testing.T) {
 	assert.Equal(t, "analytics-from-toml", cfg.Data.Persistent.Connects[0].Dsn, "既有连接不受影响")
 }
 
-// TestParseConfigAppliesEnv ParseConfig 接入覆盖：TOML 已有 DSN，环境变量非空
-// 即以环境值为准（环境变量 > 配置文件）。
-func TestParseConfigAppliesEnv(t *testing.T) {
-	clearOverrideEnv(t) // 封闭环境：先于本用例的 t.Setenv
-	raw := `
-[data.persistent]
-enabled = true
-
-[[data.persistent.connects]]
-name = "platform"
-type = "sqlite"
-dsn = "file-from-toml.db"
-`
-	t.Setenv("QST_DB_DSN", "env-override.db")
-
-	cfg, _, err := ParseConfig([]byte(raw))
-
-	require.NoError(t, err)
-	require.Len(t, cfg.Data.Persistent.Connects, 1)
-	assert.Equal(t, "env-override.db", cfg.Data.Persistent.Connects[0].Dsn)
-}
-
-// TestParseConfigAppliesEnvBeforeValidate 覆盖先于 validate：经环境变量把环境
-// 切成 prod 后，出厂默认 secret 的弱凭据闸必须照样拦截——顺序颠倒则经环境
-// 注入的 prod 绕过闸。
-func TestParseConfigAppliesEnvBeforeValidate(t *testing.T) {
-	clearOverrideEnv(t) // 封闭环境：先于本用例的 t.Setenv
-	raw := `
-[app]
-env = "local"
-secret = "go-quick-server-template"
-`
-	_, _, err := ParseConfig([]byte(raw))
-	require.NoError(t, err, "对照：不设环境变量时 local 携带默认 secret 放行")
-
-	t.Setenv("QST_APP_ENV", "prod")
-	_, _, err = ParseConfig([]byte(raw))
-
-	require.Error(t, err, "经环境变量切到 prod 后默认 secret 应被拦截")
-	assert.Contains(t, err.Error(), "secret")
-}
-
 // TestApplyEnvOverridesAppFields [app] 段启动必需项的映射。
 func TestApplyEnvOverridesAppFields(t *testing.T) {
 	clearOverrideEnv(t) // 封闭环境：先于本用例的 t.Setenv

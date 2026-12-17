@@ -9,19 +9,9 @@ import (
 	"github.com/gomooth/xerror"
 )
 
-// 环境变量覆盖的前缀约定：覆盖变量形如 <前缀>_<后缀>。前缀经
-// QST_ENV_PREFIX 指定（trim 后非空生效），未指定取缺省 QST——克隆项目可
-// 保留自有品牌的变量名（如 DEPLOYX_SECRET），同机多实例也不互扰。
+// 覆盖变量的后缀名（拼接在前缀之后；完整变量名运行期经 EnvKey 生成；
+// 前缀约定与前缀函数在 env.go）。
 const (
-	// defaultEnvPrefix 缺省前缀（QST_ENV_PREFIX 未设置或为空白时生效）
-	defaultEnvPrefix = "QST"
-	// envPrefixSelector 前缀选择变量名（固定名，自身不带前缀）
-	envPrefixSelector = "QST_ENV_PREFIX"
-)
-
-// 覆盖变量的后缀名（拼接在前缀之后；完整变量名运行期经 envKey 生成）。
-const (
-	envSuffixAppEnv        = "APP_ENV"
 	envSuffixSecret        = "SECRET"
 	envSuffixAdminAccount  = "ADMIN_ACCOUNT"
 	envSuffixAdminPassword = "ADMIN_PASSWORD"
@@ -43,21 +33,6 @@ const (
 	platformDefaultMaxOpen     = 100
 	platformDefaultMaxLifeTime = 3600
 )
-
-// envPrefix 取当前覆盖前缀：QST_ENV_PREFIX 去 首尾空白，空白（未设置或纯
-// 空白）回退缺省 QST。每次调用读取——热重载走同一入口，前缀改后同样生效。
-func envPrefix() string {
-	p := strings.TrimSpace(os.Getenv(envPrefixSelector))
-	if p == "" {
-		return defaultEnvPrefix
-	}
-	return p
-}
-
-// envKey 拼完整覆盖变量名：<前缀>_<后缀>。
-func envKey(suffix string) string {
-	return envPrefix() + "_" + suffix
-}
 
 // ApplyEnvOverrides 用环境变量覆盖配置中的启动必需项，优先级：环境变量 >
 // 配置文件 > 内置默认。覆盖变量前缀经 QST_ENV_PREFIX 配置（缺省 QST），
@@ -81,31 +56,31 @@ func ApplyEnvOverrides(cfg *ProjectConfig) error {
 	}
 
 	// [app]
-	if err := overrideStr(envKey(envSuffixAppEnv), &cfg.App.Env); err != nil {
+	if err := overrideStr(EnvKey(EnvSuffixAppEnv), &cfg.App.Env); err != nil {
 		return err
 	}
-	if err := overrideStr(envKey(envSuffixSecret), &cfg.App.Secret); err != nil {
+	if err := overrideStr(EnvKey(envSuffixSecret), &cfg.App.Secret); err != nil {
 		return err
 	}
-	if err := overrideStr(envKey(envSuffixAdminAccount), &cfg.App.Admin.Account); err != nil {
+	if err := overrideStr(EnvKey(envSuffixAdminAccount), &cfg.App.Admin.Account); err != nil {
 		return err
 	}
-	if err := overrideStr(envKey(envSuffixAdminPassword), &cfg.App.Admin.Password); err != nil {
+	if err := overrideStr(EnvKey(envSuffixAdminPassword), &cfg.App.Admin.Password); err != nil {
 		return err
 	}
-	workerID, ok, err := envInt64(envKey(envSuffixIDGenWorkerID), idGenWorkerIDMin, idGenWorkerIDMax)
+	workerID, ok, err := envInt64(EnvKey(envSuffixIDGenWorkerID), idGenWorkerIDMin, idGenWorkerIDMax)
 	if err != nil {
 		return err
 	}
 	if ok {
 		cfg.App.IDGenWorkerID = workerID
 	}
-	if err := overrideStr(envKey(envSuffixEncryptionKey), &cfg.App.EncryptionKey); err != nil {
+	if err := overrideStr(EnvKey(envSuffixEncryptionKey), &cfg.App.EncryptionKey); err != nil {
 		return err
 	}
 
 	// redis：地址 / 密码 / 库号同时作用于五处 redis 段
-	if err := overrideStr(envKey(envSuffixRedisAddr),
+	if err := overrideStr(EnvKey(envSuffixRedisAddr),
 		&cfg.Data.Redis.Addr,
 		&cfg.Data.Locker.Redis.Addr,
 		&cfg.Data.Cache.Redis.Addr,
@@ -114,7 +89,7 @@ func ApplyEnvOverrides(cfg *ProjectConfig) error {
 	); err != nil {
 		return err
 	}
-	if err := overrideStr(envKey(envSuffixRedisPassword),
+	if err := overrideStr(EnvKey(envSuffixRedisPassword),
 		&cfg.Data.Redis.Password,
 		&cfg.Data.Locker.Redis.Password,
 		&cfg.Data.Cache.Redis.Password,
@@ -123,7 +98,7 @@ func ApplyEnvOverrides(cfg *ProjectConfig) error {
 	); err != nil {
 		return err
 	}
-	redisDB, ok, err := envInt64(envKey(envSuffixRedisDB), 0, redisDBMax)
+	redisDB, ok, err := envInt64(EnvKey(envSuffixRedisDB), 0, redisDBMax)
 	if err != nil {
 		return err
 	}
@@ -143,11 +118,11 @@ func ApplyEnvOverrides(cfg *ProjectConfig) error {
 // 连接）。追加分支每次解析重放、不跨次累积——ParseConfig 每次从 TOML 全量
 // 重建连接列表后再覆盖，热重载同理。
 func applyDBEnv(cfg *ProjectConfig) error {
-	dsn, hasDsn, err := envValue(envKey(envSuffixDBDsn))
+	dsn, hasDsn, err := envValue(EnvKey(envSuffixDBDsn))
 	if err != nil {
 		return err
 	}
-	driver, hasDriver, err := envValue(envKey(envSuffixDBDriver))
+	driver, hasDriver, err := envValue(EnvKey(envSuffixDBDriver))
 	if err != nil {
 		return err
 	}
