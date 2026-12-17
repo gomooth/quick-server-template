@@ -28,16 +28,24 @@ var (
 
 	flagConf, flagMode string
 
+	flagEnv, flagEnvFile string
+
 	flagCMDName    string
 	flagCMDTimeout int
 	flagCMDArgs    bootstrap.FlagSlice
 )
 
+// envFlagUsage `-env` 旗标帮助文案：合法取值手抄为分组形态，须与
+// config.KnownEnvValues 对拍（守护测试 TestEnvFlagHelpListsKnownEnvs）。
+const envFlagUsage = "startup environment id, overrides [app].env (legal: prod/production, local/localhost, test/qa)"
+
 func step() {
 	flag.BoolVar(&flagVersion, "version", false, "show version")
 
-	flag.StringVar(&flagConf, "conf", "", "config path, support remote url; empty = default storage/config/config.toml, auto-copy from example when missing")
+	flag.StringVar(&flagConf, "conf", "", "config path(s), comma-separated; support remote url; empty = storage/config/config.toml")
 	flag.StringVar(&flagMode, "mode", registry.ModeAll, "server mode: all, user, admin, openapi, cronjob/cron/job, consumer, worker, cmd/command")
+	flag.StringVar(&flagEnv, "env", "", envFlagUsage)
+	flag.StringVar(&flagEnvFile, "env-file", "", "dotenv file for variable references (default: .env next to the first config file)")
 
 	// cmd 参数解析
 	flag.StringVar(&flagCMDName, "cmd.name", "", "command task name, only support `cmd` mode")
@@ -89,6 +97,8 @@ func main() {
 
 	cnf := bootstrap.Param{
 		ConfigFilename:  flagConf,
+		Env:             flagEnv,
+		EnvFile:         flagEnvFile,
 		Mode:            flagMode,
 		RegisterServers: make([]bootstrap.ServerType, 0, 4),
 	}

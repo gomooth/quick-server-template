@@ -17,13 +17,18 @@ import (
 
 // Command 执行一次性命令（-mode=cmd）：命令经 registry 装配清单登记。
 func Command(cnf Param) error {
-	// 一次性解析配置落盘路径（远程 URL 仅此下载一次；与 Boot 同构）
-	localname, err := global.GetConfigFilename(cnf.ConfigFilename)
-	if err != nil {
-		return fmt.Errorf("resolve config file failed: %w", err)
+	// 一次性解析主文件清单的落盘路径（远程 URL 仅此下载一次；与 Boot 同构。
+	// 命令形态无 watcher，不监听覆盖层与 .env 的变更）
+	var localnames []string
+	for _, name := range cnf.MainConfigFiles() {
+		localname, err := global.GetConfigFilename(name)
+		if err != nil {
+			return fmt.Errorf("resolve config file failed: %w", err)
+		}
+		localnames = append(localnames, localname)
 	}
 
-	if err := initialize(cnf, localname); nil != err {
+	if _, _, err := initialize(cnf, localnames); nil != err {
 		return fmt.Errorf("initialize failed: %w", err)
 	}
 

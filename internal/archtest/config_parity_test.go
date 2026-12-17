@@ -71,15 +71,18 @@ func TestCIConfigKeysSubsetOfExample(t *testing.T) {
 	assert.Empty(t, extra, "CI 配置出现样例里没有的键: %v", extra)
 }
 
-// TestCIConfigParsesAndValidates CI 配置经正式解析器解析无错——CI 把它复制
-// 为 config.toml 跑全量，解析或校验失败即整条流水线哑火。
+// TestCIConfigParsesAndValidates CI 配置经正式加载链解析无错——CI 把它复制
+// 为 config.toml 跑全量，环境标识由 testhelper 以旗标级 test 注入（文件不带
+// env）；按流水线同一入参形态解析（含覆盖层发现、禁用 .env），解析或校验
+// 失败即整条流水线哑火。
 func TestCIConfigParsesAndValidates(t *testing.T) {
 	root, err := testhelper.FindProjectRoot()
 	require.NoError(t, err)
 
-	raw, err := os.ReadFile(filepath.Join(root, "storage/config/config.ci.toml"))
-	require.NoError(t, err)
-
-	_, _, err = config.ParseConfig(raw)
+	ciPath := filepath.Join(root, "storage/config/config.ci.toml")
+	_, err = config.Load([]string{ciPath}, config.LoadOptions{
+		StartupEnv:    config.ResolveStartupEnv("test", "", ""),
+		DisableDotenv: true,
+	})
 	require.NoError(t, err)
 }
