@@ -28,13 +28,18 @@ test:
     - go build ./...
     - make test   # 本地与 CI 共用口径（含 archtest 与全部重档用例）
 
-# test:postgres：方言矩阵的 PostgreSQL 一档——手动触发，不拖慢每次流水线。
+# test:postgres：方言矩阵的 PostgreSQL 一档——默认分支自动，其余分支/MR 手动触发
+# （rules 下 manual 缺省阻断流水线，显式 allow_failure 保持「手动不阻断」）。
 # testhelper 见 PG_TEST_DSN 即切 platform 连接；
 # 口令是该作业一次性服务容器的约定值，经变量同时注入服务与连接串
 test:postgres:
   stage: test
   image: golang:1.27
-  when: manual
+  rules:
+    # 定时流水线不自动跑（按需手动）——默认分支 push/MR 合入即自动
+    - if: '$CI_COMMIT_BRANCH == $CI_DEFAULT_BRANCH && $CI_PIPELINE_SOURCE != "schedule"'
+    - when: manual
+      allow_failure: true
   services:
     - name: redis:7-alpine
       alias: redis
