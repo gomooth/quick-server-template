@@ -4,7 +4,7 @@
 
 构建与运行命令见 `.claude/CLAUDE.md`「常用命令」与「快速开始」。本文只记录部署形态相关的配置：进程托管、容器化、健康检查、生产清单、CI 接入与版本管理。
 
-环境要求：Go 1.27+；数据库 SQLite3（开箱，仅开发联调）、MySQL 5.7+、PostgreSQL 14+（后两者为生产选项，均经迁移入口在真实实例上实测）；Redis 6.0+（可选）。
+环境要求：Go 1.27+；数据库 SQLite3（开箱，仅开发联调）、MySQL 5.7+、PostgreSQL 18+（后两者为生产选项，均经迁移入口在真实实例上实测）；Redis 6.0+（可选）。
 
 ## Systemd 服务配置
 
@@ -58,22 +58,22 @@ docker run -d --name server-api \
 - **首次运行前先 `cp storage/config/config.example.toml storage/config/config.toml`**——配置文件缺失即启动报错（容器内 `-conf` 为显式路径，缺省路径同口径，守护测试：`TestGetConfigFilenameExplicitMissingNoCopy`）
 - 配置文件挂载点为 `/app/config`，目录须含 `config.toml` 与 `.env`（`${VAR}` 变量引用的回退变量源，见 `docs/configuration.md`「变量引用」）；容器内 `ENV CONF=config/config.toml`；`ENV MODE` 可覆盖运行形态（如 `-e MODE=user`）；`ENV ENV` 给环境标识、镜像缺省 `prod`，经 CMD `-env=${ENV}` 传给进程（如 `-e ENV=local`）
 - 容器以非 root 用户（uid 65530）运行：挂载目录需对该用户可读；写 sqlite/日志的目录需可写
-- 默认 sqlite 落容器内 `/app/storage/db`——需持久化则挂卷，或生产切 MySQL 5.7+ / PostgreSQL 14+
+- 默认 sqlite 落容器内 `/app/storage/db`——需持久化则挂卷，或生产切 MySQL 5.7+ / PostgreSQL 18+
 
-**简变体警告**：若使用「`COPY .dist/main`」形态的自写 Dockerfile（复制 `make build:linux` 产物），该产物为 **CGO_ENABLED=0** 构建——默认 sqlite 配置运行期报错（mattn 驱动 !cgo stub），仅在生产已切 MySQL/PostgreSQL（14+）时可用；详见 `docs/notes.md`「make build:linux 产物 sqlite 不可用」（未守护）。
+**简变体警告**：若使用「`COPY .dist/main`」形态的自写 Dockerfile（复制 `make build:linux` 产物），该产物为 **CGO_ENABLED=0** 构建——默认 sqlite 配置运行期报错（mattn 驱动 !cgo stub），仅在生产已切 MySQL/PostgreSQL（18+）时可用；详见 `docs/notes.md`「make build:linux 产物 sqlite 不可用」（未守护）。
 
 ## 数据库方言
 
-三种数据库经同一迁移入口建表（模型即 DDL 权威）：SQLite3（开箱，仅开发联调）、MySQL 5.7+、PostgreSQL 14+（守护测试：`TestAutoMigratePostgreSQLTableAndComments`、`TestAutoMigratePostgreSQLUpdatedAtTrigger`、`TestAutoMigratePostgreSQLAlignsSequence`、`TestAutoMigrateAddsOnUpdateForMySQL`）。换库前须知晓的行为差异：
+三种数据库经同一迁移入口建表（模型即 DDL 权威）：SQLite3（开箱，仅开发联调）、MySQL 5.7+、PostgreSQL 18+（守护测试：`TestAutoMigratePostgreSQLTableAndComments`、`TestAutoMigratePostgreSQLUpdatedAtTrigger`、`TestAutoMigratePostgreSQLAlignsSequence`、`TestAutoMigrateAddsOnUpdateForMySQL`）。换库前须知晓的行为差异：
 
-| 行为 | SQLite3 | MySQL（缺省排序规则） | PostgreSQL 14+ |
+| 行为 | SQLite3 | MySQL（缺省排序规则） | PostgreSQL 18+ |
 |---|---|---|---|
 | 字符串等值比较与 `LIKE` 是否区分大小写 | `=` 区分；`LIKE` 对 ASCII 不区分 | 不区分 | 区分 |
 | 变长列超长写入 | 不校验，原样存入 | 严格模式报错，非严格模式静默截断 | 报错（SQLSTATE 22001），同一条语句整批失败 |
 | `updated_at` 自动刷新（非 gorm 写入） | 无，仅 gorm 写入路径维护 | `ON UPDATE CURRENT_TIMESTAMP` | `BEFORE UPDATE` 触发器（迁移自动创建） |
 
 - **账号大小写**：`Admin` 与 `admin` 在 MySQL 缺省排序规则下是同一个账号，在 PostgreSQL 与 SQLite3 上是两个账号。从 MySQL 迁到 PostgreSQL 前，先确认库里没有仅大小写不同的重复账号（未守护）。
-- **PostgreSQL 版本下限 14**：`updated_at` 触发器经 `CREATE OR REPLACE TRIGGER` 幂等重建，14 之前的版本启动迁移即报语法错。
+- **PostgreSQL 版本下限 18**：`updated_at` 触发器经 `CREATE OR REPLACE TRIGGER` 幂等重建，14 之前的版本启动迁移即报语法错；14–17 不再列入支持与实测矩阵。
 - **PostgreSQL 自增序列**：显式指定主键的写入（如种子管理员的固定主键 1）不推进自增序列。迁移收尾会把各表序列对齐到当前最大 id，启动钩子里的种子在写入后也会对齐；业务代码自行显式写主键时，写后调用 `database.AlignSequence`（未守护）。
 - **PostgreSQL 触发器取事务开始时间**：`updated_at` 触发器用 `CURRENT_TIMESTAMP`（事务开始时间），同一事务内先后两次写入不会推进 `updated_at`；需要语句级时间的行为请在应用层显式写入。
 
@@ -82,12 +82,12 @@ docker run -d --name server-api \
 基线闭包（每次启动都跑的幂等 AutoMigrate）之外，模板另提供**具名版本化迁移**（两轨并存，启动期先跑具名、再跑基线，同受 `auto_migrate` 门控）：每条迁移有全局唯一名字，应用账本 `schema_migrations` 留痕（恒在 platform 连接），仅在账本无记录时执行一次，不提供回滚——适合一次性 DDL、数据回填与启动态门控建表（范本 `modules/audit/migrate.go`）。迁移可声明目标连接：执行前按目标连接分组，全部连接名先于任何迁移解析（取不到即启动报错，不留下部分应用的库），应用记录恒写 platform（守护测试：`TestMigrateDataRunsVersionedBeforeBaselines`、`TestMigrateDataResolvesAllConnectsBeforeRunning`）。
 
 - **forward-only**：已应用的迁移不重跑、不回填——schema 演进一律追加新名字的迁移（命名惯例 `序号_所有者_说明`，序号按模块各起，全名全局唯一，重名登记报错）（守护测试：`TestMigratorRunAppliesOnceAndSkipsOnRerun`）。
-- **并发互斥**：多进程可能同时启动迁移。PostgreSQL 取会话级咨询锁串行化（两键形态：常量 + 当前 schema 哈希派生——同库不同 schema 互不干扰、同 schema 多进程互斥；等待上限 60 秒，超时报 `ErrMigrationLockWaitTimeout` 交重启策略重试；解锁失败或未释放任何锁即丢弃该连接，防会话锁残留）；其余方言无会话锁，靠「先记后跑」的认领行抢执行权——后到者撞名即跳过、Up 不重复执行（守护测试：`TestMigratorWithLockSerializesOnPostgres`、`TestMigratorConcurrentRunsApplyOncePostgres`、`TestMigratorLockWaitTimesOutPostgres`）。
+- **并发互斥**：多进程可能同时启动迁移。PostgreSQL 取会话级咨询锁串行化（两键形态：常量 + 当前 schema 哈希派生——同库不同 schema 互不干扰、同 schema 多进程互斥；等待上限 60 秒，超时报 `ErrMigrationLockWaitTimeout` 交重启策略重试；解锁失败或未释放任何锁即丢弃该连接，防会话锁残留）；其余方言无会话锁，靠「先记后跑」的认领行抢执行权——后到者撞名即跳过、Up 不重复执行（守护测试：`TestMigratorWithLockSerializesOnPostgres`、`TestMigratorConcurrentRunsApplyOncePostgres`、`TestMigratorLockWaitTimesOutPostgres`）。机制所用 PostgreSQL 特性（两键咨询锁、`ON CONFLICT DO NOTHING`）均在环境要求的 18+ 范围内，无额外版本要求。
 - **门控建表**：迁移是否执行取决于启动态时（如审计关闭时不建表），Up 返回（或包裹）`database.ErrMigrationSkipped`——事务化方言（postgres/sqlite）本次回滚，MySQL 的 DDL 隐式提交不回滚（重开重跑依赖 Up 幂等）；均不记账、不报错，开启后重启自动补建（守护测试：`TestMigratorRunSkippedLeavesNoRecordAndReparticipates`）。
 - **MySQL 至少一次**：MySQL DDL 隐式提交，执行与应用记录不能同事务——Up 先行提交、记录随后提交；记录提交失败时 Up 已生效而未留痕，下次启动重跑（未守护）。**所有 `Up` 必须幂等**。
-- **checksum fail-loud**：`Migration.Checksum` 可选（约定填引入该迁移的模板版本号）；账本已记非空 checksum 且与代码不等时启动报 `ErrMigrationChecksumMismatch` 中止、交人工裁决——静默跳过会让变更后的内容永不执行，静默重跑又违背「仅执行一次」（守护测试：`TestMigratorRunChecksumMismatchFails`）。
+- **checksum fail-loud**：`Migration.Checksum` 可选（模板自带模块填引入它的模板版本号，项目模块填引入日期）；账本已记非空 checksum 且与代码不等时启动报 `ErrMigrationChecksumMismatch` 中止、交人工裁决——静默跳过会让变更后的内容永不执行，静默重跑又违背「仅执行一次」（守护测试：`TestMigratorRunChecksumMismatchFails`）。
 - **连接池建议**：PostgreSQL 建议 `max_open ≥ 2`（迁移全程固定单连接持锁，基线闭包另取一条连接执行）；单连接池退化——具名迁移改「先跑后记」、基线闭包不加锁直跑，均记告警提示调整配置（守护测试：`TestMigratorWithLockSingleConnectionPoolFallsBackOnPostgres`）。
-- **所有权**：与基线闭包同一分布式原则——表的所有者登记自己的迁移；模板自带模块的迁移名固定，项目扩展数据落自有模块登记（登记 API、命名惯例与纪律见 `.claude/rules/versioned-migrations.md`）。
+- **所有权**：与基线闭包同一分布式原则——表的所有者登记自己的迁移；模板自带模块的迁移名固定，项目扩展数据落自有模块登记（登记 API、命名惯例与纪律见 `.claude/rules/versioned-migrations.md`）。自有模块追加具名迁移用 `mooth add-migration <module> --name <说明>`。
 - **升级注意**：自具名迁移引入之前的模板版本升级的已建库，audit 三条迁移名固定（`0001_audit_baseline` / `0002_audit_domain_logs` / `0003_audit_domain_created_at_index`，已存在的表幂等空跑并补记账）；审计门控缺省关，开启后重启补建 `domain_audit_logs` 与 created_at 索引（未守护）。
 
 ## 健康检查
@@ -240,7 +240,7 @@ ExecReload=/bin/kill -HUP $MAINPID
 - [ ] `.env` 权限收紧为 0600（持有密钥与密码，仅运行用户可读；不入版本库）
 - [ ] 日志级别设为 `info`
 - [ ] 通过反向代理配置 HTTPS
-- [ ] 数据库：sqlite 仅开发联调；生产使用 MySQL 5.7+ 或 PostgreSQL 14+（或 CGO=1 自建镜像）
+- [ ] 数据库：sqlite 仅开发联调；生产使用 MySQL 5.7+ 或 PostgreSQL 18+（或 CGO=1 自建镜像）
 - [ ] 只开放必要端口（8000/8001/8002；管理端仅内网）
 - [ ] 使用非 root 用户运行应用
 - [ ] 日志采集兜底：容器/systemd 部署时同时采集 stderr（`docker logs` / journald）——配置加载之前的启动 panic 仅落 stderr（详见下节）

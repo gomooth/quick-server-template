@@ -19,11 +19,11 @@ paths:
 
 ## 命名惯例
 
-`序号_所有者_说明`（如 `0001_audit_baseline`）：序号按模块各起、同一模块内只用一次（新表/索引一律追加新编号，不回填既有迁移）；全局唯一靠全名（重名登记报 `registry.ErrDuplicateMigration`）；执行序靠登记序。`Checksum` 约定填引入该迁移的模板版本号。
+`序号_所有者_说明`（如 `0001_audit_baseline`）：序号按模块各起、同一模块内只用一次（新表/索引一律追加新编号，不回填既有迁移）；全局唯一靠全名（重名登记报 `registry.ErrDuplicateMigration`）；执行序靠登记序。`Checksum` 约定：模板自带模块填引入它的模板版本号，项目模块填引入日期（`mooth add-migration` 缺省当日 `YYYYMMDD`）。
 
 ## 所有权
 
-表的所有者登记自己的迁移（分布式，与基线同一原则）：模板自带模块（account/audit/system）的迁移由模板维护，**项目不得在模板自带模块目录登记具名迁移**——升级会覆盖；项目扩展数据落自有模块（`mooth new-module`），在其 `migrate.go` 登记。
+表的所有者登记自己的迁移（分布式，与基线同一原则）：模板自带模块（account/audit/system）的迁移由模板维护，**项目不得在模板自带模块目录登记具名迁移**——升级会覆盖；项目扩展数据落自有模块（`mooth new-module`），在其 `migrate.go` 登记。自有模块追加具名迁移用 `mooth add-migration <module> --name <说明>`（生成物与本文件范本同形）。
 
 ## 纪律
 
