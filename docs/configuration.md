@@ -148,7 +148,7 @@ Redis 未启用不挂载；运行期故障放行+告警
 |---|---|---|
 | `enabled` | `false` | 默认关（用户裁定 2026-11-28），显式 `enabled = true` 才开（守护测试：`TestAuditMiddlewareDisabled`）；每请求读取，开关热更生效（未守护） |
 
-- **迁移门控**：`audit_logs` 表所有权归 audit 模块（`modules/audit/migrate.go`，连接名经 `[modules.audit].db_connect` 缺省 platform）——启动时 `enabled=false`/未配置即不执行 AutoMigrate（全新库不建表）；**启用审计需重启**（迁移与查询面随启动态）（守护测试：`TestMigrateEnabledGate`）。运行期热开 `enabled` 而表未建 → 写入失败走逐批 error 日志丢批路径（不 panic 不阻塞请求）（未守护）。
+- **迁移门控**：`audit_logs` 表所有权归 audit 模块（`modules/audit/migrate.go`，连接名经 `[modules.audit].db_connect` 缺省 platform）——启动时 `enabled=false`/未配置即不执行 AutoMigrate（全新库不建表）；**启用审计需重启**（迁移与查询面随启动态）；具名迁移关闭态返回跳过哨兵、不记账，开启后重启补建（守护测试：`TestMigrateEnabledGate`）。运行期热开 `enabled` 而表未建 → 写入失败走逐批 error 日志丢批路径（不 panic 不阻塞请求）（未守护）。
 
 - 行字段：Port/Method/Route（路由模式，404 回退原始路径）/Status/LatencyMs/IP/UA/身份（guard 注入；登录端点回退 body 的 `account`）/TraceID（trace 关闭时零值）/参数快照（BodyDigest）。探针（`/ping`、`/healthz`、`/readyz`、`/endpoint`）与 `/storage` 静态资源免记（守护测试：`TestAuditMiddlewareRecords`、`TestAuditMiddlewareFormBody`、`TestAuditMiddlewareOversizedBodyNotTruncated`、`TestAuditMiddlewareSkipsFreeRoutes`）。`/endpoint` 是请求回显调试端点，仅在非生产环境挂载（守护测试：`TestEndpointRouteAbsentInProd`、`TestEndpointRouteAbsentForUnrecognizedEnv`）。
 - 参数快照脱敏：GET 取 query、其余方法取 body（预读护栏：multipart 豁免退回 query；Content-Length 超 1MB 上限或未知即跳过预读——请求体原样到达 handler、快照退回 query）——body 形态与 CT 声明解耦（`{`/`[` 开头走 JSON 键扫描，其余 k=v 形态走键名脱敏路径，畸形 CT 不绕过键掩码）：敏感键（归一化包含匹配——键名小写、去 `_`/`-` 后含 `password`/`passwd`/`secret`/`token`/`authorization`/`apikey` 任一，或恰为 `key`；驼峰 `oldPassword`、`access_token` 等变体全命中）值掩 `****`，其余值 PII 掩码（手机号留前 3 后 4、身份证留前 4 后 4）；快照 ≤512 字节（守护测试：`TestSanitizeParams`、`TestSanitizeParamsSensitiveKeyVariants`、`TestDigestOfBodyShapeRouting`）。

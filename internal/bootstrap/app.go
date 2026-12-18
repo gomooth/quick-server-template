@@ -136,7 +136,7 @@ func Boot(cnf Param) error {
 	ctx := context.Background()
 
 	// 平台设施迁移注册（模块迁移已由清单 RegisterAll 登记；audit 表随启动态
-	// 配置门控——enabled=false（缺省）不登记不建表）
+	// 配置门控——登记恒发生，enabled=false（缺省）经跳过哨兵不建表）
 	registerPlatformMigrations()
 
 	// 初始化数据（迁移：分布式所有权，auto_migrate 门控）
