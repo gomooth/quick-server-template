@@ -84,12 +84,13 @@ mooth add-consumer order --topic order.created --engine kafka   # 非 redis 引�
 mooth add-producer order --topic order.created
 mooth add-job order --name order.cleanup --spec "*/10 * * * *"
 mooth add-cmd order --name order:export
+mooth add-migration order --name <说明> [--model <Struct>]   # 具名版本化迁移（序号自动续）
 ```
 
 从 clone 到第一个业务闭环的完整旅程（决策流与各步详解）见 [docs/module-creation.md](docs/module-creation.md)。
 
 生成整棵 `modules/order/` 子树并重生成 `modules/modules.go` 装配清单——不改任何手写文件。
-模块内追加（消费者/生产者/任务/命令）按 topic/任务/命令粒度落既有模块，`--engine`
+模块内追加（消费者/生产者/任务/命令/迁移）按 topic/任务/命令/迁移粒度落既有模块，`--engine`
 非 redis 时自动连带启用引擎接线（go get + engines.go 注册块 + tidy + 配置段）（未守护——mooth 仓域行为，守护面只对拍本仓测试树）。
 架构红线（import 白名单）由 `internal/archtest` 守护测试在 CI 强制（守护测试：`TestPlatformNoModuleImport`、`TestCrossModuleOnlyFacade`、`TestBusinessNoFaceImport`）。
 

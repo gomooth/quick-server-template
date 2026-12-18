@@ -34,12 +34,13 @@ make gen:types                # 生成前端 TS 契约类型（tygo；可选）
 # 项目初始化与模块脚手架（独立仓 gomooth/mooth）
 mooth init server-api                 # 从零初始化项目（克隆模板+立装自基线；空目录亦可、仓外命令）
 mooth new-module <name> --faces user,admin,job
-# 模块内追加（topic/任务/命令粒度；--engine 非 redis 时自动连带启用引擎接线：
+# 模块内追加（topic/任务/命令/迁移粒度；--engine 非 redis 时自动连带启用引擎接线：
 # go get + engines.go 注册块 + tidy + 配置段，接线后 go build && go test 验证）
 mooth add-consumer <name> --topic <topic> [--engine kafka] [--kafka-group <g>]
 mooth add-producer <name> --topic <topic> [--engine kafka]
 mooth add-job <name> --name <module.action> --spec "*/10 * * * *"
 mooth add-cmd <name> --name <module:action>
+mooth add-migration <name> --name <说明> [--model <Struct>]   # 追加具名版本化迁移（序号自动续）
 # 模块退役/清单修复（remove 依赖非零会拒绝并列调用方；数据面不碰库）
 mooth remove-module <name>            # 删整树+重生成清单（--dry-run 预演）
 mooth add-module rbac                 # 从市场仓装成品模块（缺省最新发布版；详见 docs/module-market.md）
