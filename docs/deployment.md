@@ -77,6 +77,19 @@ docker run -d --name server-api \
 - **PostgreSQL 自增序列**：显式指定主键的写入（如种子管理员的固定主键 1）不推进自增序列。迁移收尾会把各表序列对齐到当前最大 id，启动钩子里的种子在写入后也会对齐；业务代码自行显式写主键时，写后调用 `database.AlignSequence`（未守护）。
 - **PostgreSQL 触发器取事务开始时间**：`updated_at` 触发器用 `CURRENT_TIMESTAMP`（事务开始时间），同一事务内先后两次写入不会推进 `updated_at`；需要语句级时间的行为请在应用层显式写入。
 
+## 版本化迁移
+
+基线闭包（每次启动都跑的幂等 AutoMigrate）之外，模板另提供**具名版本化迁移**（两轨并存，启动期先跑具名、再跑基线，同受 `auto_migrate` 门控）：每条迁移有全局唯一名字，应用账本 `schema_migrations` 留痕（恒在 platform 连接），仅在账本无记录时执行一次，不提供回滚——适合一次性 DDL、数据回填与启动态门控建表（范本 `modules/audit/migrate.go`）。迁移可声明目标连接：执行前按目标连接分组，全部连接名先于任何迁移解析（取不到即启动报错，不留下部分应用的库），应用记录恒写 platform（守护测试：`TestMigrateDataRunsVersionedBeforeBaselines`、`TestMigrateDataResolvesAllConnectsBeforeRunning`）。
+
+- **forward-only**：已应用的迁移不重跑、不回填——schema 演进一律追加新名字的迁移（命名惯例 `序号_所有者_说明`，序号按模块各起，全名全局唯一，重名登记报错）（守护测试：`TestMigratorRunAppliesOnceAndSkipsOnRerun`）。
+- **并发互斥**：多进程可能同时启动迁移。PostgreSQL 取会话级咨询锁串行化（两键形态：常量 + 当前 schema 哈希派生——同库不同 schema 互不干扰、同 schema 多进程互斥；等待上限 60 秒，超时报 `ErrMigrationLockWaitTimeout` 交重启策略重试；解锁失败或未释放任何锁即丢弃该连接，防会话锁残留）；其余方言无会话锁，靠「先记后跑」的认领行抢执行权——后到者撞名即跳过、Up 不重复执行（守护测试：`TestMigratorWithLockSerializesOnPostgres`、`TestMigratorConcurrentRunsApplyOncePostgres`、`TestMigratorLockWaitTimesOutPostgres`）。
+- **门控建表**：迁移是否执行取决于启动态时（如审计关闭时不建表），Up 返回（或包裹）`database.ErrMigrationSkipped`——事务化方言（postgres/sqlite）本次回滚，MySQL 的 DDL 隐式提交不回滚（重开重跑依赖 Up 幂等）；均不记账、不报错，开启后重启自动补建（守护测试：`TestMigratorRunSkippedLeavesNoRecordAndReparticipates`）。
+- **MySQL 至少一次**：MySQL DDL 隐式提交，执行与应用记录不能同事务——Up 先行提交、记录随后提交；记录提交失败时 Up 已生效而未留痕，下次启动重跑（未守护）。**所有 `Up` 必须幂等**。
+- **checksum fail-loud**：`Migration.Checksum` 可选（约定填引入该迁移的模板版本号）；账本已记非空 checksum 且与代码不等时启动报 `ErrMigrationChecksumMismatch` 中止、交人工裁决——静默跳过会让变更后的内容永不执行，静默重跑又违背「仅执行一次」（守护测试：`TestMigratorRunChecksumMismatchFails`）。
+- **连接池建议**：PostgreSQL 建议 `max_open ≥ 2`（迁移全程固定单连接持锁，基线闭包另取一条连接执行）；单连接池退化——具名迁移改「先跑后记」、基线闭包不加锁直跑，均记告警提示调整配置（守护测试：`TestMigratorWithLockSingleConnectionPoolFallsBackOnPostgres`）。
+- **所有权**：与基线闭包同一分布式原则——表的所有者登记自己的迁移；模板自带模块的迁移名固定，项目扩展数据落自有模块登记（登记 API、命名惯例与纪律见 `.claude/rules/versioned-migrations.md`）。
+- **升级注意**：自具名迁移引入之前的模板版本升级的已建库，audit 三条迁移名固定（`0001_audit_baseline` / `0002_audit_domain_logs` / `0003_audit_domain_created_at_index`，已存在的表幂等空跑并补记账）；审计门控缺省关，开启后重启补建 `domain_audit_logs` 与 created_at 索引（未守护）。
+
 ## 健康检查
 
 ```bash
@@ -250,7 +263,7 @@ CI 只依赖 Makefile 这一可移植命令层（任一平台 runner 直调）�
 | 测试 | `make test`（或 `go vet ./...` + `go test ./... -count=1`） | `CGO_ENABLED=1`（gorm sqlite(mattn) 行为测试需 CGO） |
 | 构建 | 本地 `make build`（CGO 随宿主）；CI build job 裸 `go build ./cmd/server`；镜像产物走 `make build:linux` | CI build 与 make build:linux 均 `CGO_ENABLED=0` |
 
-模板自带 `.gitlab-ci.yml`（GitLab 克隆即用），五 job：gate（fmt/import 双空 + vet + `go test -short` 单测档，零设施；与 `.githooks/pre-commit` 本地闸逐一同款）→ test（redis service + `TEST_REDIS_ADDR=redis:6379` + `go build ./...` + `make test` 全量）→ test:postgres（手动触发：在 test 基础上加 PostgreSQL service 与 `PG_TEST_DSN`，跑 `make test` 全量）→ golangci-lint（分诊期 `allow_failure` 报告不阻断）→ build（裸 `go build ./cmd/server`，`CGO_ENABLED=0`——版本变量注入待接 CI 侧传参，`docker build --build-arg VERSION=vX.Y` 可带版本）。GitLab services 经服务主机名 `redis:6379` 可达（127.0.0.1 不通），两个测试 job 的变量经 job 级 `variables` 传入。其他平台（GitHub/CODING/Gitee/Gitea/Jenkins 等）照上表自建薄壳：同样只依赖 Makefile 与这两个环境变量，不需要配置文件。
+模板自带 `.gitlab-ci.yml`（GitLab 克隆即用），五 job：gate（fmt/import 双空 + vet + `go test -short` 单测档，零设施；与 `.githooks/pre-commit` 本地闸逐一同款）→ test（redis service + `TEST_REDIS_ADDR=redis:6379` + `go build ./...` + `make test` 全量）→ test:postgres（默认分支自动、其余手动：在 test 基础上加 PostgreSQL service 与 `PG_TEST_DSN`，跑 `make test` 全量）→ golangci-lint（分诊期 `allow_failure` 报告不阻断）→ build（裸 `go build ./cmd/server`，`CGO_ENABLED=0`——版本变量注入待接 CI 侧传参，`docker build --build-arg VERSION=vX.Y` 可带版本）。GitLab services 经服务主机名 `redis:6379` 可达（127.0.0.1 不通），两个测试 job 的变量经 job 级 `variables` 传入。其他平台（GitHub/CODING/Gitee/Gitea/Jenkins 等）照上表自建薄壳：同样只依赖 Makefile 与这两个环境变量，不需要配置文件。
 
 两个测试 job 都不复制、不改写任何配置文件（仓库只跟踪 example 配置，守护测试：`TestOnlyExampleConfigTracked`）：基础设施差异由 testhelper 在配置加载之后、数据库初始化之前程序化置位进内存态配置（`-short` 单测档不触发）——启用档位随 `SetupOptions` 写入，test job 按 `WithRedis/WithCache/WithLocker` 程序化开启 redis/cache/locker（守护测试：`TestSetupInfraOverridesEnableTriad`）；`TEST_REDIS_ADDR` 去首尾空白后写五处 redis 段地址（`[data.redis]`、`[data.cache.redis]`、`[data.locker.redis]`、`[consumer.redis]`、`[producer.redis]`，守护测试：`TestSetupInfraOverridesRedisAddrFromEnv`）；凭证加密密钥与 JWT 密钥（`[app].secret`）在配置留空时注入固定测试值、非空保持原值（取值公开、非生产秘密，守护测试：`TestSetupInfraOverridesInjectsTestEncryptionKey`、`TestSetupInfraOverridesInjectsTestJWTSecret`）；`PG_TEST_DSN` 把名为 `platform` 的连接切到 PostgreSQL，配置没有该连接名则报错（守护测试：`TestSetupInfraOverridesPostgresFromEnv`、`TestSetupInfraOverridesPostgresRequiresPlatformConnect`）。配置文件发现：本地 `config.toml` 存在时用它（本地 `make test` 即此形态），fresh clone 尚无该文件时锚定 `config.example.toml`（sqlite 开箱配置）——CI 即跑 example 形态。需要知道 Redis 不可达时的失败形态：重档包整包跳过且退出码 0、流水线仍绿——流水线变量写错（`TEST_REDIS_ADDR` 缺失或拼错）不会以红灯暴露，重档用例静默缺席。通过包数对此无鉴别力（跳过的包同样打印 ok）；首次接入或调整流水线变量后，以 `make test 2>&1 | grep -c 'setup failed'` 为 0 核对。
 
