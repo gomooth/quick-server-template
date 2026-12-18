@@ -2,10 +2,12 @@ package bootstrap
 
 import (
 	"bytes"
+	"fmt"
 	"log/slog"
 	"os"
 	"path/filepath"
 	"strings"
+	"sync"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
@@ -311,4 +313,46 @@ func TestReloadConfigEmitsWarnings(t *testing.T) {
 	assert.NotContains(t, buf.String(), "config reloaded", "无变化重载不输出完成日志")
 	assert.Same(t, before, config.Current(), "无变化重载不 Swap")
 	assert.NotContains(t, buf.String(), "config reload rejected", "未触及不可热段的重载不得拒绝")
+}
+
+// TestReloadConfigConcurrentSingleLog 三个入口（watcher、轮询器、SIGHUP 处理器）
+// 同时进入重载链只出一条重载日志：重载链串行化后后到者看到候选与当前一致，走
+// 无变化静默路径。轮询器落盘后 watcher 的 fsnotify 事件与之并发是常态形态——
+// Swap 本身原子，不串行化时状态仍正确但「config reloaded」与告警双发。每轮改
+// 一次文件、三个 goroutine 同起点并发重载，断言完成日志恰每轮一条。
+func TestReloadConfigConcurrentSingleLog(t *testing.T) {
+	f := newReloadFixture(t)
+	f.loadAndSwap(t)
+	buf := captureDefaultLog(t)
+
+	const rounds, entrants = 10, 3
+	for i := 0; i < rounds; i++ {
+		changed := strings.Replace(reloadBaseConfig, `name = "base"`, fmt.Sprintf(`name = "round-%d"`, i), 1)
+		require.NoError(t, os.WriteFile(f.mainFile, []byte(changed), 0o644))
+
+		start := make(chan struct{})
+		errs := make(chan error, entrants)
+		var wg sync.WaitGroup
+		for g := 0; g < entrants; g++ {
+			wg.Add(1)
+			go func() {
+				defer wg.Done()
+				<-start
+				if err := f.reloadMain(); err != nil {
+					errs <- err
+				}
+			}()
+		}
+		close(start)
+		wg.Wait()
+		close(errs)
+		for err := range errs {
+			require.NoError(t, err)
+		}
+	}
+
+	// 全部 goroutine 退出后再读缓冲（非并发安全）
+	assert.Equal(t, rounds, strings.Count(buf.String(), "config reloaded"),
+		"每轮并发重载只出一条完成日志")
+	assert.Equal(t, fmt.Sprintf("round-%d", rounds-1), config.Current().App.Name, "最终生效为最后一轮")
 }

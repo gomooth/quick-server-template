@@ -7,6 +7,7 @@ import (
 	"os"
 	"reflect"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/fsnotify/fsnotify"
@@ -85,21 +86,45 @@ func initialize(cnf Param, mainFiles []string) (*config.Loaded, config.LoadOptio
 	return loaded, opts, nil
 }
 
-func Boot(cnf Param) error {
-	// 一次性解析主文件清单的落盘路径：远程 URL 仅此下载一次，后续
-	// initialize/watcher/热重载统一走本地路径（重载读本地文件，不触发远程
-	// 重下载——回调若用原始 URL 会形成「事件→重下载→rename→新事件」循环）。
-	// 远程源实例此处不消费：运行期拉取另行接入。远程源告警（明文 http 放行、
-	// 验签关闭）收集后延后到日志器就位再输出——解析先于日志初始化
-	var localnames []string
-	var remoteWarnings []config.Warning
+// resolveMainConfigFiles 一次性解析主文件清单的落盘路径（Boot 与 Command 共用
+// 入口）：远程 URL 仅此下载一次（条件拉取、验签、原子落盘），后续 initialize/
+// watcher/热重载统一走本地路径——重载读本地文件，不触发远程重下载（回调若用
+// 原始 URL 会形成「事件→重下载→rename→新事件」循环）。远程源选项（验签公钥、
+// http 放行）取装配层旗标原值。远程 URL 至多一个，多个解析报错。返回至多一个
+// 远程源实例供运行期拉取（nil = 全本地路径）。远程源告警（明文 http 放行、
+// 验签关闭）返回给调用方，延后到日志器就位再输出——解析先于日志初始化。
+func resolveMainConfigFiles(cnf Param) (localnames []string, remote *config.Remote, warnings []config.Warning, err error) {
+	// 远程选项取装配层旗标原值（公钥空 = 不验签、http 缺省不放行）；本地路径
+	// 不受这两项影响（公钥非零时仅出 ignored 告警）
+	opts := config.RemoteOptions{AllowHTTP: cnf.AllowHTTPConfig, PubKey: cnf.ConfigPubKey}
 	for _, name := range cnf.MainConfigFiles() {
-		localname, _, warnings, err := global.GetConfigFilename(name, config.RemoteOptions{})
+		localname, r, w, err := global.GetConfigFilename(name, opts)
 		if err != nil {
-			return fmt.Errorf("resolve config file failed: %w", err)
+			return nil, nil, nil, fmt.Errorf("resolve config file failed: %w", err)
+		}
+		if r != nil {
+			if remote != nil {
+				r.Close()
+				remote.Close()
+				return nil, nil, nil, xerror.New("-conf 多值中至多一个远程 URL，多个解析报错")
+			}
+			remote = r
 		}
 		localnames = append(localnames, localname)
-		remoteWarnings = append(remoteWarnings, warnings...)
+		warnings = append(warnings, w...)
+	}
+	return localnames, remote, warnings, nil
+}
+
+func Boot(cnf Param) error {
+	localnames, remote, remoteWarnings, err := resolveMainConfigFiles(cnf)
+	if err != nil {
+		return err
+	}
+	// 远程源归 Boot 所有：首拉已建空闲连接，无论后面走到哪（启动失败早退、
+	// 轮询关闭、正常停机）返回前都释放。轮询器停机也会 Close，两者幂等共存
+	if remote != nil {
+		defer remote.Close()
 	}
 
 	loaded, opts, err := initialize(cnf, localnames)
@@ -141,6 +166,28 @@ func Boot(cnf Param) error {
 	apps := app.NewManager(
 		app.WithLogger(global.Log),
 	)
+
+	// 远程源的运行期更新感知——轮询器：按 [app].config_poll_interval 周期拉取，
+	// 拉到新内容才重载（无变化不进重载链），拉取失败保留旧配置、连续失败升级
+	// error；停机时释放远程源空闲连接。间隔置 0 关闭轮询（只剩 SIGHUP 手动
+	// 触发）；本地路径无远程源，不登记
+	if remote != nil {
+		if interval := global.Config().ConfigPollIntervalOrDefault(); interval > 0 {
+			apps.Register(newRemotePoller(remote, localnames, opts, interval, nil))
+		} else {
+			slog.Info("remote config poll disabled", "url", remote.URL())
+		}
+	}
+
+	// SIGHUP 手动触发一次重载（无条件登记）：本地源直接重读文件；远程源先
+	// 拉取，Pull 成功即无条件重载（无变化由重载链静默吸收），拉取出错只记
+	// 日志。重载入参与启动共用同一份 opts
+	reload := func() error { return reloadConfig(localnames, opts) }
+	sighupReload, desc := reload, "local"
+	if remote != nil {
+		sighupReload, desc = newRemoteSIGHUPReload(remote, reload), "remote"
+	}
+	apps.Register(newSIGHUPApp(sighupReload, desc))
 
 	// 注册 配置文件监听器：监听加载链给出的监听集合（loaded.Watch——主文件、
 	// 实际加载的覆盖层与 .env，外加启动时缺席的 .env 与当前档位覆盖层：运行
@@ -197,6 +244,21 @@ func Boot(cnf Param) error {
 	return runErr
 }
 
+// newRemoteSIGHUPReload 远程源的 SIGHUP 重载闭包：先拉取，Pull 成功即无条件
+// 重载、失败原样返回错误（信号处理方只记日志）。不看拉取的变更标志——手动
+// 触发是两条恢复通道的入口：watch 关闭时运维改完本地覆盖层/.env 的唯一生效
+// 通道；拉取落盘成功而重载失败后（磁盘=新、运行=旧）的免重启恢复通道。无
+// 变化由重载链的深度比较静默吸收（不 Swap、不输出完成日志，告警仍输出）。
+func newRemoteSIGHUPReload(remote *config.Remote, reload func() error) func() error {
+	return func() error {
+		// 手动触发无请求链路 ctx：拉取仅受 HTTP 客户端自身的超时约束
+		if _, err := remote.Pull(context.Background()); err != nil {
+			return err
+		}
+		return reload()
+	}
+}
+
 // releasePlatform 平台停机收尾：先关闭消息生产者，再释放基础设施资源（LIFO 顺序）。
 // 两段各自独立 15 秒超时，生产者关闭卡死不得挤占设施释放预算。
 func releasePlatform() {
@@ -227,6 +289,12 @@ func failRelease(err error) error {
 	return err
 }
 
+// reloadMu 串行化重载链：watcher（fsnotify goroutine）、远程轮询器与 SIGHUP
+// 处理器三个入口可能同时进入——Swap 本身原子，不串行化时状态仍正确，但两个
+// 入口同时看到「候选 ≠ 当前」会各自 Swap 一次、「config reloaded」与告警双发。
+// 串行后后到者重新读当前生效配置，看到候选与当前一致，走无变化静默路径。
+var reloadMu sync.Mutex
+
 // reloadConfig 热重载：以启动时的同一份入参重跑整条加载链（主文件叠加
 // 覆盖层、变量引用展开、校验），候选配置整体替换生效配置。候选与当前生效
 // 配置深度相等（无变化）时静默返回：不 Swap、不输出重载完成日志（告警仍
@@ -238,6 +306,9 @@ func failRelease(err error) error {
 // Env().IsProd() 判定而 gin mode 已定型）；拒绝按当前生效配置逐次重新判定，
 // 不残留上次的拒绝状态。解析失败原样返回错误，同样不换配置。
 func reloadConfig(mainFiles []string, opts config.LoadOptions) error {
+	reloadMu.Lock()
+	defer reloadMu.Unlock()
+
 	old := config.Current()
 	loaded, err := config.Load(mainFiles, opts)
 	if err != nil {

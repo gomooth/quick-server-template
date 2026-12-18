@@ -9,6 +9,14 @@ type Param struct {
 	ConfigFilename  string
 	RegisterServers []ServerType
 
+	// ConfigPubKey 远程配置验签公钥（-conf-pubkey 原值）：ed25519 公钥文件
+	// 路径，PEM 或 base64 裸 32 字节；空 = 不验签（解析时告警）。
+	ConfigPubKey string
+
+	// AllowHTTPConfig 显式放行明文 http 远程配置（-conf-allow-http）：缺省
+	// 仅 https；放行后解析仍告警——明文链路上的配置与签名可被整体替换。
+	AllowHTTPConfig bool
+
 	// Env 启动期环境标识（-env 原值）：命中时覆盖配置文件 [app].env（先于
 	// 校验，出厂密钥拦截等按最终环境判定），并决定叠加的环境覆盖层档位。
 	// 空值 = 未提供，档位跟随配置文件推导。
