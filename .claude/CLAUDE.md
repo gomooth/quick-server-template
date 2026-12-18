@@ -18,6 +18,7 @@ make clean                    # 清理构建产物
 make fmt                      # 格式化（goimports，pre-commit/CI gate 同款）
 make vet                      # 静态检查（pre-commit/CI gate 同款）
 make hooks                    # 启用 pre-commit 本地闸（可选，一次性）
+make gen:types                # 生成前端 TS 契约类型（tygo；可选）
 
 ./main                        # 启动所有服务（三端口+cron+consumer）
 ./main -mode=user             # 只启动用户端端口（:8000）
@@ -82,6 +83,7 @@ storage/           → 配置/日志/静态资源
 AutoMigrate（模型即 DDL 权威），平台 store 由 bootstrap 登记；
 `global.MigrateData` 统一执行（auto_migrate 门控）。迁移禁建外键
 （关联仅存 id 软引用），索引一律 gorm 自动命名（sqlite 索引名为库级全局）。
+具名版本化迁移（可选）见 `docs/deployment.md`「版本化迁移」。
 
 依赖方向：**装配层(cmd+modules 清单) → modules → shared → internal(平台)**。
 核心规则（`internal/archtest` 守护测试强制）：平台零模块 import；模块间只准 import
