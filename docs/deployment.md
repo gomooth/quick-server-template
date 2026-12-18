@@ -19,10 +19,12 @@ Type=simple
 User=www
 Group=www
 WorkingDirectory=/opt/server-api
-ExecStart=/opt/server-api/main -mode=all
+ExecStart=/opt/server-api/main -mode=all -env=prod
 Restart=always
 RestartSec=3
-# 环境标识（prod/local/test）经配置 [app].env 设定——本模板不读 APP_ENV 环境变量
+# 环境标识优先级：-env 旗标 > 环境变量 <前缀>_APP_ENV > .env 的 <前缀>_APP_ENV > 配置 [app].env
+# （前缀缺省 QST，即 QST_APP_ENV；前缀可经 QST_ENV_PREFIX 换名）——前三者都未给时读配置
+# [app].env，未识别取值按生产形态处理并告警
 
 [Install]
 WantedBy=multi-user.target
@@ -53,8 +55,8 @@ docker run -d --name server-api \
   server-api:latest
 ```
 
-- **首次运行前先 `cp storage/config/config.example.toml storage/config/config.toml`**——容器内 `-conf` 为显式路径，不触发缺省时的自动复制（守护测试：`TestGetConfigFilenameExplicitMissingNoCopy`）
-- 配置文件挂载点为 `/app/config`（容器内 `ENV CONF=config/config.toml`；`ENV MODE` 可覆盖运行形态，如 `-e MODE=user`）
+- **首次运行前先 `cp storage/config/config.example.toml storage/config/config.toml`**——配置文件缺失即启动报错（容器内 `-conf` 为显式路径，缺省路径同口径，守护测试：`TestGetConfigFilenameExplicitMissingNoCopy`）
+- 配置文件挂载点为 `/app/config`，目录须含 `config.toml` 与 `.env`（`${VAR}` 变量引用的回退变量源，见 `docs/configuration.md`「变量引用」）；容器内 `ENV CONF=config/config.toml`；`ENV MODE` 可覆盖运行形态（如 `-e MODE=user`）；`ENV ENV` 给环境标识、镜像缺省 `prod`，经 CMD `-env=${ENV}` 传给进程（如 `-e ENV=local`）
 - 容器以非 root 用户（uid 65530）运行：挂载目录需对该用户可读；写 sqlite/日志的目录需可写
 - 默认 sqlite 落容器内 `/app/storage/db`——需持久化则挂卷，或生产切 MySQL 5.7+ / PostgreSQL 14+
 
@@ -151,7 +153,7 @@ location /openapi/  { proxy_pass http://127.0.0.1:8002; }   # 三方开放面（
 ### 配置注意点
 
 - 两组实例的配置各自独立文件（`-conf` 指定），数据库连接指向同一库；会话/缓存共享的 Redis 地址必须一致
-- `app.watch_config` 热重载在两组各自独立生效——共享段（如 Redis 连接）改动需两组同步后各自重载
+- `app.watch_config_enabled` 热重载在两组各自独立生效——共享段（如 Redis 连接）属不可热段，改动会拒绝重载并要求重启，两组须同步后各自重启
 - 会话键空间按端口隔离与实例编成无关，读写分离不改变该约定
 
 ### 负载均衡分流示例
@@ -176,11 +178,53 @@ server {
 - 写实例组独立网络段/安全组；管理端 :8001 仅内网（生产清单既有条目）
 - 需要彻底从读实例裁掉写端点时属代码级拆分（模块装配变体），另行立项，不在部署形态范畴
 
+## 远程配置：签名与轮询
+
+主配置可放配置中心，启动命令换成远程 URL（配置语义见 `docs/configuration.md`「远程配置」）：
+
+```bash
+./main -conf=https://cfg.example.com/app/config.toml -conf-pubkey=/opt/server-api/config.pub
+```
+
+### 签发与发布（配置中心侧）
+
+ed25519 签名钥对，私钥留在签发机（不入仓、不进配置中心）：
+
+```bash
+openssl genpkey -algorithm ed25519 -out config.key                                        # 私钥
+openssl pkey -in config.key -pubout -out config.pub                                       # 公钥（PEM）
+openssl pkeyutl -sign -inkey config.key -rawin -in config.toml | base64 > config.toml.sig # 签名
+```
+
+运维口径：
+
+- **`.sig` 与配置同 URL 发布**：进程拉取 `config.toml` 后自动拉取路径加 `.sig` 的签名文件（查询串原样保留、`.sig` 插在查询串之前）。签名对象是配置**原始字节**——签发用哪份文件，发布侧就原样发布那份；配置在发布链路被改写（换行转换、重新格式化）即验签失败。签名文件为 base64 标准编码的 64 字节 ed25519 签名（上述管道即此形态）
+- **改配置 = 改签名一起发**：只更新 `config.toml` 不同步 `.sig`，验签失败保留旧配置（启动期直接拒绝启动）；`openssl pkeyutl` 须带 `-rawin`（ed25519 要求原始数据输入，OpenSSL 3.x 语义）
+- **公钥下发部署机**：`config.pub` 拷到各实例（如 `/opt/server-api/config.pub`），经 `-conf-pubkey` 挂载；也接受 base64 裸 32 字节形态。不给公钥进程仍能跑，但启动 WARN 验签关闭——生产不建议
+- **`.sig` 与公钥文件单行或折行均可**：进程解码前移除全部 ASCII 空白——GNU `base64` 缺省按 76 列折行不影响验签（macOS 的 `base64` 缺省不折行，两系签发产物通用），手工编辑引入的空格与 Tab 同样容忍（守护测试：`TestPullAcceptsFoldedBase64Signature`）
+
+### 轮询与手动重载（部署机侧）
+
+- **轮询**：`[app].config_poll_interval` 整数秒，缺省 60、显式 0 关闭、改后需重启；条件请求（ETag/Last-Modified）无变化不打满带宽。拉取失败保留旧配置并 WARN，连续失败 3 次起升级 error——配置中心不可达时业务进程不受阻，告警走日志
+- **手动重载**：`kill -HUP <pid>` 触发一次拉取+重载（无变更静默）；配置中心发布后不想等下个轮询周期可用。日志锚点 `config reload triggered by SIGHUP` / `config reloaded`
+- **多实例各自拉取**：无集中推送，各实例按自身周期拉取，发布后存在最长一个轮询间隔的收敛窗口；要求全组同时生效的变更（如会话密钥轮换）用 SIGHUP 逐实例触发或滚动重启
+- **密钥不进配置中心**：远程只提供主文件——环境覆盖层与 `.env`（`SECRET` 等变量取值）仍在各实例本地；`.env` 权限 0600 的生产清单条目不因远程配置而豁免
+
+systemd 挂载示例（其余段同「Systemd 服务配置」）：
+
+```ini
+ExecStart=/opt/server-api/main -mode=all -env=prod -conf=https://cfg.example.com/app/config.toml -conf-pubkey=/opt/server-api/config.pub
+ExecReload=/bin/kill -HUP $MAINPID
+```
+
+`systemctl reload <unit>` 即触发一次重拉重载（远程模式拉取成功即无条件重载，无变化静默）；多实例各自触发。
+
 ## 生产环境清单
 
-- [ ] 修改 `app.secret` 为强随机字符串
-- [ ] 修改 `app.admin.password`
-- [ ] 设置 `app.clear_example_file=true`
+- [ ] 修改 `app.secret` 为强随机字符串（经 `.env` 的 `SECRET` 注入，不写进配置文件入仓）
+- [ ] 修改 `app.admin.password`（经 `.env` 的 `ADMIN_PASSWORD` 注入）
+- [ ] 以 `-env=prod` 启动（或环境变量 `QST_APP_ENV=prod`）——环境标识见 `docs/configuration.md`「变量引用」
+- [ ] `.env` 权限收紧为 0600（持有密钥与密码，仅运行用户可读；不入版本库）
 - [ ] 日志级别设为 `info`
 - [ ] 通过反向代理配置 HTTPS
 - [ ] 数据库：sqlite 仅开发联调；生产使用 MySQL 5.7+ 或 PostgreSQL 14+（或 CGO=1 自建镜像）
@@ -206,7 +250,9 @@ CI 只依赖 Makefile 这一可移植命令层（任一平台 runner 直调）�
 | 测试 | `make test`（或 `go vet ./...` + `go test ./... -count=1`） | `CGO_ENABLED=1`（gorm sqlite(mattn) 行为测试需 CGO） |
 | 构建 | 本地 `make build`（CGO 随宿主）；CI build job 裸 `go build ./cmd/server`；镜像产物走 `make build:linux` | CI build 与 make build:linux 均 `CGO_ENABLED=0` |
 
-模板自带 `.gitlab-ci.yml`（GitLab 克隆即用），五 job：gate（fmt/import 双空 + vet + `go test -short` 单测档，零设施；与 `.githooks/pre-commit` 本地闸逐一同款）→ test（redis service + `cp config.ci.toml config.toml` + `make test` 全量）→ test:postgres（手动触发：PostgreSQL 与 redis 两个 service，拷 CI 配置后改写地址并把数据库连接切到 PostgreSQL，跑 `make test` 全量）→ golangci-lint（分诊期 `allow_failure` 报告不阻断）→ build（裸 `go build ./cmd/server`，`CGO_ENABLED=0`——版本变量注入待接 CI 侧传参，`docker build --build-arg VERSION=vX.Y` 可带版本）。GitLab services 经服务主机名 `redis:6379` 可达（127.0.0.1 不通），test 与 test:postgres 两个 job 拷 CI 配置后统一改写地址。其他平台（GitHub/CODING/Gitee/Gitea/Jenkins 等）照上表自建薄壳。
+模板自带 `.gitlab-ci.yml`（GitLab 克隆即用），五 job：gate（fmt/import 双空 + vet + `go test -short` 单测档，零设施；与 `.githooks/pre-commit` 本地闸逐一同款）→ test（redis service + `TEST_REDIS_ADDR=redis:6379` + `go build ./...` + `make test` 全量）→ test:postgres（手动触发：在 test 基础上加 PostgreSQL service 与 `PG_TEST_DSN`，跑 `make test` 全量）→ golangci-lint（分诊期 `allow_failure` 报告不阻断）→ build（裸 `go build ./cmd/server`，`CGO_ENABLED=0`——版本变量注入待接 CI 侧传参，`docker build --build-arg VERSION=vX.Y` 可带版本）。GitLab services 经服务主机名 `redis:6379` 可达（127.0.0.1 不通），两个测试 job 的变量经 job 级 `variables` 传入。其他平台（GitHub/CODING/Gitee/Gitea/Jenkins 等）照上表自建薄壳：同样只依赖 Makefile 与这两个环境变量，不需要配置文件。
+
+两个测试 job 都不复制、不改写任何配置文件（仓库只跟踪 example 配置，守护测试：`TestOnlyExampleConfigTracked`）：基础设施差异由 testhelper 在配置加载之后、数据库初始化之前程序化置位进内存态配置（`-short` 单测档不触发）——启用档位随 `SetupOptions` 写入，test job 按 `WithRedis/WithCache/WithLocker` 程序化开启 redis/cache/locker（守护测试：`TestSetupInfraOverridesEnableTriad`）；`TEST_REDIS_ADDR` 去首尾空白后写五处 redis 段地址（`[data.redis]`、`[data.cache.redis]`、`[data.locker.redis]`、`[consumer.redis]`、`[producer.redis]`，守护测试：`TestSetupInfraOverridesRedisAddrFromEnv`）；凭证加密密钥与 JWT 密钥（`[app].secret`）在配置留空时注入固定测试值、非空保持原值（取值公开、非生产秘密，守护测试：`TestSetupInfraOverridesInjectsTestEncryptionKey`、`TestSetupInfraOverridesInjectsTestJWTSecret`）；`PG_TEST_DSN` 把名为 `platform` 的连接切到 PostgreSQL，配置没有该连接名则报错（守护测试：`TestSetupInfraOverridesPostgresFromEnv`、`TestSetupInfraOverridesPostgresRequiresPlatformConnect`）。配置文件发现：本地 `config.toml` 存在时用它（本地 `make test` 即此形态），fresh clone 尚无该文件时锚定 `config.example.toml`（sqlite 开箱配置）——CI 即跑 example 形态。需要知道 Redis 不可达时的失败形态：重档包整包跳过且退出码 0、流水线仍绿——流水线变量写错（`TEST_REDIS_ADDR` 缺失或拼错）不会以红灯暴露，重档用例静默缺席。通过包数对此无鉴别力（跳过的包同样打印 ok）；首次接入或调整流水线变量后，以 `make test 2>&1 | grep -c 'setup failed'` 为 0 核对。
 
 ## 版本管理
 

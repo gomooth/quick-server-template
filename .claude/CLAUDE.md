@@ -48,7 +48,8 @@ mooth regen-manifest                  # 清单损坏/漂移修复（幂等可重
 # mooth 全量用法（全部命令、生成后收尾、验证闭环）见 .claude/skills/mooth/，AI 自动触发或 /mooth
 # 配置
 # 配置文件：storage/config/config.toml
-# 远程配置：./main -conf=https://www.domain.com/app/config.toml
+# 远程配置：./main -conf=https://www.domain.com/app/config.toml（-conf-pubkey=<公钥文件> 开验签；-conf-allow-http 放行明文 http 并告警）
+# 环境标识：-env 旗标 > 环境变量 <前缀>_APP_ENV > .env 的 <前缀>_APP_ENV（缺省前缀 QST）> [app].env；本地起步 -env=local，生产由 systemd/compose 传 -env=prod
 # 热重载：app.watch_config_enabled
 ```
 
@@ -103,5 +104,6 @@ AutoMigrate（模型即 DDL 权威），平台 store 由 bootstrap 登记；
 ## 快速开始
 
 1. `cp storage/config/config.example.toml storage/config/config.toml`
-2. 修改数据库连接等参数
-3. `make build && ./main`
+2. 在同目录创建 `.env`（至少 `SECRET=<强随机串>` 与 `QST_APP_ENV=local`；密钥经变量引用注入，明文不进配置文件。新建项目用 `mooth init` 会自动生成）
+3. 修改数据库连接等参数
+4. `make build && ./main -env=local`（`.env` 已给 `QST_APP_ENV=local` 时直接 `./main`）
