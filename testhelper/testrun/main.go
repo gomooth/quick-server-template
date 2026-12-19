@@ -1,0 +1,245 @@
+// Package main 测试运行资源协调器：测试命令统一经它启动。启动前做两件卫生——
+// 清理被中断的编译留下的临时目录、在缓存盘紧张时回收 GOCACHE；
+// 再按当前活跃并发路数均分机器资源，给 go test 注入合适的 -p。
+// CI 环境或 TESTRUN_OFF=1 时不做任何协调，只透传命令。
+//
+// 用法：go run ./testhelper/testrun [--check] [-v] -- <command> [args...]
+//
+// 环境变量：
+//
+//	TESTRUN_P             覆盖自动计算的 -p 值
+//	TESTRUN_OFF           置 1 关闭协调，等价 CI 态透传
+//	TESTRUN_SLOTS_DIR     槽位目录覆盖（缺省临时目录下按用户隔离）
+//	TESTRUN_MIN_FREE      磁盘紧张阈值，可用比低于它触发回收（缺省 0.05）
+//	TESTRUN_RESIDUE_HOURS 编译残留的超龄小时数，0 关闭（缺省 2）
+package main
+
+import (
+	"errors"
+	"flag"
+	"fmt"
+	"math"
+	"os"
+	"os/exec"
+	"os/signal"
+	"runtime"
+	"strconv"
+	"strings"
+	"time"
+)
+
+const (
+	defaultMinFree      = 0.05
+	defaultResidueHours = 2
+)
+
+func main() {
+	check := flag.Bool("check", false, "只做体检（残留与磁盘卫生、槽位与 -p 计算），不执行命令")
+	verbose := flag.Bool("v", false, "打印明细")
+	flag.Parse()
+
+	if *check {
+		runCheck(*verbose)
+		return
+	}
+	argv := flag.Args()
+	if len(argv) == 0 {
+		fmt.Fprintln(os.Stderr, "用法: testrun [--check] [-v] -- <command> [args...]")
+		os.Exit(2)
+	}
+	// 跳过判定在先：CI 态不登记槽位、不做卫生，直接透传
+	if shouldSkip(os.Getenv) {
+		os.Exit(runChild(argv))
+	}
+	os.Exit(coordinate(argv, *verbose))
+}
+
+// coordinate 协调主流程：残留清理 → 磁盘卫生 → 槽位计数算 -p → 注入 → exec → 注销。
+// 返回子进程退出码；注销槽位经 defer 完成，进程被信号杀掉时留给下次自愈。
+func coordinate(argv []string, verbose bool) int {
+	now := time.Now()
+	env := os.Getenv
+	gotmpdir, cacheDir := goEnvTmpAndCache()
+
+	residue := cleanResidue(tmpRoot(gotmpdir), residueMaxAge(env), now)
+	disk := diskHygiene(cacheRoot(cacheDir), os.TempDir(), minFree(env), now, verbose)
+
+	slotRoot := slotDirPath(env)
+	registerSlot(slotRoot, argv)
+	n := countSlots(slotRoot, now)
+	defer releaseSlot(slotRoot)
+
+	memTotal := memTotalBytes()
+	p := computeP(runtime.NumCPU(), memTotal, n)
+	if override := parsePOverride(env("TESTRUN_P")); override > 0 {
+		p = override
+	}
+	argv = injectP(argv, p)
+	recordSlotCmdline(slotRoot, argv)
+
+	fmt.Fprintln(os.Stderr, formatSummary(n, p, memTotal, disk.cacheSpace, disk.cacheKnown, residue))
+
+	return runChild(argv)
+}
+
+// tmpRoot 编译临时目录根：go env GOTMPDIR，未设则系统临时目录
+func tmpRoot(gotmpdir string) string {
+	if gotmpdir != "" {
+		return gotmpdir
+	}
+	return os.TempDir()
+}
+
+// cacheRoot GOCACHE 目录：go env 未给出则退化到系统临时目录（同盘体检仍成立）
+func cacheRoot(gocache string) string {
+	if gocache != "" {
+		return gocache
+	}
+	return os.TempDir()
+}
+
+// goEnvTmpAndCache 一次 go env 子进程同时读 GOTMPDIR 与 GOCACHE；失败返回空串
+func goEnvTmpAndCache() (gotmpdir, gocache string) {
+	out, err := exec.Command("go", "env", "GOTMPDIR", "GOCACHE").Output()
+	if err != nil {
+		return "", ""
+	}
+	return splitGoEnvTwo(string(out))
+}
+
+// splitGoEnvTwo 拆 go env 两项输出：去掉末尾换行后须恰两行（未设项为空行），
+// 否则整体判失败返回空串
+func splitGoEnvTwo(data string) (string, string) {
+	lines := strings.Split(data, "\n")
+	if len(lines) > 0 && lines[len(lines)-1] == "" {
+		lines = lines[:len(lines)-1]
+	}
+	if len(lines) != 2 {
+		return "", ""
+	}
+	return strings.TrimSpace(lines[0]), strings.TrimSpace(lines[1])
+}
+
+// runCheck 体检模式：只做卫生与槽位计数并打印，不登记槽位、不执行命令。
+// 槽位数按实跑口径 +1（真跑时自身占一槽）。
+func runCheck(verbose bool) {
+	now := time.Now()
+	env := os.Getenv
+	gotmpdir, cacheDir := goEnvTmpAndCache()
+
+	residue := cleanResidue(tmpRoot(gotmpdir), residueMaxAge(env), now)
+	disk := diskHygiene(cacheRoot(cacheDir), os.TempDir(), minFree(env), now, verbose)
+
+	memTotal := memTotalBytes()
+	n := countSlots(slotDirPath(env), now) + 1
+	p := computeP(runtime.NumCPU(), memTotal, n)
+	if override := parsePOverride(env("TESTRUN_P")); override > 0 {
+		p = override
+	}
+
+	fmt.Fprintln(os.Stderr, formatSummary(n, p, memTotal, disk.cacheSpace, disk.cacheKnown, residue))
+}
+
+// shouldSkip 协调跳过判定：CI 托管环境单容器独占、盘小，资源由平台管理，直接透传
+func shouldSkip(getenv func(string) string) bool {
+	return getenv("CI") == "true" ||
+		getenv("GITHUB_ACTIONS") == "true" ||
+		getenv("GITLAB_CI") == "true" ||
+		getenv("TESTRUN_OFF") == "1"
+}
+
+// parsePOverride 解析 TESTRUN_P 覆盖值；未设置或非法返回 0（不覆盖）
+func parsePOverride(raw string) int {
+	if raw == "" {
+		return 0
+	}
+	v, err := strconv.Atoi(raw)
+	if err != nil || v < 1 {
+		return 0
+	}
+	return v
+}
+
+// residueMaxAge 编译残留的超龄线；0 表示关闭
+func residueMaxAge(getenv func(string) string) time.Duration {
+	hours := defaultResidueHours
+	if raw := getenv("TESTRUN_RESIDUE_HOURS"); raw != "" {
+		if v, err := strconv.Atoi(raw); err == nil && v >= 0 {
+			hours = v
+		}
+	}
+	return time.Duration(hours) * time.Hour
+}
+
+// minFree 磁盘紧张阈值（可用比）
+func minFree(getenv func(string) string) float64 {
+	if raw := getenv("TESTRUN_MIN_FREE"); raw != "" {
+		if v, err := strconv.ParseFloat(raw, 64); err == nil && v >= 0 && v < 1 {
+			return v
+		}
+	}
+	return defaultMinFree
+}
+
+// formatSummary 一行摘要：活跃路数、注入的 -p、内存总量、GOCACHE 所在盘余量与清理的残留数
+func formatSummary(slots, p int, memTotal uint64, space fsSpace, spaceKnown bool, residue int) string {
+	mem := "?"
+	if memTotal > 0 {
+		mem = fmt.Sprintf("%dG", memTotal>>30)
+	}
+	cacheFree := "?"
+	if spaceKnown && space.total > 0 {
+		percent := int(math.Round(freeRatio(space) * 100))
+		cacheFree = fmt.Sprintf("%.1fG(%d%%)", float64(space.avail)/(1<<30), percent)
+	}
+	return fmt.Sprintf("testrun: slots=%d -p=%d mem=%s gocache_free=%s residue=%d",
+		slots, p, mem, cacheFree, residue)
+}
+
+// runChild 启动子命令：透传 stdio 与退出码；子进程独立成组，收到的终止信号
+// 转发给整组（Ctrl+C 等能完整传导到 go test 全家）。
+func runChild(argv []string) int {
+	cmd := exec.Command(argv[0], argv[1:]...)
+	cmd.Stdin, cmd.Stdout, cmd.Stderr = os.Stdin, os.Stdout, os.Stderr
+	cmd.SysProcAttr = parentProcAttr()
+	// Notify 先于 Start：Start 与 Notify 之间到达的信号不会被缺省处置直接杀死本进程
+	sigCh := make(chan os.Signal, 1)
+	signal.Notify(sigCh, forwardSignals()...)
+	done := make(chan struct{})
+	go func() {
+		defer signal.Stop(sigCh)
+		for {
+			select {
+			case sig := <-sigCh:
+				if cmd.Process != nil {
+					killGroup(cmd.Process.Pid, sig)
+				}
+			case <-done:
+				return
+			}
+		}
+	}()
+	if err := cmd.Start(); err != nil {
+		close(done)
+		fmt.Fprintf(os.Stderr, "testrun: 启动命令失败: %v\n", err)
+		return 127
+	}
+	err := cmd.Wait()
+	close(done)
+	if err == nil {
+		return 0
+	}
+	var exitErr *exec.ExitError
+	if errors.As(err, &exitErr) {
+		if code := exitErr.ExitCode(); code >= 0 {
+			return code
+		}
+		// 子进程被信号终止：按 shell 惯例以 128+信号值退出
+		if code := signaledExitCode(exitErr); code > 0 {
+			return code
+		}
+		return 1
+	}
+	fmt.Fprintf(os.Stderr, "testrun: 命令执行异常: %v\n", err)
+	return 1
+}
