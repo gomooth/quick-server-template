@@ -62,7 +62,7 @@ func coordinate(argv []string, verbose bool) int {
 	gotmpdir, cacheDir := goEnvTmpAndCache()
 
 	residue := cleanResidue(tmpRoot(gotmpdir), residueMaxAge(env), now)
-	disk := diskHygiene(cacheRoot(cacheDir), os.TempDir(), minFree(env), now, verbose)
+	disk := diskHygiene(cacheRoot(cacheDir), tmpRoot(gotmpdir), minFree(env), now, verbose)
 
 	slotRoot := slotDirPath(env)
 	registerSlot(slotRoot, argv)
@@ -128,7 +128,7 @@ func runCheck(verbose bool) {
 	gotmpdir, cacheDir := goEnvTmpAndCache()
 
 	residue := cleanResidue(tmpRoot(gotmpdir), residueMaxAge(env), now)
-	disk := diskHygiene(cacheRoot(cacheDir), os.TempDir(), minFree(env), now, verbose)
+	disk := diskHygiene(cacheRoot(cacheDir), tmpRoot(gotmpdir), minFree(env), now, verbose)
 
 	memTotal := memTotalBytes()
 	n := countSlots(slotDirPath(env), now) + 1
