@@ -2,6 +2,38 @@
 
 本文件记录模板仓对外可见的变更，发版（tag）必附条目，破坏性变更显式标注。本文件不随 `mooth init` 进入你的项目；`mooth upgrade-template` 在升级报告里展示两版之间的增量，破坏性变更单列。
 
+## v0.5.8（2026-12-20）
+
+测试基建版：`make test` / `make test-dev` / `make test-short` 三个测试入口统一经资源协调器启动（多路并发时槽位均分机器资源、编译残留与缓存盘卫生），进程生命周期端到端用例的子进程构建产物进程级复用（cmd/server 包全量测试 64s → 约 5s），数据库方言专属用例门控统一走配置判定；另修管理端用户角色契约的 base64 序列化坑与消息两端 Redis 测试库跨包串扰，并固化 Windows 交叉编译门禁；配套 framework v0.5.4。无破坏性变更（用户角色请求形态纠偏的调用方适配见修复节）。
+
+### 新增
+
+- **测试运行资源协调器（`testhelper/testrun`）**：`make test`（提交前与 CI test job 共用口径，`-count=1` 禁用结果缓存）、`make test-dev`（开发态：迭代用，未改包命中结果缓存秒回）、`make test-short`（轻档：`-short` 跳过重档）三个入口统一经它启动。启动前两件卫生：清理被中断编译留下的 `go-build*` 临时目录（目录自身与内部最新文件 mtime 均超龄 2 小时才判残留，`TESTRUN_RESIDUE_HOURS` 可调、0 关闭）；GOCACHE 所在盘可用比低于 5% 时回收缓存内超龄文件（`TESTRUN_MIN_FREE` 可调）。再按当前活跃并发路数均分机器资源（按 CPU 核数与内存计算）给 `go test` 注入合适的 `-p`——后启动的一份按当时活跃路数（含自己）均分，先启动的保持原值跑完（`-p` 是启动参数，不中途调整），多路并行互不挤爆机器；跑完自动注销槽位，被信号杀掉留下的槽位下次启动按超龄自愈。`TESTRUN_P` 显式覆盖 `-p`；CI 托管环境或 `TESTRUN_OFF=1` 自动只透传不协调。协调摘要落 stderr 一行（`testrun: slots=2 -p=4 mem=16G gocache_free=… residue=1`）；`go run ./testhelper/testrun --check`（加 `-v` 看明细）随时体检、不执行命令
+- **数据库方言专属用例门控统一走配置判定**：`config.EnabledDrivers()` / `config.HasDriver()` 按配置声明的持久化连接驱动集合判定（声明即开启，不做连通性探测）；testhelper 配套 `DialectEnabled` / `SkipUnlessDialect` / `TestDSN`（postgres 额外认 `PG_TEST_DSN`——显式给出连接串即视为开启）。`internal/database` 的方言专属用例统一改走该判定：使用者选定方言后其他方言专属用例直接 skip——不按连通可达性判定（可达不等于声明要用）、不再用 sqlite 顶替他方言断言；测试规则同步（`.claude/rules/testing-standard.md` 两档判据）
+- **Windows 交叉编译门禁（CI `gate:windows`）**：`GOOS=windows CGO_ENABLED=0 go vet ./...` 全仓固化为独立 job（与 gate 并行），一次覆盖 Windows 无 POSIX 信号面与非 cgo 构建两个维度；测试侧 `SIGHUP` 用例按平台拆分（信号类只在非 Windows 构建，生命周期契约全平台运行），全仓该门零红点
+
+### 修复
+
+- **管理端建号/改用户的 `genres`（角色集）契约 `[]uint8` → `[]int8`**：`[]uint8` 即 `[]byte`，encoding/json 按 base64 字符串序列化——请求契约与实体、model、DAO 层的 `[]int8` 数值数组形状相悖（此前仅靠 `tstype:"number[]"` 覆写 TS 类型，类型面与运行时分裂）。`genres` 的正确请求形态是数值数组，此前按 base64 字符串传参的调用方须改回数值数组；负 `int8` 值经 `uint8` 环绕落到 128–255 段的枚举外角色，现也在请求层拒绝
+- **消息两端 Redis 测试库随进程派生**：testhelper 的进程级隔离此前覆盖 cache/主连接/locker，consumer/producer 的 Redis 段仍落配置 db——多包并行跑全量时跨包共用同 topic 互串消息；现与其余 Redis 段同口径派生独占 db（同进程内两端仍同库对通，引擎非 redis 不读该段、不受影响）
+- **子进程构建锁的死进程残留自愈并发互拆**：多路并发测试时，持锁进程死亡留下的残留锁自愈不设并发互斥——并发双方都判可自愈、先后清理重建互拆对方的锁，出现两进程同时持锁并发构建，拷贝可能读到被截断重写中的稳定产物；现改为目录改名原子认领（认领目录带本进程 pid），并发自愈只有一个成功者、其余退回等待新锁；认领清理连续失败达 3 次降级独立构建，不再无退避地空转到锁超时
+- **方言专属用例对「门控已开、连接串为空」的病态配置显式跳过**：此前该形态以连接失败判 FAIL——误配置被升格为测试失败；现统一显式跳过并在跳过消息写明根因（误配置无害缺测），真实连接失败仍照常报错
+- **子进程探活判定平台分载**：探活此前直接调用 POSIX 专属系统调用，Windows 交叉编译下 testhelper 包整体不过；现抽平台文件——POSIX 侧信号 0 探活（无权限视同存活）、Windows 侧恒判不存活（无对应信号语义，仅保可编译）
+- **测试配置路径解析与资源协调器体检同源**：`testhelper.GetTestConfigPath` 与 setup 的配置自动发现统一走同一 example 回退；资源协调器的临时目录体检与残留清理同根（`GOTMPDIR` 另设时报告与动作不再各看一盘）
+
+### 性能
+
+- **进程生命周期端到端用例的子进程构建产物进程级复用**：testhelper 起子进程的用例（构建主服务二进制 → 独立配置起进程 → 探活）此前每个用例各链一次完整二进制；现产物落稳定路径并按内容哈希寻址——同进程内首次构建后其余用例只付拷贝（源码变更或并发进程同内容重建时让位，保证产物新鲜）。cmd/server 包全量测试 64s → 约 5s（包测试时间；含测试二进制编译合计约 9s，随缓存温度波动）
+
+### 文档
+
+- **PostgreSQL 语句缓存与 DDL 的交互**：`docs/deployment.md` 增补——多实例滚动升级窗口中，先升级实例跑完 DDL 迁移后，尚未重启实例池内已缓存的语句重执行即报 `SQLSTATE 0A000`，重启自愈；给出分组升级或窗口内重试的处置建议与各方言行为差异。迁移入口（`internal/global/database.go` 的 `MigrateData`）注记同款窗口
+- **收尾验证口径统一**：mooth 技能与 `docs/mq.md` 的引擎接线后验证建议统一到 make 测试档（收尾出红核对走闸门态 `make test`、验证类建议走轻档 `make test-short`）；测试规则「运行测试」节回补单用例调试配方（`go test -run 'TestXxx' -v` 直跑、受影响包直跑）并显式化收尾验证口径；`docs/deployment.md` CI 表测试行去冗余括注
+
+### 配套
+
+- framework v0.5.4：SQLite 外键与非空约束识别——`dberror.IsForeignKeyViolation` / `IsNotNullViolation` 此前对 SQLite 约束错误恒 false
+
 ## v0.5.7（2026-12-19）
 
 脚手架配套与环境下限版：mooth 新增第五个模块内追加命令 `add-migration`（给自有模块追加具名版本化迁移，生成物与 audit 范本同形），模板侧技能、规则与平台命令清单同步；数据库支持下限 PostgreSQL 14+ → 18+，CI 方言矩阵镜像同步。无代码变更。
