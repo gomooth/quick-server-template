@@ -20,12 +20,12 @@ type PaginateRequest struct {
 }
 
 type CreateRequest struct {
-	Account   string  `json:"account"`
-	Nickname  string  `json:"nickname"`
-	AvatarURL string  `json:"avatarUrl"`
-	Email     string  `json:"email"`
-	Password  string  `json:"password"`
-	Genres    []uint8 `json:"genres" tstype:"number[]"` // []uint8 被 tygo 特判为字节串，显式覆写与实体 []int8 同型
+	Account   string `json:"account"`
+	Nickname  string `json:"nickname"`
+	AvatarURL string `json:"avatarUrl"`
+	Email     string `json:"email"`
+	Password  string `json:"password"`
+	Genres    []int8 `json:"genres"` // 角色集必须 []int8：[]uint8 即 []byte，encoding/json 按 base64 字符串序列化，与实体/DAO 的 []int8 相悖
 }
 
 func (in *CreateRequest) Validate() error {
@@ -57,7 +57,7 @@ type ModifyRequest struct {
 	AvatarURL string  `json:"avatarUrl"`
 	Email     *string `json:"email"` // nil=不改、""=清空、非空=覆盖
 	Password  string  `json:"password"`
-	Genres    []uint8 `json:"genres" tstype:"number[]"` // []uint8 被 tygo 特判为字节串，显式覆写与实体 []int8 同型
+	Genres    []int8  `json:"genres"` // 角色集必须 []int8：[]uint8 即 []byte，encoding/json 按 base64 字符串序列化，与实体/DAO 的 []int8 相悖
 	State     int8    `json:"state"`
 }
 
@@ -95,9 +95,9 @@ func (in *ModifyRequest) Validate() error {
 
 // validateGenres 角色值域校验：每个值都须是已定义的角色——枚举外的值入库后
 // 该账号登录即报错。重复值合法，由数据层按集合处理。
-func validateGenres(genres []uint8) error {
+func validateGenres(genres []int8) error {
 	for _, genre := range genres {
-		if _, err := attr.NewRoleFromGenre(genre); err != nil {
+		if _, err := attr.NewRoleFromGenre(uint8(genre)); err != nil {
 			return xerror.New("角色值不合法")
 		}
 	}

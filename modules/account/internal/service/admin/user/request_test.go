@@ -1,6 +1,7 @@
 package user
 
 import (
+	"encoding/json"
 	"strings"
 	"testing"
 
@@ -8,33 +9,59 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
+	"server-api/modules/account/internal/attr"
 	moecode "server-api/modules/account/internal/ecode"
 )
 
+// TestGenresJSONNumberArray 钉住请求契约的 JSON 形态：genres 必须序列化
+// 为 number 数组。角色集必须是 []int8 不能是 []uint8——[]uint8 即 []byte，
+// encoding/json 按 base64 字符串序列化成字符串，与响应实体/model.Genres/
+// DAO 入参同为 []int8 的 number 数组形状相悖。
+func TestGenresJSONNumberArray(t *testing.T) {
+	payload, err := json.Marshal(&ModifyRequest{Account: "u", State: 1, Genres: []int8{int8(attr.RoleUser)}})
+	require.NoError(t, err)
+	assert.Contains(t, string(payload), `"genres":[0]`, "genres 应序列化为 number 数组")
+	assert.NotContains(t, string(payload), `"genres":"`, "genres 不得按 base64 字符串序列化（[]uint8 即 []byte 的退化形态）")
+
+	// CreateRequest 双钉：建号请求契约同形态
+	createPayload, err := json.Marshal(&CreateRequest{Account: "u", Password: "123456", Genres: []int8{int8(attr.RoleSuper)}})
+	require.NoError(t, err)
+	assert.Contains(t, string(createPayload), `"genres":[1]`, "CreateRequest genres 应序列化为 number 数组")
+	assert.NotContains(t, string(createPayload), `"genres":"`, "CreateRequest genres 不得按 base64 字符串序列化")
+}
+
 func TestCreateRequestValidateRejectsUnknownGenre(t *testing.T) {
-	in := &CreateRequest{Account: "u1", Password: "123456", Genres: []uint8{5}}
+	in := &CreateRequest{Account: "u1", Password: "123456", Genres: []int8{5}}
 	err := in.Validate()
 	require.Error(t, err)
 	assert.Contains(t, err.Error(), "角色")
+
+	// 负值经 validateGenres 的 uint8(genre) 环绕到 128-255 段，同样必须拒绝
+	negative := &CreateRequest{Account: "u1", Password: "123456", Genres: []int8{-1}}
+	require.Error(t, negative.Validate(), "负 int8 环绕后的未定义角色值应拒绝")
 }
 
 func TestModifyRequestValidateRejectsUnknownGenre(t *testing.T) {
-	in := &ModifyRequest{Account: "u1", State: 1, Genres: []uint8{0, 5}}
+	in := &ModifyRequest{Account: "u1", State: 1, Genres: []int8{0, 5}}
 	require.Error(t, in.Validate())
+
+	// 负值环绕同理：uint8(-1)=255 是枚举外值，请求层先拒
+	negative := &ModifyRequest{Account: "u1", State: 1, Genres: []int8{0, -1}}
+	require.Error(t, negative.Validate(), "负 int8 环绕后的未定义角色值应拒绝")
 }
 
 func TestCreateRequestValidateAcceptsDuplicateGenres(t *testing.T) {
-	in := &CreateRequest{Account: "u1", Password: "123456", Genres: []uint8{1, 1}}
+	in := &CreateRequest{Account: "u1", Password: "123456", Genres: []int8{1, 1}}
 	require.NoError(t, in.Validate(), "重复角色值是合法入参（由数据层按集合处理）")
 }
 
 func TestModifyRequestValidateRejectsScriptAvatar(t *testing.T) {
-	in := &ModifyRequest{Account: "u1", AvatarURL: "javascript:alert(1)", Genres: []uint8{0}, State: 1}
+	in := &ModifyRequest{Account: "u1", AvatarURL: "javascript:alert(1)", Genres: []int8{0}, State: 1}
 	require.Error(t, in.Validate())
 }
 
 func TestCreateRequestValidateRejectsScriptAvatar(t *testing.T) {
-	in := &CreateRequest{Account: "u1", Password: "123456", AvatarURL: "data:text/html,x", Genres: []uint8{0}}
+	in := &CreateRequest{Account: "u1", Password: "123456", AvatarURL: "data:text/html,x", Genres: []int8{0}}
 	require.Error(t, in.Validate())
 }
 
@@ -68,7 +95,7 @@ func TestValidateEmail(t *testing.T) {
 	}
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {
-			err := (&CreateRequest{Account: "u", Password: "123456", Genres: []uint8{0}, Email: c.in}).Validate()
+			err := (&CreateRequest{Account: "u", Password: "123456", Genres: []int8{0}, Email: c.in}).Validate()
 			if c.want {
 				assert.True(t, xerror.IsXCode(err, moecode.UserEmailInvalid), "应返 11015，got %v", err)
 			} else {
@@ -79,7 +106,7 @@ func TestValidateEmail(t *testing.T) {
 }
 
 func TestModifyEmailTriStateValidation(t *testing.T) {
-	in := &ModifyRequest{Account: "u", Genres: []uint8{0}, State: 1} // Email nil
+	in := &ModifyRequest{Account: "u", Genres: []int8{0}, State: 1} // Email nil
 	assert.NoError(t, in.Validate())
 	empty := ""
 	in.Email = &empty

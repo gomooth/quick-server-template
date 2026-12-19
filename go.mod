@@ -12,7 +12,7 @@ require (
 	github.com/fsnotify/fsnotify v1.9.0
 	github.com/gin-gonic/gin v1.12.0
 	github.com/go-sql-driver/mysql v1.11.0
-	github.com/gomooth/framework v0.5.2
+	github.com/gomooth/framework v0.5.4
 	github.com/gomooth/locker v0.2.2
 	github.com/gomooth/mq v0.9.2
 	github.com/gomooth/mq-redis v0.9.2
