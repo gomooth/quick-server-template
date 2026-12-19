@@ -76,6 +76,7 @@ docker run -d --name server-api \
 - **PostgreSQL 版本下限 18**：支持下限 18（实测矩阵只覆盖 18+）；`updated_at` 触发器经 `CREATE OR REPLACE TRIGGER` 幂等重建——技术上要求 14+，更早版本启动迁移即报语法错；14–17 不再列入支持与实测矩阵。
 - **PostgreSQL 自增序列**：显式指定主键的写入（如种子管理员的固定主键 1）不推进自增序列。迁移收尾会把各表序列对齐到当前最大 id，启动钩子里的种子在写入后也会对齐；业务代码自行显式写主键时，写后调用 `database.AlignSequence`（未守护）。
 - **PostgreSQL 触发器取事务开始时间**：`updated_at` 触发器用 `CURRENT_TIMESTAMP`（事务开始时间），同一事务内先后两次写入不会推进 `updated_at`；需要语句级时间的行为请在应用层显式写入。
+- **PostgreSQL 语句缓存**：PostgreSQL 下连接池缺省按 SQL 文本 Prepare 并缓存语句（接线在 `framework/dbmanager`，模板不另设）——同库其他连接执行 DDL 改变行类型（增删列、改列型；`SELECT *` 展开的列集/列序随之变化）后，已缓存语句重执行报 `SQLSTATE 0A000: cached plan must not change result type`，不自动恢复；SQLite 档免疫（无服务端语句缓存）（未守护）。
 
 ## 版本化迁移
 
@@ -161,7 +162,7 @@ location /openapi/  { proxy_pass http://127.0.0.1:8002; }   # 三方开放面（
 
 - **无状态会话（默认）**：access token 自包含（JWT），任一实例可独立验签；登出只吊销刷新凭证——刷新凭证的吊销经共享 Redis 全局生效，已签发的 access 在到期前各实例照常验签放行——残留窗口上限即 `[app].access_token_ttl` 加验签宽限（30 秒）（`[app].access_token_ttl` 默认 30 分钟）（未守护——跨实例部署语义经冒烟实证，非仓内测试锚）
 - **有状态会话**（`app.session_mode = "stateful"`）：会话存共享 Redis（按端口隔离键空间 user=DB10 / admin=DB11（守护测试：`TestSessionStorePortIsolation`））——登录实例签发的凭证在其他实例同样可用，登出后所有实例立即可见（未守护——跨实例生效属部署拓扑）
-- **种子与迁移**：每个实例启动都会执行，幂等设计允许多实例双跑（守护测试：`TestAccountMigrationRegisteredAndRunnable`）——双跑幂等语义（未守护）
+- **种子与迁移**：每个实例启动都会执行，幂等设计允许多实例双跑（守护测试：`TestAccountMigrationRegisteredAndRunnable`）——双跑幂等语义（未守护）；PostgreSQL 下多实例滚动升级存在窗口：先升级的实例跑完迁移后，尚未重启的实例池内已缓存语句在窗口内重执行即散发 `SQLSTATE 0A000`（机制见上文「数据库方言」），重启后自愈；单实例无窗口（迁移在 HTTP 服务之前跑完）；建议先让一组实例完成迁移与重启再升级另一组，或窗口内对 0A000 做重试（未守护——窗口为跨实例部署态）
 
 ### 配置注意点
 
@@ -260,10 +261,10 @@ CI 只依赖 Makefile 这一可移植命令层（任一平台 runner 直调）�
 
 | 用途 | 命令 | CGO 口径 |
 |------|------|----------|
-| 测试 | `make test`（或 `go vet ./...` + `go test ./... -count=1`） | `CGO_ENABLED=1`（gorm sqlite(mattn) 行为测试需 CGO） |
+| 测试 | `make test` | `CGO_ENABLED=1`（gorm sqlite(mattn) 行为测试需 CGO） |
 | 构建 | 本地 `make build`（CGO 随宿主）；CI build job 裸 `go build ./cmd/server`；镜像产物走 `make build:linux` | CI build 与 make build:linux 均 `CGO_ENABLED=0` |
 
-模板自带 `.gitlab-ci.yml`（GitLab 克隆即用），五 job：gate（fmt/import 双空 + vet + `go test -short` 单测档，零设施；与 `.githooks/pre-commit` 本地闸逐一同款）→ test（redis service + `TEST_REDIS_ADDR=redis:6379` + `go build ./...` + `make test` 全量）→ test:postgres（默认分支自动、其余手动：在 test 基础上加 PostgreSQL service 与 `PG_TEST_DSN`，跑 `make test` 全量）→ golangci-lint（分诊期 `allow_failure` 报告不阻断）→ build（裸 `go build ./cmd/server`，`CGO_ENABLED=0`——版本变量注入待接 CI 侧传参，`docker build --build-arg VERSION=vX.Y` 可带版本）。GitLab services 经服务主机名 `redis:6379` 可达（127.0.0.1 不通），两个测试 job 的变量经 job 级 `variables` 传入。其他平台（GitHub/CODING/Gitee/Gitea/Jenkins 等）照上表自建薄壳：同样只依赖 Makefile 与这两个环境变量，不需要配置文件。
+模板自带 `.gitlab-ci.yml`（GitLab 克隆即用），五 job：gate（fmt/import 双空 + vet + `go test -short` 单测档，零设施；与 `.githooks/pre-commit` 本地闸逐一同款——本地闸测试步经 `testhelper/testrun` 资源协调器启动，CI 态自动只透传，两侧等效）→ test（redis service + `TEST_REDIS_ADDR=redis:6379` + `go build ./...` + `make test` 全量）→ test:postgres（默认分支自动、其余手动：在 test 基础上加 PostgreSQL service 与 `PG_TEST_DSN`，跑 `make test` 全量）→ golangci-lint（分诊期 `allow_failure` 报告不阻断）→ build（裸 `go build ./cmd/server`，`CGO_ENABLED=0`——版本变量注入待接 CI 侧传参，`docker build --build-arg VERSION=vX.Y` 可带版本）。GitLab services 经服务主机名 `redis:6379` 可达（127.0.0.1 不通），两个测试 job 的变量经 job 级 `variables` 传入。其他平台（GitHub/CODING/Gitee/Gitea/Jenkins 等）照上表自建薄壳：同样只依赖 Makefile 与这两个环境变量，不需要配置文件。
 
 两个测试 job 都不复制、不改写任何配置文件（仓库只跟踪 example 配置，守护测试：`TestOnlyExampleConfigTracked`）：基础设施差异由 testhelper 在配置加载之后、数据库初始化之前程序化置位进内存态配置（`-short` 单测档不触发）——启用档位随 `SetupOptions` 写入，test job 按 `WithRedis/WithCache/WithLocker` 程序化开启 redis/cache/locker（守护测试：`TestSetupInfraOverridesEnableTriad`）；`TEST_REDIS_ADDR` 去首尾空白后写五处 redis 段地址（`[data.redis]`、`[data.cache.redis]`、`[data.locker.redis]`、`[consumer.redis]`、`[producer.redis]`，守护测试：`TestSetupInfraOverridesRedisAddrFromEnv`）；凭证加密密钥与 JWT 密钥（`[app].secret`）在配置留空时注入固定测试值、非空保持原值（取值公开、非生产秘密，守护测试：`TestSetupInfraOverridesInjectsTestEncryptionKey`、`TestSetupInfraOverridesInjectsTestJWTSecret`）；`PG_TEST_DSN` 把名为 `platform` 的连接切到 PostgreSQL，配置没有该连接名则报错（守护测试：`TestSetupInfraOverridesPostgresFromEnv`、`TestSetupInfraOverridesPostgresRequiresPlatformConnect`）。配置文件发现：本地 `config.toml` 存在时用它（本地 `make test` 即此形态），fresh clone 尚无该文件时锚定 `config.example.toml`（sqlite 开箱配置）——CI 即跑 example 形态。需要知道 Redis 不可达时的失败形态：重档包整包跳过且退出码 0、流水线仍绿——流水线变量写错（`TEST_REDIS_ADDR` 缺失或拼错）不会以红灯暴露，重档用例静默缺席。通过包数对此无鉴别力（跳过的包同样打印 ok）；首次接入或调整流水线变量后，以 `make test 2>&1 | grep -c 'setup failed'` 为 0 核对。
 

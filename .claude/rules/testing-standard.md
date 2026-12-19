@@ -73,6 +73,12 @@ testhelper.SetupTestWithOptions(opts)
 
 注意：`WithDB=true` 时会自动设置 `WithRedis=true`、`WithCache=true`、`WithLocker=true`。
 
+### 方言专属用例
+
+门控 = 测试配置声明开启的方言——**不按可达性探测、不用 sqlite 顶替**。一律走
+`testhelper.SkipUnlessDialect(t, "<driver>")` 取跳过判定、`testhelper.TestDSN` 取 DSN，
+不手写 `os.Getenv` 探测（`PG_TEST_DSN` 显式注入视同开启 postgres）。
+
 ## 覆盖要求（每个公开函数）
 - **正常路径**：典型合法输入
 - **边界条件**：
@@ -98,9 +104,20 @@ if testhelper.IsCI() {
 
 ## 运行测试
 
+测试入口统一走 make 三档（内部经 `testhelper/testrun` 资源协调器启动，CI 态自动只透传）：
+
 ```bash
-go test ./...                                      # 全部测试
-go test ./testhelper/...                           # testhelper 包测试
-go test -run TestFunctionName ./path/to/package    # 指定测试
-go test -v ./path/to/package                       # 详细输出
+make test          # 闸门态：-count=1 禁缓存——提交前、收口、终审、CI test job
+make test-dev      # 开发态：迭代用，未改包回放 (cached)
+make test-short    # 轻档全量：-short 跳过重档（分档判据见「测试分档」节）
 ```
+
+- 收尾验证口径：mooth 命令收尾与技能文档的验证类建议走轻档 `make test-short`，出红收尾走闸门态 `make test`（提交前收口仍走闸门态，见下条）
+- 代理口径：**迭代用开发态且优先只跑受影响包**（`go test ./<pkg>/...` 可直跑），
+  **收口一律 `make test`**——禁缓存防守护测试回放旧结果
+- 调试配方：定位单用例直跑 `go test -run 'TestXxx' -v ./<pkg>/`，
+  影响面更大时受影响包 `go test ./<pkg>/...`
+- `(cached)` 是正常缓存命中而非「没跑」，改动会自然使缓存失效
+- 勿把 `-count=1` 写进 `GOFLAGS`：写进 GOFLAGS 即全局永久生效、无分档余地（命令行旗标虽可逐次覆盖，未显式传旗标的开发态入口缓存即被永久禁用）
+- pre-commit 测试步保留 `-count=1`：读 git 索引的守护测试（如 `TestOnlyExampleConfigTracked`）
+  索引状态不在测试缓存键内，放行缓存即闸门回放旧结果、守卫失明
