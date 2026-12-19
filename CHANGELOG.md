@@ -2,6 +2,18 @@
 
 本文件记录模板仓对外可见的变更，发版（tag）必附条目，破坏性变更显式标注。本文件不随 `mooth init` 进入你的项目；`mooth upgrade-template` 在升级报告里展示两版之间的增量，破坏性变更单列。
 
+## v0.5.7（2026-12-19）
+
+脚手架配套与环境下限版：mooth 新增第五个模块内追加命令 `add-migration`（给自有模块追加具名版本化迁移，生成物与 audit 范本同形），模板侧技能、规则与平台命令清单同步；数据库支持下限 PostgreSQL 14+ → 18+，CI 方言矩阵镜像同步。无代码变更。
+
+### 新增
+
+- **`mooth add-migration`**（需 mooth v0.12.3+）：第五个模块内追加命令——给自有模块追加具名版本化迁移，序号按模块自动续、同说明重跑拒绝、模板自带模块与市场模块缺省拒绝（维护模板自身用 `--allow-template-module`，纯具名形态如 audit 同样支持）；生成物与 audit 范本同形，缺省骨架返回跳过哨兵（补齐业务前不记账）；`--model <Struct>` 直接生成 AutoMigrate 体。技能、reference 与规则「所有权」段同步；规则补 `Checksum` 项目模块口径（填引入日期）；「版本化迁移」一节注明机制无额外 PostgreSQL 版本要求
+
+### 变更
+
+- **PostgreSQL 环境下限 14+ → 18+**：`docs/deployment.md`、`docs/configuration.md`、README 的环境要求同步；CI `test:postgres` 服务镜像改 `postgres:18.7-alpine`。机制所用特性（两键咨询锁、`ON CONFLICT DO NOTHING`）不依赖 18 独有能力；14–17 不再列入支持与实测矩阵
+
 ## v0.5.6（2026-12-18）
 
 配置分层与密钥外置版：配置按启动期环境叠加覆盖层，密钥等敏感值经变量引用从环境注入、明文不入配置文件；缺配置文件启动报错、不再自动复制样例，环境变量整体覆盖配置键的旧通道退役。同版附具名版本化迁移（可选能力，audit 模块为范本）、TS 契约类型生成 `make gen:types`（可选）与 testhelper 派生 sqlite 库重入误删修复。
