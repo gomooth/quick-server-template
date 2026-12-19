@@ -24,4 +24,7 @@ done
 [ "$fail" -ne 0 ] && exit 1
 
 go vet ./... || exit 1
-go test -short ./... -count=1 || exit 1
+# 测试步经资源协调器启动（CI 态自动只透传）；-count=1 必留——读 git 索引的守护
+# 测试（如 TestOnlyExampleConfigTracked）索引状态不在测试缓存键内，去掉即缓存
+# 回放旧结果、闸门失明
+go run ./testhelper/testrun -- go test -short ./... -count=1 || exit 1

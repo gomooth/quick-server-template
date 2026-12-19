@@ -4,6 +4,8 @@ GIT_COMMIT ?= $(shell git rev-parse --short HEAD)
 BUILD_TIME ?= $(shell date -u +"%Y-%m-%d %H:%M:%S")
 
 GO_CMD=go
+# 测试入口统一经资源协调器启动（本地分档协调并发与缓存盘卫生；CI 态自动只透传）
+TEST_RUNNER=$(GO_CMD) run ./testhelper/testrun
 GO_BUILD=$(GO_CMD) build
 GO_BUILD_COMPRESSION=$(GO_BUILD) -ldflags="-s -w -X 'main.version=${VERSION}' -X 'main.buildTime=${BUILD_TIME}' -X 'main.gitCommit=${GIT_COMMIT}'"
 BINARY_NAME=main
@@ -24,9 +26,17 @@ endif
 build:
 	$(GO_BUILD) -ldflags="-X 'main.version=${VERSION}' -X 'main.buildTime=${BUILD_TIME}' -X 'main.gitCommit=${GIT_COMMIT}'" -o $(BINARY_NAME) ./cmd/server
 
-# 本地与 CI 共用测试口径（含 archtest 守护测试）
+# 闸门态测试（提交前、收口、终审、CI test job 共用；-count=1 禁用测试结果缓存）
 test:
-	$(GO_CMD) test ./... -count=1
+	$(TEST_RUNNER) -- go test ./... -count=1
+
+# 开发态测试（迭代用；未改包命中结果缓存，秒回）
+test-dev:
+	$(TEST_RUNNER) -- go test ./...
+
+# 轻档全量测试（-short 跳过重档；mooth 收尾同款口径）
+test-short:
+	$(TEST_RUNNER) -- go test -short ./...
 
 # 格式化（gofmt 超集：格式 + import 三段归位——std/三方/本项目，段内混排即不合规范）
 fmt:
