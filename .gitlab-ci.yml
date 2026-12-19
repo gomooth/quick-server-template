@@ -14,6 +14,17 @@ gate:
     - go vet ./...
     - go test -short ./... -count=1
 
+# gate:windows：交叉编译门（与 gate 并行）。GOOS=windows + CGO_ENABLED=0
+# 一次覆盖两个维度：windows 无 syscall.Kill 等 POSIX 面、mattn sqlite 的
+# 非 cgo 桩（错误类型只在 cgo 构建存在）；交叉编译时工具链本就缺省
+# CGO_ENABLED=0，显式声明防本地环境变量漂移
+gate:windows:
+  stage: gate
+  image: golang:1.27
+  variables: { CGO_ENABLED: "0", GOOS: "windows", GOARCH: "amd64" }
+  script:
+    - go vet ./...
+
 # test：全量（sqlite + redis 真设施，与本地 make test 同口径）。
 # redis service 经服务主机名可达——测试进程经 TEST_REDIS_ADDR 取地址、
 # 三开由 testhelper 程序化置位，CI 不需要任何配置文件
