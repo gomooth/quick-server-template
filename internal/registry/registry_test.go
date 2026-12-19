@@ -419,7 +419,7 @@ func TestRegisterMigrationVersioned(t *testing.T) {
 // TestResetForTestClearsVersionedMigrations 复位连带清具名迁移登记表
 // （复跑 -count=2 不累积）。
 func TestResetForTestClearsVersionedMigrations(t *testing.T) {
-	RegisterMigrationVersioned(Migration{Name: "0001_a_baseline", Up: func(context.Context, *gorm.DB) error { return nil }})
+	require.NoError(t, RegisterMigrationVersioned(Migration{Name: "0001_a_baseline", Up: func(context.Context, *gorm.DB) error { return nil }}))
 	ResetForTest()
 	require.Empty(t, MigrationsVersioned())
 }

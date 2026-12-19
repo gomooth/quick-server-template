@@ -159,12 +159,12 @@ func TestVWUserPaginateAccountLike(t *testing.T) {
 		&model.User{Account: acc2, Nickname: "过滤B", Password: pwd, State: 1}, &model.UserStat{}))
 
 	// 零值 filter：全量（两条都见）
-	recs, total, err := NewVWUser().Paginate(ctx, dbquery.NewQuery(filter.User{}))
+	_, total, err := NewVWUser().Paginate(ctx, dbquery.NewQuery(filter.User{}))
 	require.NoError(t, err)
 	assert.GreaterOrEqual(t, int(total), 2, "零值 filter 不筛选")
 
 	// AccountLike 模糊：只命中 like-a
-	recs, _, err = NewVWUser().Paginate(ctx, dbquery.NewQuery(filter.User{AccountLike: "filter-like-a"}))
+	recs, _, err := NewVWUser().Paginate(ctx, dbquery.NewQuery(filter.User{AccountLike: "filter-like-a"}))
 	require.NoError(t, err)
 	assert.Len(t, recs, 1, "AccountLike 模糊命中唯一")
 	if len(recs) == 1 {

@@ -50,7 +50,7 @@ func NewUser() IUser {
 // insertIgnore 按 dialector 返回「重复行静默忽略」插入子句
 // （mysql=INSERT IGNORE / sqlite=INSERT OR IGNORE / postgres=ON CONFLICT DO NOTHING）。
 func insertIgnore(db *gorm.DB) []clause.Expression {
-	switch db.Dialector.Name() {
+	switch db.Name() {
 	case "sqlite":
 		return []clause.Expression{clause.Insert{Modifier: "OR IGNORE"}}
 	case "postgres":

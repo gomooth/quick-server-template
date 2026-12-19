@@ -4,6 +4,7 @@ import (
 	"testing"
 
 	"github.com/gin-gonic/gin"
+	"github.com/stretchr/testify/require"
 
 	"server-api/internal/config"
 	"server-api/modules/audit"
@@ -15,7 +16,7 @@ import (
 // path 模式 = /admin/audit/audits；domain 模式 = /audit/audits；enabled=false
 // 时门控闭包不注册查询路由。
 func TestRoutePrefixFollowsIsolation(t *testing.T) {
-	testhelper.SetupTest()
+	require.NoError(t, testhelper.SetupTest())
 
 	cfg := config.Current()
 	oldEnabled := cfg.Server.Admin.Audit.Enabled

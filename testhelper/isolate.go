@@ -192,7 +192,7 @@ func isolateTestProcess() error {
 
 	slot, err := redisTestSlot(c)
 	if err != nil {
-		return fmt.Errorf("Redis 取号失败（隔离不可用）: %w", err)
+		return fmt.Errorf("redis 取号失败（隔离不可用）: %w", err)
 	}
 	db := derivedRedisDB(slot)
 	c.Data.Redis.DB = db
@@ -220,7 +220,7 @@ func ensureMySQLDatabase(adminDSN, name string) error {
 	if err != nil {
 		return fmt.Errorf("管理连接打开失败: %w", err)
 	}
-	defer db.Close()
+	defer func() { _ = db.Close() }()
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 	defer cancel()
 	if _, err := db.ExecContext(ctx, "CREATE DATABASE IF NOT EXISTS `"+name+"`"); err != nil {
@@ -238,7 +238,7 @@ func dropMySQLDatabase() {
 	if err != nil {
 		return
 	}
-	defer db.Close()
+	defer func() { _ = db.Close() }()
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 	defer cancel()
 	if _, err := db.ExecContext(ctx, "DROP DATABASE IF EXISTS `"+isolatedMySQLDB+"`"); err != nil {
@@ -259,7 +259,7 @@ func ensurePostgreSQLSchema(adminDSN, schema string) error {
 	if err != nil {
 		return fmt.Errorf("PostgreSQL 管理连接打开失败: %w", err)
 	}
-	defer db.Close()
+	defer func() { _ = db.Close() }()
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 	defer cancel()
 	quoted := quotePGIdent(schema)
@@ -299,7 +299,7 @@ func dropPostgreSQLSchemas() {
 func redisTestSlot(c *config.ProjectConfig) (int64, error) {
 	rc := c.Data.Redis
 	rdb := redis.NewClient(&redis.Options{Addr: rc.Addr, Password: rc.Password, DB: 0})
-	defer rdb.Close()
+	defer func() { _ = rdb.Close() }()
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 	defer cancel()
 	return rdb.Incr(ctx, testRedisSlotKey).Result()

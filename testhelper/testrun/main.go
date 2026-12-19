@@ -65,7 +65,9 @@ func coordinate(argv []string, verbose bool) int {
 	disk := diskHygiene(cacheRoot(cacheDir), tmpRoot(gotmpdir), minFree(env), now, verbose)
 
 	slotRoot := slotDirPath(env)
-	registerSlot(slotRoot, argv)
+	if err := registerSlot(slotRoot, argv); err != nil && verbose {
+		fmt.Fprintf(os.Stderr, "testrun: 槽位登记失败（仅影响并发均分）: %v\n", err)
+	}
 	n := countSlots(slotRoot, now)
 	defer releaseSlot(slotRoot)
 

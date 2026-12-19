@@ -32,7 +32,7 @@ func FreePort(t *testing.T) int {
 	if err != nil {
 		t.Fatalf("探测空闲端口失败: %v", err)
 	}
-	defer l.Close()
+	defer func() { _ = l.Close() }()
 	return l.Addr().(*net.TCPAddr).Port
 }
 
@@ -75,7 +75,7 @@ func BuildServer(t *testing.T) string {
 		buildServerBinary(t, root, bin)
 		return bin
 	}
-	defer os.RemoveAll(stable + ".lock") // 目录锁：移除即释放（锁内有 pid 文件，须 RemoveAll）
+	defer func() { _ = os.RemoveAll(stable + ".lock") }() // 目录锁：移除即释放（锁内有 pid 文件，须 RemoveAll）
 
 	buildMu.Lock()
 	defer buildMu.Unlock()
@@ -196,7 +196,7 @@ func copyExecutable(t *testing.T, src, dst string) {
 	if err != nil {
 		t.Fatalf("读稳定产物失败 %s: %v", src, err)
 	}
-	defer in.Close()
+	defer func() { _ = in.Close() }()
 	out, err := os.OpenFile(dst, os.O_WRONLY|os.O_CREATE|os.O_TRUNC, 0o755)
 	if err != nil {
 		t.Fatalf("写用例副本失败 %s: %v", dst, err)
@@ -248,7 +248,7 @@ func SpawnServer(t *testing.T, confPath string, extraArgs ...string) *SpawnedSer
 	s := &SpawnedServer{Cmd: cmd, LogPath: logPath, waitDone: make(chan struct{})}
 	go func() {
 		defer close(s.waitDone)
-		defer logFile.Close()
+		defer func() { _ = logFile.Close() }()
 		s.exitCode = exitCodeOf(cmd.Wait())
 	}()
 	t.Cleanup(func() {
@@ -276,7 +276,7 @@ func (s *SpawnedServer) WaitReady(t *testing.T, probeURL string, timeout time.Du
 		}
 		resp, err := client.Get(probeURL)
 		if err == nil {
-			resp.Body.Close()
+			_ = resp.Body.Close()
 			if resp.StatusCode == http.StatusOK {
 				return
 			}
@@ -358,7 +358,7 @@ func AppendConfig(t *testing.T, confPath, extra string) {
 	if err != nil {
 		t.Fatalf("打开配置文件失败: %v", err)
 	}
-	defer f.Close()
+	defer func() { _ = f.Close() }()
 	if _, err := f.WriteString("\n" + extra + "\n"); err != nil {
 		t.Fatalf("追加配置失败: %v", err)
 	}

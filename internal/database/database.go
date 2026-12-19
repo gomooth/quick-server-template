@@ -165,7 +165,7 @@ func dialectName(db *gorm.DB) string {
 	if db == nil || db.Dialector == nil {
 		return ""
 	}
-	return db.Dialector.Name()
+	return db.Name()
 }
 
 // AlignSequence 方言感知的自增主键序列对齐入口：PostgreSQL 上把自增主键序列
