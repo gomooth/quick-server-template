@@ -16,7 +16,6 @@ import (
 	"gorm.io/gorm"
 	gormlogger "gorm.io/gorm/logger"
 
-	"server-api/internal/config"
 	"server-api/internal/database"
 	"server-api/testhelper"
 )
@@ -51,31 +50,10 @@ func pgTestDB(t *testing.T) *gorm.DB {
 		t.Skip("short mode: skip PostgreSQL migration tests")
 	}
 
-	confPath, err := testhelper.ConfigPathOrExample()
-	if err != nil {
-		t.Skipf("测试配置不可用，跳过 PostgreSQL 用例: %v", err)
-	}
-	raw, err := os.ReadFile(confPath)
-	if err != nil {
-		t.Skipf("读取测试配置失败，跳过 PostgreSQL 用例: %v", err)
-	}
-	cfg, _, err := config.ParseConfig(raw)
-	if err != nil {
-		t.Skipf("解析测试配置失败，跳过 PostgreSQL 用例: %v", err)
-	}
-
-	var dsn string
-	for _, conn := range cfg.Data.Persistent.Connects {
-		if strings.EqualFold(conn.Driver, "postgres") {
-			dsn = conn.Dsn
-			break
-		}
-	}
-	// 测试配置无 PostgreSQL 连接时回退环境变量 PG_TEST_DSN（CI 与本地临时库
-	// 经它注入，不必为跑 PG 用例改配置文件）
-	if dsn == "" {
-		dsn = strings.TrimSpace(os.Getenv("PG_TEST_DSN"))
-	}
+	// 门控以测试配置声明的驱动为准（PG_TEST_DSN 显式注入视同开启）；连接串
+	// 环境串优先于配置声明串——与 setup 的 PostgreSQL 档切换同一次序
+	testhelper.SkipUnlessDialect(t, "postgres")
+	dsn := testhelper.TestDSN("postgres")
 	if dsn == "" {
 		t.Skip("测试配置与环境变量 PG_TEST_DSN 均无 PostgreSQL 连接，跳过 PostgreSQL 用例")
 	}
