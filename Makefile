@@ -6,6 +6,9 @@ BUILD_TIME ?= $(shell date -u +"%Y-%m-%d %H:%M:%S")
 GO_CMD=go
 # 测试入口统一经资源协调器启动（本地分档协调并发与缓存盘卫生；CI 态自动只透传）
 TEST_RUNNER=$(GO_CMD) run ./testhelper/testrun
+# golangci-lint 版本单点（钩子与 CI gate 都经 make lint；升版本只改这里）
+GOLANGCI_VERSION ?= v2.15.0
+GOLANGCI=$(GO_CMD) run github.com/golangci/golangci-lint/v2/cmd/golangci-lint@$(GOLANGCI_VERSION)
 GO_BUILD=$(GO_CMD) build
 GO_BUILD_COMPRESSION=$(GO_BUILD) -ldflags="-s -w -X 'main.version=${VERSION}' -X 'main.buildTime=${BUILD_TIME}' -X 'main.gitCommit=${GIT_COMMIT}'"
 BINARY_NAME=main
@@ -39,13 +42,19 @@ test-short:
 	$(TEST_RUNNER) -- go test -short ./...
 
 # 格式化（gofmt 超集：格式 + import 三段归位——std/三方/本项目，段内混排即不合规范）
+# 只扫 git 眼中的 Go 文件（跟踪 + 未跟踪未忽略；忽略路径不进——依赖缓存落项目内时不被误改写）
 fmt:
 	@command -v goimports >/dev/null 2>&1 || { echo "未安装 goimports：go install golang.org/x/tools/cmd/goimports@latest"; exit 1; }
-	goimports -local server-api -w .
+	goimports -local server-api -w $$(git ls-files -co --exclude-standard -- '*.go')
 
-# 静态检查（CI gate job 同款）
+# go vet（CI gate:windows 交叉编译门同款；本地门禁由 make lint 覆盖）
 vet:
 	$(GO_CMD) vet ./...
+
+# 静态检查门禁（golangci-lint 默认五件含 govet；pre-commit / CI gate 同款）
+# 首次运行需下载并编译，分钟级；之后热跑约 10 秒
+lint:
+	$(GOLANGCI) run
 
 # 启用 pre-commit 本地闸（一次性 opt-in；跳过某次提交用 git commit --no-verify）
 hooks:
