@@ -59,7 +59,7 @@ func TestSplitTestArgsOptionalValueFlags(t *testing.T) {
 
 func TestExecNameOf(t *testing.T) {
 	assert.Equal(t, "times", execNameOf("server-api/modules/system/openapi/times"))
-	assert.Equal(t, "cmd", execNameOf("example.com/cmd/v2"), "版本元素末段取上一段（镜像 go test -c 产物名 mycmd.test/p.test/v2x.test）")
+	assert.Equal(t, "cmd", execNameOf("example.com/cmd/v2"), "版本元素末段取上一段（镜像 go test -c 产物名 cmd.test/p.test/v2x.test）")
 	assert.Equal(t, "p", execNameOf("example.com/p/v10"), "v10 是版本元素")
 	assert.Equal(t, "v2x", execNameOf("example.com/p/v2x"), "v2x 不是版本元素")
 	assert.Equal(t, "sqlite", execNameOf("modernc.org/sqlite"))

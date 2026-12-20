@@ -25,6 +25,7 @@ var (
 // loadDeps 的 import 图经包级 sync.Once 一次加载、多守护复用：
 // 同包多条守护各自调用本函数时只执行一次 go list（包级加载开销从 O(守护数) 收敛到 O(1)），
 // 加载失败随 depsErr 缓存、后续每次调用同样 Fatal（守护不因缓存而放过失败）。
+// 返回 map 为共享缓存，调用方不得修改（含就地 sort/append）。
 var (
 	depsOnce  sync.Once
 	depsCache map[string][]string

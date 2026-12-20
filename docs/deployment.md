@@ -43,7 +43,7 @@ ExecStart=/opt/server-api/main -mode=worker   # 后台任务实例（定时任�
 
 ## Docker 部署
 
-主形态：仓库根自带 `Dockerfile`（多阶段构建——builder 装 gcc/musl-dev 以 CGO 构建，默认 sqlite 可用；内置 GOPROXY 镜像加速国内拉取；产物 upx 压缩）：
+主形态：仓库根自带 `Dockerfile`（多阶段构建——纯 Go（CGO_ENABLED=0）构建，sqlite 开箱可用；内置 GOPROXY 镜像加速国内拉取；产物 upx 压缩）：
 
 ```bash
 docker build -t server-api:latest .
@@ -60,7 +60,7 @@ docker run -d --name server-api \
 - 容器以非 root 用户（uid 65530）运行：挂载目录需对该用户可读；写 sqlite/日志的目录需可写
 - 默认 sqlite 落容器内 `/app/storage/db`——需持久化则挂卷，或生产切 MySQL 5.7+ / PostgreSQL 18+
 
-**简变体警告**：若使用「`COPY .dist/main`」形态的自写 Dockerfile（复制 `make build:linux` 产物），该产物为 **CGO_ENABLED=0** 构建——默认 sqlite 配置运行期报错（mattn 驱动 !cgo stub），仅在生产已切 MySQL/PostgreSQL（18+）时可用；详见 `docs/notes.md`「make build:linux 产物 sqlite 不可用」（未守护）。
+`make build:linux` 产物为 `CGO_ENABLED=0` 构建，sqlite 驱动为纯 Go 实现、默认配置可直接运行。
 
 ## 数据库方言
 
@@ -241,7 +241,8 @@ ExecReload=/bin/kill -HUP $MAINPID
 - [ ] `.env` 权限收紧为 0600（持有密钥与密码，仅运行用户可读；不入版本库）
 - [ ] 日志级别设为 `info`
 - [ ] 通过反向代理配置 HTTPS
-- [ ] 数据库：sqlite 仅开发联调；生产使用 MySQL 5.7+ 或 PostgreSQL 18+（或 CGO=1 自建镜像）
+- [ ] 数据库：sqlite 仅开发联调；生产使用 MySQL 5.7+ 或 PostgreSQL 18+
+- [ ] compose `image:`、Dockerfile `FROM`、CI 服务镜像一律钉明确版本（行为敏感钉完整版本、补丁无感钉 major.minor），不用 `latest` 或浮动引用
 - [ ] 只开放必要端口（8000/8001/8002；管理端仅内网）
 - [ ] 使用非 root 用户运行应用
 - [ ] 日志采集兜底：容器/systemd 部署时同时采集 stderr（`docker logs` / journald）——配置加载之前的启动 panic 仅落 stderr（详见下节）
@@ -261,8 +262,10 @@ CI 只依赖 Makefile 这一可移植命令层（任一平台 runner 直调）�
 
 | 用途 | 命令 | CGO 口径 |
 |------|------|----------|
-| 测试 | `make test` | `CGO_ENABLED=1`（gorm sqlite(mattn) 行为测试需 CGO） |
+| 测试 | `make test` | `CGO_ENABLED=0`（纯 Go sqlite 方言） |
 | 构建 | 本地 `make build`（CGO 随宿主）；CI build job 裸 `go build ./cmd/server`；镜像产物走 `make build:linux` | CI build 与 make build:linux 均 `CGO_ENABLED=0` |
+
+自 v0.5.9 起全链路无 CGO。
 
 模板自带 `.gitlab-ci.yml`（GitLab 克隆即用），五 job：gate（fmt/import 双空只扫入库文件 `git ls-files -- '*.go'` + `make lint`（golangci-lint 含 govet，经 `go run` 以镜像 Go 构建而非官方 lint 镜像——后者 Go 版本落后于本仓 toolchain，报告只有 typecheck 噪音；版本在 Makefile `GOLANGCI_VERSION` 单点）+ `go test -short` 单测档，零设施；`GOCACHE`/`GOMODCACHE` 落 `.dist/` 经 GitLab cache 复用（键取 `go.sum` + `Makefile`）；与 `.githooks/pre-commit` 本地闸逐一同款——本地闸测试步经 `testhelper/testrun` 资源协调器启动，CI 态自动只透传，两侧等效）→ gate:windows（与 gate 并行的交叉编译门：`GOOS=windows CGO_ENABLED=0 go vet ./...`，一次覆盖 Windows 无 POSIX 信号面与非 cgo 构建两个维度）→ test（redis service + `TEST_REDIS_ADDR=redis:6379` + `go build ./...` + `make test` 全量）→ test:postgres（默认分支自动、其余手动：在 test 基础上加 PostgreSQL service 与 `PG_TEST_DSN`，跑 `make test` 全量）→ build（裸 `go build ./cmd/server`，`CGO_ENABLED=0`——版本变量注入待接 CI 侧传参，`docker build --build-arg VERSION=vX.Y` 可带版本）。GitLab services 经服务主机名 `redis:6379` 可达（127.0.0.1 不通），两个测试 job 的变量经 job 级 `variables` 传入。其他平台（GitHub/CODING/Gitee/Gitea/Jenkins 等）照上表自建薄壳：同样只依赖 Makefile 与这两个环境变量，不需要配置文件。
 
