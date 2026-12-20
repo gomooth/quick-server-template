@@ -9,7 +9,7 @@ type RESTFulIgnore struct {
 }
 
 // RegisterRESTFulIgnore 登记流式/下载/浏览器直连端点的 RESTFul 内容协商豁免
-// （模块 Register 相位注入，与路由定义同处求值）。用途：守卫链的 RESTFul 段
+// （面壳挂载相位（adminapi/main.go，配置解析后）经 RegisterRESTFulIgnore 登记）。用途：守卫链的 RESTFul 段
 // 对这类端点按 method + 路由模板精确放行——它们不经内容协商（SSE、文件流、
 // 浏览器直接访问，Accept 非 JSON 媒体类型，平台模块无从得知业务模块的这类
 // 路由）。登记方用与路由注册处同一表达式拼前缀（facepath.Prefix，兼容目录/

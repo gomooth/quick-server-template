@@ -7,6 +7,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"server-api/internal/config"
+	"server-api/internal/registry"
 	"server-api/modules/audit"
 	"server-api/shared/facepath"
 	"server-api/testhelper"
@@ -17,6 +18,10 @@ import (
 // 时门控闭包不注册查询路由。
 func TestRoutePrefixFollowsIsolation(t *testing.T) {
 	require.NoError(t, testhelper.SetupTest())
+	// 登记态随用例还原（复跑幂等）——整清理由同 migrate_test.go：ResetForTest
+	// 清全部登记面，AdminAPIRegister 每次重登记豁免三元组；登记在 SetupTest
+	// 之后即无条件复原，用例中途 Fatal 不再跳过清理
+	t.Cleanup(registry.ResetForTest)
 
 	cfg := config.Current()
 	oldEnabled := cfg.Server.Admin.Audit.Enabled
@@ -43,9 +48,21 @@ func TestRoutePrefixFollowsIsolation(t *testing.T) {
 	if !routes()[facepath.Prefix("admin", "audit")+"/audits"] {
 		t.Fatal("path 缺省模式应含 /admin/audit/audits")
 	}
+	// 领域审计域三端点同组挂载（同门控、同 facepath 前缀）
+	for _, suffix := range []string{"/domain-audits", "/domain-audits/facets", "/domain-audits/export"} {
+		if !routes()[facepath.Prefix("admin", "audit")+suffix] {
+			t.Fatalf("path 缺省模式应含 %s", suffix)
+		}
+	}
 	cfg.Server.Admin.Isolation = "domain"
 	if !routes()[facepath.Prefix("admin", "audit")+"/audits"] {
 		t.Fatal("domain 模式应含 /audit/audits（facepath 求值，非字面量）")
+	}
+	if !routes()[facepath.Prefix("admin", "audit")+"/domain-audits/export"] {
+		t.Fatal("domain 模式应含 /audit/domain-audits/export（facepath 求值，非字面量）")
+	}
+	if routes()["/admin/audit/domain-audits/export"] {
+		t.Fatal("domain 模式不应残留 path 形态字面量")
 	}
 	if routes()["/admin/audit/audits"] {
 		t.Fatal("domain 模式不应残留 path 形态字面量")

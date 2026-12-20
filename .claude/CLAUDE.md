@@ -68,8 +68,8 @@ modules/           → 领域模块（职责分工一级轴）
     internal/{service,core?,model,dao,cache,attr,filter,ecode} → 模块私有
     internal/middleware/          → 模块中间件（openapi/ 面专属：签名/鉴权；受保护路由缓存挂鉴权守卫链尾，用户端/管理端公开路由匿名缓存经 registry 面级件挂载；开放面面级件两件：限流归端口 openapiport 装配，幂等键经 registry 由 account 登记）
     facade.go      → IFacade 接口 + var Facade 单例 + 私有实现（跨模块唯一契约：只读查询 + 鉴权组合件工厂）
-  audit/           → 操作审计（模块化范本：平台能力长成域——机制经 registry 面级件反转挂载，身份契约在 shared/audit；领域审计事件消费者落库 domain_audit_logs）
-    adminapi/                       → 查询面（GET /admin/audit/audits，启动态门控）
+  audit/           → 操作审计（模块化范本：平台能力长成域——机制经 registry 面级件反转挂载，身份契约在 shared/audit；领域审计事件消费者落库 domain_audit_logs；领域审计查询/导出面（adminapi/domainaudit））
+    adminapi/                       → 查询面（GET /admin/audit/audits 与 /domain-audits{,/facets,/export}，启动态门控）
     internal/{middleware,model,dao,filter,service} → 采集+异步落库/DDL 权威/查询
   system/          → 系统域（时间/版本等开放面与管理端系统能力；无表纯查询，无码零词条）
   example/         → 示例模块（脚手架范本）

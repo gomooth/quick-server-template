@@ -24,7 +24,7 @@ import (
 var restfulNegotiator = middleware.RESTFul(global.ApiVersionLatest)
 
 // RestfulGuard RESTFul 内容协商守卫段：请求期读 registry 的内容协商豁免表
-// （业务模块 Register 相位经 RegisterRESTFulIgnore 登记——流式/下载/浏览器
+// （业务模块面壳挂载相位（adminapi/main.go，配置解析后）经 RegisterRESTFulIgnore 登记——流式/下载/浏览器
 // 直连端点 Accept 非 JSON 媒体类型，平台模块无从得知这类路由），命中即放行；
 // 未命中委托出厂件（restfulNegotiator）。读取须在请求期——登记可能晚于守卫
 // 构造（宿主模块挂载序不定），构造期快照会漏（契约同 RegisterSelfServiceRoute）。

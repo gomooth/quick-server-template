@@ -156,9 +156,11 @@ import 白名单管「谁能引用谁」；本节管「新包放哪、哪些包�
 `RegisterSelfServiceRoute` 本人自助路由登记（登出、改密等，按端口 + method + 路由模板
 精确登记，供授权模块的角色校验件精确放行）。
 
-守卫链的 RESTFul 段另有内容协商豁免：流式/下载/浏览器直连端点在模块 Register 相位
-`registry.RegisterRESTFulIgnore` 登记（端口 + method + 路由模板，前缀经 facepath），
-account 守卫链的 `RestfulGuard` 请求期读表放行，未登记端点照常内容协商拦截。
+守卫链的 RESTFul 段另有内容协商豁免：流式/下载/浏览器直连端点在路由挂载闭包期
+（面壳 Register 内，与路由注册同一表达式拼前缀——`facepath.Prefix` 依赖配置解析后
+的隔离模式）`registry.RegisterRESTFulIgnore` 登记（端口 + method + 路由模板），先例：
+audit 领域审计导出端点，account 守卫链的 `RestfulGuard` 请求期读表放行，未登记端点
+照常内容协商拦截。
 
 ## 启动流程
 

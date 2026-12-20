@@ -49,3 +49,6 @@ packages:
   # 审计查询域契约（审计日志查询入参、列表响应行；无嵌入，素形态）
   - path: server-api/modules/audit/internal/service/admin/audit
     output_path: storage/.gen/api-types/audit-audits.ts
+  # 领域审计查询域契约（检索/导出入参、列表行与筛选项响应；无嵌入，素形态）
+  - path: server-api/modules/audit/internal/service/admin/domainaudit
+    output_path: storage/.gen/api-types/audit-domain-audits.ts
