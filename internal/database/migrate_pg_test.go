@@ -10,9 +10,9 @@ import (
 	"time"
 
 	"github.com/gomooth/framework/dbutil"
+	"github.com/gomooth/framework/dbutil/sqlite"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
-	"gorm.io/driver/sqlite"
 	"gorm.io/gorm"
 	gormlogger "gorm.io/gorm/logger"
 
