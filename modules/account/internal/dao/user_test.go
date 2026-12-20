@@ -139,17 +139,19 @@ func TestCreateAndBindThirdUser_CreateNewWhenAbsent(t *testing.T) {
 }
 
 // TestVWUserPaginateAccountLike filter 查询构造（风险位补位）：零值
-// 不筛选、AccountLike 模糊命中（buildFilter 拼接路径的真实行为断言）。
+// 不筛选、AccountLike 模糊命中与通配符按字面匹配（buildFilter 拼接路径的
+// 真实行为断言——用户输入的 % 与 _ 不得展开为通配符）。
 func TestVWUserPaginateAccountLike(t *testing.T) {
 	ctx := context.Background()
 	acc1, acc2 := "filter-like-a@t.com", "filter-like-b@t.com"
-	for _, acc := range []string{acc1, acc2} {
+	accPct, accUnder := "filter-like-%x@t.com", "filter-like-_x@t.com"
+	for _, acc := range []string{acc1, acc2, accPct, accUnder} {
 		db, _ := global.Database().Get("platform")
 		db.Unscoped().Where("account = ?", acc).Delete(&model.User{})
 	}
 	t.Cleanup(func() {
 		db, _ := global.Database().Get("platform")
-		db.Unscoped().Where("account IN ?", []string{acc1, acc2}).Delete(&model.User{})
+		db.Unscoped().Where("account IN ?", []string{acc1, acc2, accPct, accUnder}).Delete(&model.User{})
 	})
 	pwd, err := userutil.Sum("filter-pass-123")
 	require.NoError(t, err)
@@ -157,6 +159,10 @@ func TestVWUserPaginateAccountLike(t *testing.T) {
 		&model.User{Account: acc1, Nickname: "过滤A", Password: pwd, State: 1}, &model.UserStat{}))
 	require.NoError(t, NewUser().Create(ctx, []int8{int8(attr.RoleUser)},
 		&model.User{Account: acc2, Nickname: "过滤B", Password: pwd, State: 1}, &model.UserStat{}))
+	require.NoError(t, NewUser().Create(ctx, []int8{int8(attr.RoleUser)},
+		&model.User{Account: accPct, Nickname: "过滤百分号", Password: pwd, State: 1}, &model.UserStat{}))
+	require.NoError(t, NewUser().Create(ctx, []int8{int8(attr.RoleUser)},
+		&model.User{Account: accUnder, Nickname: "过滤下划线", Password: pwd, State: 1}, &model.UserStat{}))
 
 	// 零值 filter：全量（两条都见）
 	_, total, err := NewVWUser().Paginate(ctx, dbquery.NewQuery(filter.User{}))
@@ -170,6 +176,28 @@ func TestVWUserPaginateAccountLike(t *testing.T) {
 	if len(recs) == 1 {
 		assert.Equal(t, acc1, recs[0].Account)
 	}
+
+	// AccountLike 含 %：按字面匹配，只命中账号含字面 % 的那个
+	// （此前未转义，% 为通配符——"filter-like-%" 等价 "%filter-like-%%" 即全表）
+	recs, _, err = NewVWUser().Paginate(ctx, dbquery.NewQuery(filter.User{AccountLike: "filter-like-%"}))
+	require.NoError(t, err)
+	assert.Len(t, recs, 1, "AccountLike 含 % 应按字面匹配，只命中含字面 % 的账号")
+	if len(recs) == 1 {
+		assert.Equal(t, accPct, recs[0].Account)
+	}
+
+	// AccountLike 含 _：按字面匹配，只命中账号含字面 _ 的那个（此前 _ 展开为任意单字符）
+	recs, _, err = NewVWUser().Paginate(ctx, dbquery.NewQuery(filter.User{AccountLike: "filter-like-_"}))
+	require.NoError(t, err)
+	assert.Len(t, recs, 1, "AccountLike 含 _ 应按字面匹配，只命中含字面 _ 的账号")
+	if len(recs) == 1 {
+		assert.Equal(t, accUnder, recs[0].Account)
+	}
+
+	// 普通模糊不受转义影响：四条夹具全部命中
+	recs, _, err = NewVWUser().Paginate(ctx, dbquery.NewQuery(filter.User{AccountLike: "filter-like-"}))
+	require.NoError(t, err)
+	assert.Len(t, recs, 4, "AccountLike 普通模糊应命中全部四条夹具")
 }
 
 // TestUpdateRejectsEmptyGenres Update 空角色列表拒绝（DAO 层防线）：

@@ -70,12 +70,13 @@ docker run -d --name server-api \
 |---|---|---|---|
 | 字符串等值比较与 `LIKE` 是否区分大小写 | `=` 区分；`LIKE` 对 ASCII 不区分 | 不区分 | 区分 |
 | 变长列超长写入 | 不校验，原样存入 | 严格模式报错，非严格模式静默截断 | 报错（SQLSTATE 22001），同一条语句整批失败 |
-| `updated_at` 自动刷新（非 gorm 写入） | 无，仅 gorm 写入路径维护 | `ON UPDATE CURRENT_TIMESTAMP` | `BEFORE UPDATE` 触发器（迁移自动创建） |
+| `updated_at` 自动刷新 | 无，仅 gorm 写入路径维护 | `ON UPDATE CURRENT_TIMESTAMP` | `BEFORE UPDATE` 触发器（迁移自动创建） |
 
 - **账号大小写**：`Admin` 与 `admin` 在 MySQL 缺省排序规则下是同一个账号，在 PostgreSQL 与 SQLite3 上是两个账号。从 MySQL 迁到 PostgreSQL 前，先确认库里没有仅大小写不同的重复账号（未守护）。
 - **PostgreSQL 版本下限 18**：支持下限 18（实测矩阵只覆盖 18+）；`updated_at` 触发器经 `CREATE OR REPLACE TRIGGER` 幂等重建——技术上要求 14+，更早版本启动迁移即报语法错；14–17 不再列入支持与实测矩阵。
 - **PostgreSQL 自增序列**：显式指定主键的写入（如种子管理员的固定主键 1）不推进自增序列。迁移收尾会把各表序列对齐到当前最大 id，启动钩子里的种子在写入后也会对齐；业务代码自行显式写主键时，写后调用 `database.AlignSequence`（未守护）。
 - **PostgreSQL 触发器取事务开始时间**：`updated_at` 触发器用 `CURRENT_TIMESTAMP`（事务开始时间），同一事务内先后两次写入不会推进 `updated_at`；需要语句级时间的行为请在应用层显式写入。
+- **gorm 跳过 `updated_at` 的写法同样被库层刷新**：gorm 的 `UpdateColumns`/`UpdateColumn`/`Select` 跳过 `updated_at` 的写法在 MySQL/PostgreSQL 同样被库层刷新；显式写回旧值也不保留（触发器无法区分未赋值与写回旧值）。需要语义化时间戳（最近探测时间等）另立列，不要复用 `updated_at`。（守护测试：`TestAutoMigratePostgreSQLUpdatedAtTriggerCoversGormSkipPaths`）
 - **PostgreSQL 语句缓存**：PostgreSQL 下连接池缺省按 SQL 文本 Prepare 并缓存语句（接线在 `framework/dbmanager`，模板不另设）——同库其他连接执行 DDL 改变行类型（增删列、改列型；`SELECT *` 展开的列集/列序随之变化）后，已缓存语句重执行报 `SQLSTATE 0A000: cached plan must not change result type`，不自动恢复；SQLite 档免疫（无服务端语句缓存）（未守护）。
 
 ## 版本化迁移

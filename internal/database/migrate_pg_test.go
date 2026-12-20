@@ -217,6 +217,63 @@ func TestAutoMigratePostgreSQLUpdatedAtTrigger(t *testing.T) {
 	assert.True(t, afterGorm.After(fixed), "gorm 更新字段后 updated_at 应晚于此前固定值")
 }
 
+// gorm「跳过 updated_at」的写法（UpdateColumns/UpdateColumn/Select 限定列）
+// 与显式写回旧值同样被触发器刷新——触发器无法区分 SET 未含该列与写回旧值。
+// 契约：updated_at 是库层维护的行版本时间，语义化时间戳（最近探测时间等）
+// 另立列。行为已如此，本用例为契约守护。
+func TestAutoMigratePostgreSQLUpdatedAtTriggerCoversGormSkipPaths(t *testing.T) {
+	db := pgTestDB(t)
+
+	require.NoError(t, database.AutoMigrateWithComment(db, &pgProbe{}, "探针表"))
+	assert.EqualValues(t, 1, pgTriggerCount(t, db, "upd_probe_pg_test"))
+
+	row := pgProbe{Title: "x"}
+	require.NoError(t, db.Create(&row).Error)
+
+	fixed := time.Date(2020, 1, 1, 0, 0, 0, 0, time.UTC)
+	setFixed := func() {
+		t.Helper()
+		require.NoError(t, db.Exec(`UPDATE upd_probe_pg_test SET updated_at = ? WHERE id = ?`, fixed, row.ID).Error)
+	}
+	updatedAt := func() time.Time {
+		t.Helper()
+		var at time.Time
+		require.NoError(t, db.Raw(`SELECT updated_at FROM upd_probe_pg_test WHERE id = ?`, row.ID).Scan(&at).Error)
+		return at
+	}
+
+	// 四条刷新路径：各先置回固定值，写后 updated_at 应前进
+	setFixed()
+	time.Sleep(50 * time.Millisecond)
+	require.NoError(t, db.Model(&pgProbe{}).Where("id = ?", row.ID).
+		UpdateColumns(map[string]any{"title": "skip-columns-map"}).Error)
+	assert.True(t, updatedAt().After(fixed), "UpdateColumns 跳过 updated_at 时触发器仍应刷新")
+
+	setFixed()
+	time.Sleep(50 * time.Millisecond)
+	require.NoError(t, db.Model(&pgProbe{}).Where("id = ?", row.ID).
+		UpdateColumn("title", "skip-column-single").Error)
+	assert.True(t, updatedAt().After(fixed), "UpdateColumn 跳过 updated_at 时触发器仍应刷新")
+
+	setFixed()
+	time.Sleep(50 * time.Millisecond)
+	require.NoError(t, db.Model(&pgProbe{}).Where("id = ?", row.ID).
+		Select("title").Updates(map[string]any{"title": "skip-select"}).Error)
+	assert.True(t, updatedAt().After(fixed), "Select 限定列且 SET 未含 updated_at 时触发器仍应刷新")
+
+	setFixed()
+	time.Sleep(50 * time.Millisecond)
+	require.NoError(t, db.Model(&pgProbe{}).Where("id = ?", row.ID).
+		Updates(map[string]any{"title": "plain-updates"}).Error)
+	assert.True(t, updatedAt().After(fixed), "Updates 默认写法 updated_at 应前进")
+
+	// 显式写回旧值不保留：SET 含 updated_at 列即视为变更，触发器覆盖为当前时间
+	setFixed()
+	require.NoError(t, db.Model(&pgProbe{}).Where("id = ?", row.ID).
+		Updates(map[string]any{"title": "write-back", "updated_at": fixed}).Error)
+	assert.False(t, updatedAt().Equal(fixed), "显式写回旧值不应保留——触发器覆盖为当前时间")
+}
+
 func TestAutoMigratePostgreSQLNoUpdatedAtNoTrigger(t *testing.T) {
 	db := pgTestDB(t)
 

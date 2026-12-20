@@ -148,7 +148,7 @@ func AutoMigrateWithComment(db *gorm.DB, model any, comment string) error {
 // patchTimeColumns 时间列的驱动差异补丁分派：按 DB 系拆文件管理——
 // MySQL 系在 migrate_mysql.go；PostgreSQL 系在 migrate_pg.go；
 // 未适配驱动跳过（gorm 应用层对 UpdatedAt 的自动维护跨驱动恒生效，
-// DDL 层补丁仅为非 gorm 写入的锦上添花）。
+// DDL 层补丁为非 gorm 写入与 gorm 跳过 updated_at 的写法兜底）。
 func patchTimeColumns(db *gorm.DB, model any) error {
 	switch dialectName(db) {
 	case "mysql":
