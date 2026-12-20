@@ -4,7 +4,7 @@ GIT_COMMIT ?= $(shell git rev-parse --short HEAD)
 BUILD_TIME ?= $(shell date -u +"%Y-%m-%d %H:%M:%S")
 
 GO_CMD=go
-# 测试入口统一经资源协调器启动（本地分档协调并发与缓存盘卫生；CI 态自动只透传）
+# 测试入口统一经资源协调器启动（本地分档协调并发与缓存盘卫生、给 go test 注入测试二进制缓存与 strip；CI 态自动只透传）
 TEST_RUNNER=$(GO_CMD) run ./testhelper/testrun
 # golangci-lint 版本单点（钩子与 CI gate 都经 make lint；升版本只改这里）
 GOLANGCI_VERSION ?= v2.15.0

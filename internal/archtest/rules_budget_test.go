@@ -328,7 +328,7 @@ func TestRulesScenarioBudget(t *testing.T) {
 		{"langs-module", []string{"modules/account/langs/zh-CN.json"}, 149},
 		{"ecode-shared", []string{"shared/ecode/error_code.go"}, 149},
 		{"langs-shared", []string{"shared/lang/langs/zh-CN.json"}, 149},
-		{"dao-test", []string{"modules/account/internal/dao/user_test.go"}, 445}, // testing-standard 调试配方回补与收尾口径显式化后 2026-12-19 重校
+		{"dao-test", []string{"modules/account/internal/dao/user_test.go"}, 449}, // 运行测试节补测试二进制缓存说明后 2026-12-20 重校
 	}
 	for _, sc := range scenarios {
 		total := 0

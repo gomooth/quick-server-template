@@ -28,7 +28,8 @@ done
 # lint 含 govet，顶替原 go vet 步；版本在 Makefile 单点（首次运行需下载并编译 golangci-lint，分钟级，之后约 10 秒）
 echo "pre-commit: golangci-lint（首次运行需编译，分钟级；之后约 10 秒）" >&2
 make --no-print-directory lint || exit 1
-# 测试步经资源协调器启动（CI 态自动只透传）；-count=1 必留——读 git 索引的守护
+# 测试步经资源协调器启动（CI 态自动只透传）；测试步同时享受测试二进制缓存（重跑秒级）；
+# -count=1 必留——读 git 索引的守护
 # 测试（如 TestOnlyExampleConfigTracked）索引状态不在测试缓存键内，去掉即缓存
 # 回放旧结果、闸门失明
 go run ./testhelper/testrun -- go test -short ./... -count=1 || exit 1

@@ -121,3 +121,7 @@ make test-short    # 轻档全量：-short 跳过重档（分档判据见「测�
 - 勿把 `-count=1` 写进 `GOFLAGS`：写进 GOFLAGS 即全局永久生效、无分档余地（命令行旗标虽可逐次覆盖，未显式传旗标的开发态入口缓存即被永久禁用）
 - pre-commit 测试步保留 `-count=1`：读 git 索引的守护测试（如 `TestOnlyExampleConfigTracked`）
   索引状态不在测试缓存键内，放行缓存即闸门回放旧结果、守卫失明
+- 测试二进制缓存：make 三档经协调器给 `go test` 注入 `-o .dist/testbin/`——未改动的包跳过链接，
+  macOS 首执行评估也不再重付；`-ldflags "-s -w"` 同时注入。调试单个用例直跑 `go test`（规则既有），
+  或 `TESTRUN_STRIP=0`（带 DWARF 的链接更慢）。`TESTRUN_TESTBIN_DIR` 改目录、`TESTRUN_TESTBIN_DAYS` 调超龄清理；
+  两路同时跑时后到者裸跑（摘要 `testbin=busy`）；裸 `go test ./...` 不经协调器、不享受缓存
