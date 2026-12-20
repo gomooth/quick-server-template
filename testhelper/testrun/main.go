@@ -13,6 +13,9 @@
 //	TESTRUN_SLOTS_DIR     槽位目录覆盖（缺省临时目录下按用户隔离）
 //	TESTRUN_MIN_FREE      磁盘紧张阈值，可用比低于它触发回收（缺省 0.05）
 //	TESTRUN_RESIDUE_HOURS 编译残留的超龄小时数，0 关闭（缺省 2）
+//	TESTRUN_TESTBIN_DIR   测试二进制缓存目录覆盖（缺省 <项目根>/.dist/testbin；.dist 未被 git 忽略则不缓存）
+//	TESTRUN_TESTBIN_DAYS  缓存产物超龄天数，0 关闭清理（缺省 30）
+//	TESTRUN_STRIP         置 0 关闭 -s -w（注入 -o 时仍补 -w）
 package main
 
 import (
