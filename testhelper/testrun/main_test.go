@@ -90,12 +90,12 @@ func TestSplitGoEnvTwo(t *testing.T) {
 func TestFormatSummary(t *testing.T) {
 	gib := uint64(1) << 30
 	require.Equal(t,
-		"testrun: slots=2 -p=4 mem=16G gocache_free=20.0G(20%) residue=1",
-		formatSummary(2, 4, 16*gib, fsSpace{total: 100 * gib, avail: 20 * gib}, true, 1))
+		"testrun: slots=2 -p=4 mem=16G gocache_free=20.0G(20%) residue=1 testbin=off",
+		formatSummary(2, 4, 16*gib, fsSpace{total: 100 * gib, avail: 20 * gib}, true, 1, "off", 0))
 
 	require.Equal(t,
-		"testrun: slots=1 -p=8 mem=? gocache_free=? residue=0",
-		formatSummary(1, 8, 0, fsSpace{}, false, 0),
+		"testrun: slots=1 -p=8 mem=? gocache_free=? residue=0 testbin=off",
+		formatSummary(1, 8, 0, fsSpace{}, false, 0, "off", 0),
 		"内存与磁盘未知时以 ? 占位")
 }
 

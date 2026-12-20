@@ -2,6 +2,9 @@
 // 清理被中断的编译留下的临时目录、在缓存盘紧张时回收 GOCACHE；
 // 再按当前活跃并发路数均分机器资源，给 go 的编译类子命令（test / build / vet）
 // 注入合适的 -p；mooth 的收尾编译自检也经它启动。
+// go test 另走多路执行：把包按 go 的测试产物命名拆成若干路、各路带 -p 与
+// -o <缓存目录>/（产物落稳定路径）并以 -ldflags "-s -w" 瘦身，槽位池调度、
+// 同一缓存目录单路锁；任一条件不成即回落裸跑（不注入 -o，-p 与 strip 照旧）。
 // CI 环境或 TESTRUN_OFF=1 时不做任何协调，只透传命令。
 //
 // 用法：go run ./testhelper/testrun [--check] [-v] -- <command> [args...]
@@ -38,7 +41,7 @@ const (
 )
 
 func main() {
-	check := flag.Bool("check", false, "只做体检（残留与磁盘卫生、槽位与 -p 计算），不执行命令")
+	check := flag.Bool("check", false, "只做体检（残留与磁盘卫生、槽位与 -p 计算、测试二进制缓存预判），不执行命令")
 	verbose := flag.Bool("v", false, "打印明细")
 	flag.Parse()
 
@@ -59,10 +62,12 @@ func main() {
 }
 
 // coordinate 协调主流程：残留清理 → 磁盘卫生 → 槽位计数算 -p → 注入 → exec → 注销。
+// go test 优先走多路执行（注入路自带 -p，不经 injectP），条件不成回落裸跑。
 // 返回子进程退出码；注销槽位经 defer 完成，进程被信号杀掉时留给下次自愈。
 func coordinate(argv []string, verbose bool) int {
 	now := time.Now()
 	env := os.Getenv
+	cwd, _ := os.Getwd()
 	gotmpdir, cacheDir := goEnvTmpAndCache()
 
 	residue := cleanResidue(tmpRoot(gotmpdir), residueMaxAge(env), now)
@@ -80,10 +85,44 @@ func coordinate(argv []string, verbose bool) int {
 	if override := parsePOverride(env("TESTRUN_P")); override > 0 {
 		p = override
 	}
+
+	// 注入路：go test 运行态、缓存目录可解析、锁可得、包参数可装配——在 injectP 之前判定，
+	// 各路命令自带 -p
+	testbin, parts := "off", 0
+	if isGoTestRun(argv) {
+		if dir, ok := resolveTestbinDir(env, cwd); ok {
+			if release, ok := acquireTestbin(dir, now); ok {
+				defer release()
+				pruneTestbin(dir, testbinMaxAge(env), now)
+				testbin = "on"
+				if plan, ok := planTestRun(argv, p, env); ok {
+					parts = len(plan.routes)
+					fmt.Fprintln(os.Stderr, formatSummary(n, p, memTotal, disk.cacheSpace, disk.cacheKnown, residue, testbin, parts))
+					return runRoutes(plan.routes, func(r route) *exec.Cmd {
+						argv := buildRouteArgv(r, plan.ldflags, dir, plan.args)
+						return exec.Command(argv[0], argv[1:]...)
+					}, 0)
+				}
+				testbin = "off" // 拿到了锁但没注入成功：摘要如实报 off
+			} else {
+				testbin = "busy"
+			}
+		}
+	}
 	argv = injectP(argv, p)
+	if isGoTestRun(argv) {
+		if args, ok := splitTestArgs(argv[2:]); ok {
+			if ld, ok := stripLdflags(env, false, args); ok {
+				out := make([]string, 0, len(argv)+2)
+				out = append(out, argv[:2]...)
+				out = append(out, "-ldflags", ld)
+				argv = append(out, argv[2:]...)
+			}
+		}
+	}
 	recordSlotCmdline(slotRoot, argv)
 
-	fmt.Fprintln(os.Stderr, formatSummary(n, p, memTotal, disk.cacheSpace, disk.cacheKnown, residue))
+	fmt.Fprintln(os.Stderr, formatSummary(n, p, memTotal, disk.cacheSpace, disk.cacheKnown, residue, testbin, parts))
 
 	return runChild(argv)
 }
@@ -127,10 +166,12 @@ func splitGoEnvTwo(data string) (string, string) {
 }
 
 // runCheck 体检模式：只做卫生与槽位计数并打印，不登记槽位、不执行命令。
-// 槽位数按实跑口径 +1（真跑时自身占一槽）。
+// 槽位数按实跑口径 +1（真跑时自身占一槽）；测试二进制缓存只做预判——缓存目录
+// 可解析即 on（不取锁、不探忙），否则 off。
 func runCheck(verbose bool) {
 	now := time.Now()
 	env := os.Getenv
+	cwd, _ := os.Getwd()
 	gotmpdir, cacheDir := goEnvTmpAndCache()
 
 	residue := cleanResidue(tmpRoot(gotmpdir), residueMaxAge(env), now)
@@ -142,8 +183,12 @@ func runCheck(verbose bool) {
 	if override := parsePOverride(env("TESTRUN_P")); override > 0 {
 		p = override
 	}
+	testbin := "off"
+	if _, ok := resolveTestbinDir(env, cwd); ok {
+		testbin = "on"
+	}
 
-	fmt.Fprintln(os.Stderr, formatSummary(n, p, memTotal, disk.cacheSpace, disk.cacheKnown, residue))
+	fmt.Fprintln(os.Stderr, formatSummary(n, p, memTotal, disk.cacheSpace, disk.cacheKnown, residue, testbin, 0))
 }
 
 // shouldSkip 协调跳过判定：CI 托管环境单容器独占、盘小，资源由平台管理，直接透传
@@ -187,8 +232,10 @@ func minFree(getenv func(string) string) float64 {
 	return defaultMinFree
 }
 
-// formatSummary 一行摘要：活跃路数、注入的 -p、内存总量、GOCACHE 所在盘余量与清理的残留数
-func formatSummary(slots, p int, memTotal uint64, space fsSpace, spaceKnown bool, residue int) string {
+// formatSummary 一行摘要：活跃路数、注入的 -p、内存总量、GOCACHE 所在盘余量、清理的残留数、
+// 测试二进制缓存状态（on 注入 / off 裸跑 / busy 锁被他路持有）；路数仅在 on 且已展开
+// （parts>0）时追加——体检模式只预判状态、无路数
+func formatSummary(slots, p int, memTotal uint64, space fsSpace, spaceKnown bool, residue int, testbin string, parts int) string {
 	mem := "?"
 	if memTotal > 0 {
 		mem = fmt.Sprintf("%dG", memTotal>>30)
@@ -198,8 +245,12 @@ func formatSummary(slots, p int, memTotal uint64, space fsSpace, spaceKnown bool
 		percent := int(math.Round(freeRatio(space) * 100))
 		cacheFree = fmt.Sprintf("%.1fG(%d%%)", float64(space.avail)/(1<<30), percent)
 	}
-	return fmt.Sprintf("testrun: slots=%d -p=%d mem=%s gocache_free=%s residue=%d",
-		slots, p, mem, cacheFree, residue)
+	summary := fmt.Sprintf("testrun: slots=%d -p=%d mem=%s gocache_free=%s residue=%d testbin=%s",
+		slots, p, mem, cacheFree, residue, testbin)
+	if testbin == "on" && parts > 0 {
+		summary += fmt.Sprintf(" parts=%d", parts)
+	}
+	return summary
 }
 
 // runChild 启动子命令：透传 stdio 与退出码；子进程独立成组，收到的终止信号

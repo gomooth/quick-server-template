@@ -89,19 +89,46 @@ func TestAcquireTestbinStale(t *testing.T) {
 	assert.Equal(t, strconv.Itoa(os.Getpid()), strings.TrimSpace(string(raw)), "自愈后锁应换写本进程 pid")
 	release()
 
-	// 锁内容不是合法 pid：同样自愈
+	// 锁内容不是合法 pid 且已超龄：同样自愈（未超龄按持有计，见 TestAcquireTestbinHalfWrittenLockHeld）
 	require.NoError(t, os.WriteFile(lock, []byte("not-a-pid\n"), 0o600))
+	old := time.Now().Add(-(slotStaleAge + time.Minute))
+	require.NoError(t, os.Chtimes(lock, old, old))
 	release, ok = acquireTestbin(dir, time.Now())
-	require.True(t, ok, "非法 pid 内容的遗留锁应自愈")
+	require.True(t, ok, "非法 pid 内容的超龄遗留锁应自愈")
 	release()
 
 	// pid 活（本进程）但锁超龄：防遗留悬挂，按超龄自愈
 	require.NoError(t, os.WriteFile(lock, []byte(strconv.Itoa(os.Getpid())+"\n"), 0o600))
-	old := time.Now().Add(-(slotStaleAge + time.Minute))
+	old = time.Now().Add(-(slotStaleAge + time.Minute))
 	require.NoError(t, os.Chtimes(lock, old, old))
 	release, ok = acquireTestbin(dir, time.Now())
 	require.True(t, ok, "超龄锁即使 pid 活也应自愈")
 	release()
+}
+
+func TestAcquireTestbinHalfWrittenLockHeld(t *testing.T) {
+	// 半写锁（持有者已创建、尚未写完 pid）且 mtime 未超龄：按持有计——判忙且不拆锁，
+	// 否则并发输家会把正在写入的锁当遗留拆掉、双方各自拿锁，单路锁失效。
+	// 空内容与非法 pid 两种半写形态都封住。
+	for _, content := range []string{"", "not-a-pid\n"} {
+		dir := t.TempDir()
+		lock := filepath.Join(dir, ".lock")
+		require.NoError(t, os.WriteFile(lock, []byte(content), 0o600))
+
+		release, ok := acquireTestbin(dir, time.Now())
+		assert.False(t, ok, "半写内容 %q 未超龄应判持有（忙）", content)
+		assert.Nil(t, release)
+		raw, err := os.ReadFile(lock)
+		require.NoError(t, err, "判忙时不得拆锁")
+		assert.Equal(t, content, string(raw), "锁内容应原样保留")
+
+		// 同内容超龄后仍走原自愈
+		old := time.Now().Add(-(slotStaleAge + time.Minute))
+		require.NoError(t, os.Chtimes(lock, old, old))
+		release, ok = acquireTestbin(dir, time.Now())
+		require.True(t, ok, "半写内容 %q 超龄应自愈", content)
+		release()
+	}
 }
 
 func TestPruneTestbin(t *testing.T) {

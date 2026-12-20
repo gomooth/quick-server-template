@@ -64,7 +64,9 @@ func resolveTestbinDir(getenv func(string) string, cwd string) (string, bool) {
 // acquireTestbin 取缓存目录的单路锁：.lock 以 O_CREAT|O_EXCL 创建并写入本进程
 // pid，保证同一缓存目录同一时刻只有一路启用注入。锁已存在时按持有者判定——
 // pid 存活且未超 slotStaleAge（与槽位同款 2h 超龄线）视为持有中，判忙返回
-// false；pid 已死、内容非法或已超龄的遗留锁删除后重试一次（重试再撞上仍判忙）。
+// false；内容未超龄即使不是合法 pid 也按持有计（持有者可能正处在「已创建、
+// 未写完」的窗口，见 lockHeldByLiveProcess）；pid 已死、或锁已超龄（含内容非法
+// 的超龄锁）的遗留锁删除后重试一次（重试再撞上仍判忙）。
 // release 删除锁文件，尽力而为；进程被信号杀掉时到不了这里，残留由下次
 // 死 pid / 超龄判定自愈。
 func acquireTestbin(dir string, now time.Time) (func(), bool) {
@@ -89,7 +91,7 @@ func acquireTestbin(dir string, now time.Time) (func(), bool) {
 		if lockHeldByLiveProcess(lock, now) {
 			return nil, false
 		}
-		// 死 pid / 非法内容 / 超龄：删遗留锁后重试一次（重试再撞上仍判忙）
+		// 死 pid / 超龄：删遗留锁后重试一次（重试再撞上仍判忙）
 		_ = os.Remove(lock)
 		if !create() {
 			return nil, false
@@ -99,22 +101,25 @@ func acquireTestbin(dir string, now time.Time) (func(), bool) {
 	return release, true
 }
 
-// lockHeldByLiveProcess 判定锁文件是否被存活进程持有且未超龄：pid 解析失败、
-// 进程已死或锁超龄都不算持有（遗留锁，可自愈）；文件消失也不算持有
+// lockHeldByLiveProcess 判定锁文件是否被存活进程持有且未超龄。锁文件刚创建、
+// pid 尚未写完（空内容或非法 pid）的窗口内，并发输家读到的是半写内容——此时
+// 未超龄一律按持有计，不拆不重试，否则会把正在写入的锁当遗留拆掉、双方各自
+// 拿锁；超龄才按遗留锁（可自愈）处理。进程已死、锁超龄、文件消失都不算持有。
 func lockHeldByLiveProcess(lock string, now time.Time) bool {
 	info, err := os.Stat(lock)
 	if err != nil {
 		return false
 	}
+	fresh := now.Sub(info.ModTime()) <= slotStaleAge
 	raw, err := os.ReadFile(lock)
 	if err != nil {
 		return false
 	}
 	pid, err := strconv.Atoi(strings.TrimSpace(string(raw)))
 	if err != nil {
-		return false
+		return fresh
 	}
-	return pidAlive(pid) && now.Sub(info.ModTime()) <= slotStaleAge
+	return pidAlive(pid) && fresh
 }
 
 // pruneTestbin 清理缓存目录中超龄的测试二进制产物（*.test 与 *.test.exe），
