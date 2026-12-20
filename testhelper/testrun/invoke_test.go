@@ -6,6 +6,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"sync"
 	"testing"
@@ -97,13 +98,58 @@ func TestBuildRouteArgv(t *testing.T) {
 	args, ok := splitTestArgs([]string{"-short", "./...", "-count=1", "--", "-test.v"})
 	require.True(t, ok)
 	got := buildRouteArgv(route{pkgs: []string{"server-api/a", "server-api/b"}, slots: 2}, "-s -w", "/r/.dist/testbin", args)
-	assert.Equal(t, []string{"go", "test", "-p", "2", "-ldflags", "-s -w", "-o", "/r/.dist/testbin/",
+	assert.Equal(t, []string{"go", "test", "-p", "2", "-ldflags", "-s -w", "-o", "/r/.dist/testbin/r0/",
 		"server-api/a", "server-api/b", "-short", "-count=1", "--", "-test.v"}, got)
 
 	got = buildRouteArgv(route{pkgs: []string{"server-api/a"}, slots: 1}, "", "/r/.dist/testbin", args)
 	assert.NotContains(t, got, "-ldflags", "ldflags 为空省略整对")
-	assert.Equal(t, []string{"go", "test", "-p", "1", "-o", "/r/.dist/testbin/",
+	assert.Equal(t, []string{"go", "test", "-p", "1", "-o", "/r/.dist/testbin/r0/",
 		"server-api/a", "-short", "-count=1", "--", "-test.v"}, got)
+
+	// 路序号进产物子目录：第 1 路写 r1/
+	got = buildRouteArgv(route{pkgs: []string{"server-api/a"}, slots: 1, index: 1}, "", "/r/.dist/testbin", args)
+	assert.Equal(t, "/r/.dist/testbin/r1/", got[5], "-o 目录按路序号分子目录")
+}
+
+func TestRouteOutDirAndMkdir(t *testing.T) {
+	assert.Equal(t, "/r/.dist/testbin/r3", routeOutDir("/r/.dist/testbin", 3))
+	assert.Equal(t, filepath.Join("rel", "r0"), routeOutDir("rel", 0))
+
+	root := t.TempDir()
+	require.NoError(t, mkdirRouteDirs(root, 3))
+	for i := 0; i < 3; i++ {
+		assert.DirExists(t, filepath.Join(root, "r"+strconv.Itoa(i)))
+	}
+	assert.NoDirExists(t, filepath.Join(root, "r3"), "只建 n 路")
+	assert.NoError(t, mkdirRouteDirs(root, 3), "重复建目录幂等")
+	assert.NoError(t, mkdirRouteDirs(root, 0), "零路无操作")
+}
+
+func TestBuildRouteArgvSameKeyRoutesApart(t *testing.T) {
+	// 同键两包分属两路：产物目录必须不同，否则同名 .test 在同一 -o 目录下互踩
+	routes := planRoutes(pkgsOf("a/svc", "b/svc", "c/other"), 4)
+	require.Len(t, routes, 2)
+	assertRouteKeysUnique(t, routes)
+	args, ok := splitTestArgs([]string{"-count=1"})
+	require.True(t, ok)
+	outs := map[string]bool{}
+	for i, r := range routes {
+		r.index = i
+		argv := buildRouteArgv(r, "-s -w", "/r/.dist/testbin", args)
+		o := argv[indexOf(argv, "-o")+1]
+		assert.True(t, strings.HasPrefix(o, "/r/.dist/testbin/r"), "-o 应落在路子目录: %s", o)
+		outs[o] = true
+	}
+	assert.Len(t, outs, 2, "两路 -o 目录互不相同")
+}
+
+func indexOf(argv []string, want string) int {
+	for i, a := range argv {
+		if a == want {
+			return i
+		}
+	}
+	return -1
 }
 
 func TestIsGoTestRun(t *testing.T) {
@@ -351,7 +397,7 @@ func TestCoordinateInjectedGoTest(t *testing.T) {
 	require.Equal(t, 0, code)
 	assert.Contains(t, stderr, "testbin=on parts=1")
 	assert.Contains(t, stdout, "ok  \tserver-api/testhelper/testrun")
-	assert.FileExists(t, filepath.Join(bin, "testrun.test"), "注入 -o 后产物应落在缓存目录")
+	assert.FileExists(t, filepath.Join(bin, "r0", "testrun.test"), "注入 -o 后产物应落在该路子目录")
 	assert.NoFileExists(t, filepath.Join(bin, ".lock"), "退出时应释放缓存锁")
 
 	// 坏包夹在中间：坏包所在路出 [build failed]、其余路 ok，退出码 1，摘要仍为 on
@@ -368,4 +414,126 @@ func TestCoordinateInjectedGoTest(t *testing.T) {
 	assert.Contains(t, stderr, "testbin=on parts=1")
 	assert.Contains(t, stdout, "[build failed]")
 	assert.NoFileExists(t, filepath.Join(bin, ".lock"))
+}
+
+func TestRunRoutesStampsRouteIndex(t *testing.T) {
+	// 路序号由多路执行按所在位置盖戳：手造的路（index 零值）经 mk 拿到的也是自己的序号
+	var got []int
+	code := runRoutes(shRoutes(1, "a", "b", "c"), func(r route) *exec.Cmd {
+		got = append(got, r.index)
+		return exec.Command("sh", "-c", "true")
+	}, -1)
+	assert.Equal(t, 0, code)
+	assert.Equal(t, []int{0, 1, 2}, got)
+}
+
+func TestCoordinateSameNamePackagesLandApart(t *testing.T) {
+	// 同名测试包（产物名同为 svc.test）分属两路：产物落在不同路子目录、互不覆写。
+	// 同一个 -o 目录下 go test 会把两路都写成 <目录>/svc.test，每轮至少一包失配重链。
+	// 副作用圈进临时目录：缓存目录与槽位目录指向 TempDir，残留清理与磁盘回收关闭。
+	root := t.TempDir()
+	write := func(rel, content string) {
+		path := filepath.Join(root, rel)
+		require.NoError(t, os.MkdirAll(filepath.Dir(path), 0o700))
+		require.NoError(t, os.WriteFile(path, []byte(content), 0o600))
+	}
+	write("go.mod", "module example.com/dup\n\ngo 1.24\n")
+	write("x/svc/svc.go", "package svc\n\nfunc Name() string { return \"from-x\" }\n")
+	write("x/svc/svc_test.go", "package svc\n\nimport \"testing\"\n\nfunc TestX(t *testing.T) { _ = Name() }\n")
+	write("y/svc/svc.go", "package svc\n\n// Marker 让两包的测试二进制内容必然不同\nconst Marker = \"yyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyy\" \n\nfunc Name() string { return Marker }\n")
+	write("y/svc/svc_test.go", "package svc\n\nimport \"testing\"\n\nfunc TestY(t *testing.T) { _ = Name() }\n")
+
+	bin := t.TempDir()
+	t.Setenv("TESTRUN_TESTBIN_DIR", bin)
+	t.Setenv("TESTRUN_SLOTS_DIR", t.TempDir())
+	t.Setenv("TESTRUN_RESIDUE_HOURS", "0")
+	t.Setenv("TESTRUN_MIN_FREE", "0")
+	t.Chdir(root)
+
+	var code int
+	stdout, stderr := captureStdio(t, func() {
+		code = coordinate([]string{"go", "test", "-count=1", "./..."}, false)
+	})
+	require.Equal(t, 0, code, stdout+stderr)
+	assert.Contains(t, stderr, "testbin=on parts=2")
+	assert.Equal(t, 2, strings.Count(stdout, "ok  \texample.com/dup/"), stdout)
+
+	a, err := os.ReadFile(filepath.Join(bin, "r0", "svc.test"))
+	require.NoError(t, err, "第 0 路的 svc.test 应落在 r0/")
+	b, err := os.ReadFile(filepath.Join(bin, "r1", "svc.test"))
+	require.NoError(t, err, "第 1 路的 svc.test 应落在 r1/，不被同名包覆写")
+	assert.NotEqual(t, a, b, "两路产物内容不同，证明各写各的文件")
+	assert.NoFileExists(t, filepath.Join(bin, "svc.test"), "顶层不再直接放产物")
+	assert.NoFileExists(t, filepath.Join(bin, ".lock"))
+}
+
+func TestCoordinateReleasesLockWhenInjectionFails(t *testing.T) {
+	// 注入回落裸跑时须立即交还缓存锁，而不是持锁跑完裸跑——否则并发的第二路会把整个裸跑期间
+	// 误判成 busy。夹具让缓存子目录建不出来（r0 位置放一个普通文件）：装配走到 mkdirRouteDirs
+	// 失败而回落，裸跑是本模块真实用例（跑满 1.5 s、跑完落 done 标记）。另一协程在本路持锁之后
+	// 起轮询 acquire，直到本路返回；只把「done 标记尚未出现时拿到锁」算作拿到——排除本路返回后
+	// 锁被 defer 释放、第二路才拿到的假阳性。splitTestArgs / listPackages 失败走同一条收尾。
+	root := t.TempDir()
+	require.NoError(t, os.WriteFile(filepath.Join(root, "go.mod"),
+		[]byte("module example.com/slow\n\ngo 1.24\n"), 0o600))
+	require.NoError(t, os.WriteFile(filepath.Join(root, "x.go"), []byte("package slow\n"), 0o600))
+	require.NoError(t, os.WriteFile(filepath.Join(root, "x_test.go"),
+		[]byte("package slow\n\nimport (\"os\"\n\"testing\"\n\"time\")\n\nfunc TestSlow(t *testing.T) {\n\ttime.Sleep(1500 * time.Millisecond)\n\t_ = os.WriteFile(\"done\", nil, 0o600)\n}\n"), 0o600))
+	bin := t.TempDir()
+	require.NoError(t, os.WriteFile(filepath.Join(bin, "r0"), []byte("not a directory"), 0o600))
+	t.Setenv("TESTRUN_TESTBIN_DIR", bin)
+	t.Setenv("TESTRUN_SLOTS_DIR", t.TempDir())
+	t.Setenv("TESTRUN_RESIDUE_HOURS", "0")
+	t.Setenv("TESTRUN_MIN_FREE", "0")
+	t.Chdir(root)
+	lock := filepath.Join(bin, ".lock")
+	done := filepath.Join(root, "done")
+
+	// 等本路确实拿到锁（锁内容为本进程 pid）再起第二路，避免抢在前面把本路挤成 busy；
+	// 本路随后要跑一次 go list，锁至少持有几十毫秒，轮询看得见
+	held := make(chan struct{})
+	go func() {
+		deadline := time.Now().Add(10 * time.Second)
+		for time.Now().Before(deadline) {
+			if raw, err := os.ReadFile(lock); err == nil && strings.TrimSpace(string(raw)) == strconv.Itoa(os.Getpid()) {
+				break
+			}
+			time.Sleep(2 * time.Millisecond)
+		}
+		close(held)
+	}()
+	acquiredDuringRun := make(chan bool, 1)
+	finished := make(chan struct{})
+	go func() {
+		<-held
+		for {
+			select {
+			case <-finished:
+				acquiredDuringRun <- false
+				return
+			default:
+			}
+			if release, ok := acquireTestbin(bin, time.Now()); ok {
+				release()
+				_, statErr := os.Stat(done)
+				acquiredDuringRun <- os.IsNotExist(statErr)
+				return
+			}
+			time.Sleep(5 * time.Millisecond)
+		}
+	}()
+
+	var code int
+	stdout, stderr := captureStdio(t, func() {
+		code = coordinate([]string{"go", "test", "-count=1", "."}, false)
+	})
+	close(finished)
+	require.Equal(t, 0, code, stdout+stderr)
+	assert.Contains(t, stdout, "ok  \texample.com/slow", "裸跑照常出结果")
+	assert.FileExists(t, done, "裸跑确实跑完了夹具用例")
+	assert.Equal(t, 1, strings.Count(stderr, "缓存子目录创建失败"), "回落原因照旧打印一次")
+	assert.Equal(t, 1, strings.Count(stderr, "testrun: slots="), "摘要只打一次")
+	assert.Contains(t, stderr, "testbin=off", "回落如实报 off")
+	assert.True(t, <-acquiredDuringRun, "裸跑仍在进行时第二路应能拿到缓存锁（本路回落即交还），而非 busy")
+	assert.NoFileExists(t, lock)
 }

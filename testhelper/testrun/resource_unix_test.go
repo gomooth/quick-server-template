@@ -72,3 +72,17 @@ func TestRunRoutesSignalDuringStartStillForwarded(t *testing.T) {
 	require.Equal(t, 143, code, "窗口内到达的信号须在登记后补杀：128+15，而非跑完返回 0")
 	assert.Less(t, time.Since(sent), 3*time.Second, "该路应被立即补杀，而非跑完 sleep")
 }
+
+func TestRunChildSignalDuringStartStillForwarded(t *testing.T) {
+	// 裸跑路径的同型登记窗：hook 在 Notify 之后、Start 之前被调——此处同步向本进程发 TERM 并留出
+	// 时间让转发器先消费掉它（此时 cmd.Process 仍为 nil、无从投递，信号也不重放）；Start 成功后须按
+	// 已到的信号立即补杀，否则子进程照跑到底、整次调用返回 0。
+	var sent time.Time
+	code := runChildHooked([]string{"sh", "-c", "sleep 5"}, func() {
+		_ = unix.Kill(os.Getpid(), unix.SIGTERM)
+		sent = time.Now()
+		time.Sleep(100 * time.Millisecond)
+	})
+	require.Equal(t, 143, code, "窗口内到达的信号须在登记后补杀：128+15，而非跑完返回 0")
+	assert.Less(t, time.Since(sent), 3*time.Second, "子进程应被立即补杀，而非跑完 sleep")
+}

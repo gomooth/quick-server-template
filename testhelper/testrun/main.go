@@ -32,6 +32,7 @@ import (
 	"runtime"
 	"strconv"
 	"strings"
+	"sync"
 	"time"
 )
 
@@ -87,23 +88,38 @@ func coordinate(argv []string, verbose bool) int {
 	}
 
 	// 注入路：go test 运行态、缓存目录可解析、锁可得、包参数可装配——在 injectP 之前判定，
-	// 各路命令自带 -p
+	// 各路命令自带 -p。缓存锁随多路执行结束交还；回落裸跑则立即交还，不持锁跑裸跑
 	testbin, parts := "off", 0
+	var release func()
+	defer func() {
+		if release != nil {
+			release()
+		}
+	}()
 	if isGoTestRun(argv) {
 		if dir, ok := resolveTestbinDir(env, cwd); ok {
-			if release, ok := acquireTestbin(dir, now); ok {
-				defer release()
+			if r, ok := acquireTestbin(dir, now); ok {
+				release = r
 				pruneTestbin(dir, testbinMaxAge(env), now)
 				testbin = "on"
 				if plan, ok := planTestRun(argv, p, env); ok {
-					parts = len(plan.routes)
-					fmt.Fprintln(os.Stderr, formatSummary(n, p, memTotal, disk.cacheSpace, disk.cacheKnown, residue, testbin, parts))
-					return runRoutes(plan.routes, func(r route) *exec.Cmd {
-						argv := buildRouteArgv(r, plan.ldflags, dir, plan.args)
-						return exec.Command(argv[0], argv[1:]...)
-					}, 0)
+					// 各路产物子目录先建好：go test 不代建 -o 目录
+					if err := mkdirRouteDirs(dir, len(plan.routes)); err != nil {
+						fmt.Fprintf(os.Stderr, "testrun: 缓存子目录创建失败: %v\n", err)
+					} else {
+						parts = len(plan.routes)
+						fmt.Fprintln(os.Stderr, formatSummary(n, p, memTotal, disk.cacheSpace, disk.cacheKnown, residue, testbin, parts))
+						return runRoutes(plan.routes, func(r route) *exec.Cmd {
+							argv := buildRouteArgv(r, plan.ldflags, dir, plan.args)
+							return exec.Command(argv[0], argv[1:]...)
+						}, 0)
+					}
 				}
-				testbin = "off" // 拿到了锁但没注入成功：摘要如实报 off
+				// 回落裸跑：锁一交就落裸跑——持锁跑裸跑会让并发的第二路把整段裸跑误判成 busy；
+				// 摘要如实报 off
+				release()
+				release = nil
+				testbin = "off"
 			} else {
 				testbin = "busy"
 			}
@@ -256,6 +272,12 @@ func formatSummary(slots, p int, memTotal uint64, space fsSpace, spaceKnown bool
 // runChild 启动子命令：透传 stdio 与退出码；子进程独立成组，收到的终止信号
 // 转发给整组（Ctrl+C 等能完整传导到 go test 全家）。
 func runChild(argv []string) int {
+	return runChildHooked(argv, nil)
+}
+
+// runChildHooked 同 runChild；beforeStart 在信号转发就位之后、子进程启动之前被调（nil 不调），
+// 供测试把信号精确落进 Start 期间的登记窗。
+func runChildHooked(argv []string, beforeStart func()) int {
 	cmd := exec.Command(argv[0], argv[1:]...)
 	cmd.Stdin, cmd.Stdout, cmd.Stderr = os.Stdin, os.Stdout, os.Stderr
 	cmd.SysProcAttr = parentProcAttr()
@@ -263,24 +285,41 @@ func runChild(argv []string) int {
 	sigCh := make(chan os.Signal, 1)
 	signal.Notify(sigCh, forwardSignals()...)
 	done := make(chan struct{})
+	var mu sync.Mutex // 保护 pid 与 lastSig：转发器与 Start 后的登记同锁，两路径必恰一次投递
+	pid := 0
+	var lastSig os.Signal
 	go func() {
 		defer signal.Stop(sigCh)
 		for {
 			select {
 			case sig := <-sigCh:
-				if cmd.Process != nil {
-					killGroup(cmd.Process.Pid, sig)
+				mu.Lock()
+				lastSig = sig
+				if pid > 0 {
+					killGroup(pid, sig)
 				}
+				mu.Unlock()
 			case <-done:
 				return
 			}
 		}
 	}()
+	if beforeStart != nil {
+		beforeStart()
+	}
 	if err := cmd.Start(); err != nil {
 		close(done)
 		fmt.Fprintf(os.Stderr, "testrun: 启动命令失败: %v\n", err)
 		return 127
 	}
+	mu.Lock()
+	pid = cmd.Process.Pid
+	// 信号可能落在 Start 期间：转发器拿到锁时子进程尚未登记、无从投递，且信号已消费不会重放——
+	// 登记后按已到的信号立即补杀
+	if lastSig != nil {
+		killGroup(pid, lastSig)
+	}
+	mu.Unlock()
 	err := cmd.Wait()
 	close(done)
 	if err == nil {

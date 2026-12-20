@@ -1,6 +1,7 @@
 package main
 
 import (
+	"io/fs"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -122,33 +123,31 @@ func lockHeldByLiveProcess(lock string, now time.Time) bool {
 	return pidAlive(pid) && fresh
 }
 
-// pruneTestbin 清理缓存目录中超龄的测试二进制产物（*.test 与 *.test.exe），
-// 返回删除数；锁文件与其他文件不碰。maxAge<=0 视为关闭清理。
+// pruneTestbin 递归清理缓存目录（含各路子目录 r<N>）中超龄的测试二进制产物（*.test 与
+// *.test.exe），返回删除数；只按文件自身 mtime 判定，目录不看 mtime、不删；顶层锁文件与
+// 其他文件不碰。maxAge<=0 视为关闭清理。
 func pruneTestbin(dir string, maxAge time.Duration, now time.Time) int {
 	if maxAge <= 0 {
 		return 0
 	}
-	entries, err := os.ReadDir(dir)
-	if err != nil {
-		return 0
-	}
 	removed := 0
-	for _, entry := range entries {
-		name := entry.Name()
-		if entry.IsDir() ||
-			(!strings.HasSuffix(name, ".test") && !strings.HasSuffix(name, ".test.exe")) {
-			continue
+	_ = filepath.WalkDir(dir, func(path string, d fs.DirEntry, err error) error {
+		if err != nil || d.IsDir() {
+			return nil
 		}
-		info, err := entry.Info()
+		name := d.Name()
+		if !strings.HasSuffix(name, ".test") && !strings.HasSuffix(name, ".test.exe") {
+			return nil
+		}
+		info, err := d.Info()
 		if err != nil {
-			continue
+			return nil
 		}
-		if now.Sub(info.ModTime()) > maxAge {
-			if os.Remove(filepath.Join(dir, name)) == nil {
-				removed++
-			}
+		if now.Sub(info.ModTime()) > maxAge && os.Remove(path) == nil {
+			removed++
 		}
-	}
+		return nil
+	})
 	return removed
 }
 

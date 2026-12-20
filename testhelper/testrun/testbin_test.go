@@ -80,8 +80,9 @@ func TestAcquireTestbinStale(t *testing.T) {
 	dir := t.TempDir()
 	lock := filepath.Join(dir, ".lock")
 
-	// 死 pid（系统里几乎不可能存在的高位）：遗留锁自愈
-	require.NoError(t, os.WriteFile(lock, []byte("2147483646\n"), 0o600))
+	// 死 pid：pid 0 是进程组哨兵值，所有平台的 pidAlive 都判死（高位假 pid 在不探测进程的
+	// 平台会被判活）；遗留锁自愈
+	require.NoError(t, os.WriteFile(lock, []byte("0\n"), 0o600))
 	release, ok := acquireTestbin(dir, time.Now())
 	require.True(t, ok, "死 pid 的遗留锁应自愈")
 	raw, err := os.ReadFile(lock)
@@ -136,6 +137,7 @@ func TestPruneTestbin(t *testing.T) {
 	now := time.Now()
 	mk := func(name string, mod time.Time) {
 		path := filepath.Join(dir, name)
+		require.NoError(t, os.MkdirAll(filepath.Dir(path), 0o700))
 		require.NoError(t, os.WriteFile(path, []byte("x"), 0o600))
 		require.NoError(t, os.Chtimes(path, mod, mod))
 	}
@@ -146,18 +148,36 @@ func TestPruneTestbin(t *testing.T) {
 	mk("c.test", fresh)
 	mk(".lock", old)
 	mk("keep.txt", old)
+	// 各路子目录（r<N>）里的产物同样纳入；目录不看 mtime、不删，哪怕名字像产物
+	mk("r0/svc.test", old)
+	mk("r1/svc.test", fresh)
+	mk("r1/deep/dao.test.exe", old)
+	mk("r0/.lock", old)
+	mk("r0/keep.txt", old)
+	require.NoError(t, os.MkdirAll(filepath.Join(dir, "r2", "dir.test"), 0o700))
+	require.NoError(t, os.Chtimes(filepath.Join(dir, "r2", "dir.test"), old, old))
+	require.NoError(t, os.Chtimes(filepath.Join(dir, "r0"), old, old))
 
-	assert.Equal(t, 2, pruneTestbin(dir, 30*time.Minute, now), "只清超龄的 *.test 与 *.test.exe")
+	assert.Equal(t, 4, pruneTestbin(dir, 30*time.Minute, now), "递归只清超龄的 *.test 与 *.test.exe 文件")
 	assert.NoFileExists(t, filepath.Join(dir, "a.test"))
 	assert.NoFileExists(t, filepath.Join(dir, "b.test.exe"))
 	assert.FileExists(t, filepath.Join(dir, "c.test"), "未超龄产物保留")
 	assert.FileExists(t, filepath.Join(dir, ".lock"), "锁文件不清理")
 	assert.FileExists(t, filepath.Join(dir, "keep.txt"), "非产物文件不清理")
+	assert.NoFileExists(t, filepath.Join(dir, "r0", "svc.test"), "路子目录里的超龄产物一并清")
+	assert.FileExists(t, filepath.Join(dir, "r1", "svc.test"), "路子目录里的未超龄产物保留")
+	assert.NoFileExists(t, filepath.Join(dir, "r1", "deep", "dao.test.exe"), "更深层子目录同样递归")
+	assert.FileExists(t, filepath.Join(dir, "r0", ".lock"), "子目录内非产物文件不清理")
+	assert.FileExists(t, filepath.Join(dir, "r0", "keep.txt"))
+	assert.DirExists(t, filepath.Join(dir, "r0"), "子目录本身不删（哪怕 mtime 超龄）")
+	assert.DirExists(t, filepath.Join(dir, "r2", "dir.test"), "名字像产物的目录不删")
 
 	// maxAge<=0 关闭清理
 	mk("d.test", old)
+	mk("r0/e.test", old)
 	assert.Equal(t, 0, pruneTestbin(dir, 0, now), "maxAge=0 关闭清理")
 	assert.FileExists(t, filepath.Join(dir, "d.test"))
+	assert.FileExists(t, filepath.Join(dir, "r0", "e.test"))
 	assert.Equal(t, 0, pruneTestbin(dir, -time.Minute, now), "负 maxAge 同样关闭")
 	assert.FileExists(t, filepath.Join(dir, "d.test"))
 }

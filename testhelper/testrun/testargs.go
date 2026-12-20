@@ -122,17 +122,21 @@ func isRelativeImportPath(ip string) bool {
 		strings.HasPrefix(ip, "./") || strings.HasPrefix(ip, "../")
 }
 
-// route 一路 go test 调用：包清单与分到的并发槽位数（0 = 未获槽，排队语义）
+// route 一路 go test 调用：包清单、分到的并发槽位数（0 = 未获槽，排队语义）与路序号
+// （多路执行启动时按所在位置填入，产物子目录按它分）
 type route struct {
 	pkgs  []string
 	slots int
+	index int
 }
 
-// planRoutes 把同名测试包拆进多路 go test：路数取产物键（execNameOf）的最大重名数，
-// 同路键唯一，同名包才需要拆路。包按「键重名数降序、importPath 升序」排序后逐个
-// 放进尚未持有该键的、当前包数最少的路，天然均衡（最大路 − 最小路 ≤ 1）。
-// 槽位：路按包数降序，前 min(R, p) 路各 1 槽，余槽逐个加给最大的路（包数不减，
-// 恒为第 0 路），其余路 slots=0；p<1 视为 1；无包返回 nil。
+// planRoutes 把同名测试包拆进多路 go test，归属按「键内序」：包按产物键（execNameOf）分组，
+// 组内按 importPath 升序，第 k 名进第 k 路（唯一键全部进第 0 路），路数 = 最大重名数；
+// 同路键唯一，同名包才需要拆路。这样归属只取决于本组的成员与顺序——加一个唯一键的包不挪
+// 任何既有包（产物子目录 r<k> 稳定，缓存不因别处的增删而失配），同名组只在本组成员变化时
+// 才可能顺延；路间不再均衡（第 0 路独大）。
+// 槽位：路按包数降序，前 min(R, p) 路各 1 槽，余槽逐个加给最大的路（包数不减，恒为第 0 路），
+// 其余路 slots=0；p<1 视为 1；无包返回 nil。
 func planRoutes(pkgs []pkgInfo, p int) []route {
 	if len(pkgs) == 0 {
 		return nil
@@ -140,40 +144,26 @@ func planRoutes(pkgs []pkgInfo, p int) []route {
 	if p < 1 {
 		p = 1
 	}
-	keys := make(map[string]string, len(pkgs)) // importPath → 产物键
-	keyCount := make(map[string]int)
+	groups := make(map[string][]pkgInfo)
 	for _, pkg := range pkgs {
 		key := execNameOf(pkg.importPath)
-		keys[pkg.importPath] = key
-		keyCount[key]++
+		groups[key] = append(groups[key], pkg)
 	}
-	sorted := make([]pkgInfo, len(pkgs))
-	copy(sorted, pkgs)
-	sort.SliceStable(sorted, func(i, j int) bool {
-		ci, cj := keyCount[keys[sorted[i].importPath]], keyCount[keys[sorted[j].importPath]]
-		if ci != cj {
-			return ci > cj
-		}
-		return sorted[i].importPath < sorted[j].importPath
-	})
-	routes := make([]route, 0, keyCount[keys[sorted[0].importPath]])
-	for _, pkg := range sorted {
-		key := keys[pkg.importPath]
-		best := -1
-		for i := range routes {
-			if routeHasKey(routes[i], key, keys) {
-				continue
+	keys := make([]string, 0, len(groups))
+	for key := range groups {
+		keys = append(keys, key)
+	}
+	sort.Strings(keys) // 键的处理顺序确定，路内包序随之确定
+	routes := make([]route, 0, len(groups))
+	for _, key := range keys {
+		members := groups[key]
+		sort.Slice(members, func(i, j int) bool { return members[i].importPath < members[j].importPath })
+		for k, member := range members {
+			for k >= len(routes) {
+				routes = append(routes, route{})
 			}
-			// 并列时取最靠前的路，保证结果确定
-			if best < 0 || len(routes[i].pkgs) < len(routes[best].pkgs) {
-				best = i
-			}
+			routes[k].pkgs = append(routes[k].pkgs, member.importPath)
 		}
-		if best < 0 {
-			routes = append(routes, route{pkgs: []string{pkg.importPath}})
-			continue
-		}
-		routes[best].pkgs = append(routes[best].pkgs, pkg.importPath)
 	}
 	// 槽位：路按包数降序；前 min(R, p) 路各 1 槽，余槽逐个加给最大的路
 	m := len(routes)
@@ -186,14 +176,4 @@ func planRoutes(pkgs []pkgInfo, p int) []route {
 	}
 	routes[0].slots += p - m
 	return routes
-}
-
-// routeHasKey 判定一路是否已持有某产物键
-func routeHasKey(r route, key string, keys map[string]string) bool {
-	for _, ip := range r.pkgs {
-		if keys[ip] == key {
-			return true
-		}
-	}
-	return false
 }

@@ -77,6 +77,7 @@ func TestIsVersionElement(t *testing.T) {
 
 func TestPlanRoutes(t *testing.T) {
 	// 包：a/svc, b/svc, c/svc, d/dao, e/dao, f/one, g/two（importPath 末段即键）
+	// 按键内序归属：svc 三成员依 importPath 序落第 0/1/2 路，dao 两成员落第 0/1 路，唯一键 one/two 落第 0 路
 	routes := planRoutes(pkgsOf("a/svc", "b/svc", "c/svc", "d/dao", "e/dao", "f/one", "g/two"), 8)
 	require.Len(t, routes, 3, "最大重名数 3 决定路数")
 	// 不变量：任一路内键唯一；每包恰在一路；槽位和 ≤ 8；每路 ≥1；槽位按包数非升
@@ -86,16 +87,81 @@ func TestPlanRoutes(t *testing.T) {
 	for _, r := range routes {
 		assert.NotEmpty(t, r.pkgs, "每路至少 1 包")
 	}
-	assert.Equal(t, []int{6, 1, 1}, slotsOf(routes), "前 3 路各 1 槽，余槽逐个加给最大的路")
+	assert.ElementsMatch(t, routes[0].pkgs, []string{"a/svc", "d/dao", "f/one", "g/two"}, "第 0 路 = 各键首名 + 唯一键")
+	assert.ElementsMatch(t, routes[1].pkgs, []string{"b/svc", "e/dao"}, "第 1 路 = 各键第二名")
+	assert.ElementsMatch(t, routes[2].pkgs, []string{"c/svc"}, "第 2 路 = svc 第三名")
+	assert.Equal(t, []int{6, 1, 1}, slotsOf(routes), "前 3 路各 1 槽，余槽逐个加给最大的路（按包数非升）")
 	assertSlotsNonIncreasing(t, routes)
-	// 均衡：最大路 − 最小路 ≤ 1
-	assert.LessOrEqual(t, maxLen(routes)-minLen(routes), 1)
 
 	// 边界：无包返回 nil；p<1 视为 1
 	assert.Nil(t, planRoutes(nil, 8))
 	small := planRoutes(pkgsOf("a/svc", "b/svc", "c/svc", "d/dao", "e/dao", "f/one", "g/two"), 0)
 	require.Len(t, small, 3)
 	assert.Equal(t, []int{1, 0, 0}, slotsOf(small), "p<1 视为 1")
+}
+
+// routeIndexOf 各包所在路的下标（按路序展开）
+func routeIndexOf(routes []route) map[string]int {
+	out := make(map[string]int)
+	for i, r := range routes {
+		for _, ip := range r.pkgs {
+			out[ip] = i
+		}
+	}
+	return out
+}
+
+func TestPlanRoutesKeyOrdinalStable(t *testing.T) {
+	base := []string{"a/svc", "b/svc", "c/svc", "d/dao", "e/dao", "f/one", "g/two"}
+	// 每键成员的路线 = 其键内排序名次：跨键独立
+	for _, ip := range base {
+		want := 0
+		switch ip {
+		case "b/svc", "e/dao":
+			want = 1
+		case "c/svc":
+			want = 2
+		}
+		assert.Equal(t, want, routeIndexOf(planRoutes(pkgsOf(base...), 8))[ip], "%s 的路线应等于键内名次", ip)
+	}
+
+	t.Run("加一个唯一键的包，任何既有包都不挪路", func(t *testing.T) {
+		routesBefore := planRoutes(pkgsOf(base...), 8)
+		routesAfter := planRoutes(pkgsOf(append(append([]string{}, base...), "h/three")...), 8)
+		require.Len(t, routesAfter, len(routesBefore), "唯一键不增加路数")
+		before := routeIndexOf(routesBefore)
+		after := routeIndexOf(routesAfter)
+		for _, ip := range base {
+			assert.Equal(t, before[ip], after[ip], "既有包 %s 不得挪路（挪路即缓存 miss 重链）", ip)
+		}
+		assert.Equal(t, 0, after["h/three"], "新唯一键包进第 0 路")
+	})
+
+	t.Run("同名组插入靠前的成员，只有本组其后成员顺延、他键不动", func(t *testing.T) {
+		// "aa/svc" 依 importPath 序落在 a/svc 与 b/svc 之间，成为 svc 第二名
+		withAA := append(append([]string{}, base...), "aa/svc")
+		got := routeIndexOf(planRoutes(pkgsOf(withAA...), 8))
+		require.Len(t, planRoutes(pkgsOf(withAA...), 8), 4, "svc 变 4 成员，路数随之 4")
+		assert.Equal(t, 0, got["a/svc"], "a/svc 仍是 svc 首名")
+		assert.Equal(t, 1, got["aa/svc"], "aa/svc 依 importPath 序成为 svc 第二名")
+		assert.Equal(t, 2, got["b/svc"], "b/svc 顺延到第三名")
+		assert.Equal(t, 3, got["c/svc"], "c/svc 顺延到第四名")
+		for _, ip := range []string{"d/dao", "f/one", "g/two"} {
+			assert.Equal(t, 0, got[ip], "他键首名不动: %s", ip)
+		}
+		assert.Equal(t, 1, got["e/dao"], "他键第二名不动: e/dao")
+	})
+
+	t.Run("包的输入顺序不影响归属", func(t *testing.T) {
+		shuffled := []string{"g/two", "c/svc", "e/dao", "a/svc", "f/one", "b/svc", "d/dao"}
+		assert.Equal(t, routeIndexOf(planRoutes(pkgsOf(base...), 8)), routeIndexOf(planRoutes(pkgsOf(shuffled...), 8)))
+	})
+
+	t.Run("全唯一键只有第 0 路", func(t *testing.T) {
+		routes := planRoutes(pkgsOf("a/one", "b/two", "c/three"), 4)
+		require.Len(t, routes, 1)
+		assert.Equal(t, 4, routes[0].slots, "全部槽给唯一路")
+	})
 }
 
 func TestPlanRoutesMoreRoutesThanP(t *testing.T) {
@@ -162,31 +228,6 @@ func sumSlots(routes []route) int {
 	n := 0
 	for _, r := range routes {
 		n += r.slots
-	}
-	return n
-}
-
-// maxLen 最大路的包数
-func maxLen(routes []route) int {
-	n := 0
-	for _, r := range routes {
-		if len(r.pkgs) > n {
-			n = len(r.pkgs)
-		}
-	}
-	return n
-}
-
-// minLen 最小路的包数（无路返回 0）
-func minLen(routes []route) int {
-	if len(routes) == 0 {
-		return 0
-	}
-	n := len(routes[0].pkgs)
-	for _, r := range routes[1:] {
-		if len(r.pkgs) < n {
-			n = len(r.pkgs)
-		}
 	}
 	return n
 }

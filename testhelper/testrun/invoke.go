@@ -63,17 +63,34 @@ func planTestRun(argv []string, p int, getenv func(string) string) (testPlan, bo
 	return testPlan{routes: routes, ldflags: ld, args: args}, true
 }
 
+// routeOutDir 一路的产物目录：<outDir>/r<路序号>。同名测试包被拆进不同路，各路独立子目录，
+// 同名 .test 才不会互踩——同一个 -o 目录下 go test 会把它们写成同一个文件，每组每轮至少
+// 一包失配重链。
+func routeOutDir(outDir string, index int) string {
+	return filepath.Join(outDir, "r"+strconv.Itoa(index))
+}
+
+// mkdirRouteDirs 为 n 路预先建好各自的产物子目录（go test 不代建）
+func mkdirRouteDirs(outDir string, n int) error {
+	for i := 0; i < n; i++ {
+		if err := os.MkdirAll(routeOutDir(outDir, i), 0o700); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
 // buildRouteArgv 拼一路 go test 命令行：
-// go test -p <slots> [-ldflags <ldflags>] -o <outDir>/ <r.pkgs...> <args.flags...> <args.rest...>；
+// go test -p <slots> [-ldflags <ldflags>] -o <outDir>/r<index>/ <r.pkgs...> <args.flags...> <args.rest...>；
 // ldflags 为空串时省略整对（命令行已有 -ldflags 或 strip 关闭）。-o 以目录收尾（尾部分隔符），
-// go test 据此把各包产物写成 <outDir>/<包名>.test。
+// go test 据此把各包产物写成 <outDir>/r<index>/<包名>.test。
 func buildRouteArgv(r route, ldflags string, outDir string, args testArgs) []string {
 	argv := make([]string, 0, 8+len(r.pkgs)+len(args.flags)+len(args.rest))
 	argv = append(argv, "go", "test", "-p", strconv.Itoa(r.slots))
 	if ldflags != "" {
 		argv = append(argv, "-ldflags", ldflags)
 	}
-	argv = append(argv, "-o", outDir+"/")
+	argv = append(argv, "-o", routeOutDir(outDir, r.index)+"/")
 	argv = append(argv, r.pkgs...)
 	argv = append(argv, args.flags...)
 	return append(argv, args.rest...)
@@ -188,6 +205,7 @@ func runRoutes(routes []route, mk func(route) *exec.Cmd, live int) int {
 		}
 		r := routes[i]
 		r.slots = slots
+		r.index = i // 路序号按所在位置盖戳：手造的路也能拿到自己的产物子目录
 		cmd := mk(r)
 		cmd.Stdin = os.Stdin
 		cmd.SysProcAttr = parentProcAttr()
