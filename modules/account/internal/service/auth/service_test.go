@@ -8,6 +8,7 @@ import (
 	"net/http/httptest"
 	"os"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -18,12 +19,14 @@ import (
 	"github.com/gomooth/pkg/http/jwt"
 	"github.com/gomooth/pkg/http/jwt/jwtstore"
 	"github.com/gomooth/utils/userutil"
+	"github.com/gomooth/xerror"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
 	"server-api/internal/global"
 	"server-api/modules/account/internal/attr"
 	"server-api/modules/account/internal/dao"
+	moecode "server-api/modules/account/internal/ecode"
 	"server-api/modules/account/internal/helper"
 	"server-api/modules/account/internal/model"
 	"server-api/testhelper"
@@ -147,6 +150,28 @@ func stubSaveSess(sess *Session, saveErr error) *Session {
 	return &stubbed
 }
 
+// gatedRemoveStore Remove 门控桩（其余方法经嵌入委托内层真 store）：Remove
+// 委托完成后停住等放行——驱动「败者在胜者删旧之后、释放互斥锁之前抵达」
+// 的确定性时序；Check 调用计数判别败者是否碰过 Check。
+type gatedRemoveStore struct {
+	jwt.StatefulStore
+	reachedRemove chan struct{}
+	resume        chan struct{}
+	checkCalls    atomic.Int32
+}
+
+func (g *gatedRemoveStore) Check(ctx context.Context, userID uint, token string) error {
+	g.checkCalls.Add(1)
+	return g.StatefulStore.Check(ctx, userID, token)
+}
+
+func (g *gatedRemoveStore) Remove(ctx context.Context, userID uint, token string) error {
+	err := g.StatefulStore.Remove(ctx, userID, token)
+	close(g.reachedRemove)
+	<-g.resume
+	return err
+}
+
 // TestLoginNonGinCtxNilHeaderNoPanic 未传请求头兜底：调用方不带
 // WithUTMHeader（服务被请求链外复用的形态）时，登录日志 UTM 字段写零值，
 // 不得 panic 登录主流程。
@@ -199,10 +224,11 @@ func TestRefreshRotationBuildFailureKeepsOld(t *testing.T) {
 	assert.NotEmpty(t, entity2.RefreshToken)
 }
 
-// TestRefreshTokenConcurrentRotationOnlyOneWins 并发轮换安全不变量
-// （并发强互斥在现 store 接口下不可观测——Remove 的 CAS no-op 静默；
-// 本用例锁安全不变量）：同 refresh token 并发轮换，至少一个成功；
-// 全部完成后旧凭证必失效；成功者新凭证至少一个存活可用。
+// TestRefreshTokenConcurrentRotationOnlyOneWins 并发轮换安全不变量（用户端
+// 单槽面同装轮换互斥，与生产同构）：同 refresh token 并发轮换，至少一个
+// 成功（恰一持锁胜出，其余 fail-secure 拒绝）；全部完成后旧凭证必失效；
+// 并发轮换至多一个新凭证存活——0 是允许形态（被调度延迟的败者在胜者轮换
+// 完成后才抵达 Check，按重放族吊销）。
 func TestRefreshTokenConcurrentRotationOnlyOneWins(t *testing.T) {
 	helper.ResetSessionModeForTest()
 	t.Cleanup(func() { helper.ResetSessionModeForTest() })
@@ -213,12 +239,17 @@ func TestRefreshTokenConcurrentRotationOnlyOneWins(t *testing.T) {
 	ctx := context.Background()
 	svc := &Service{}
 	req := &CreateTokenRequest{Account: loginAccount, Password: "rotate-pass-123"}
-	sess, _ := miniUserSess(t)
+	sess, mr := miniUserSess(t)
+	client := goredis.NewClient(&goredis.Options{Addr: mr.Addr()})
+	t.Cleanup(func() { _ = client.Close() })
 	entity, err := svc.Login(newGinCtx(), sess, req)
 	require.NoError(t, err)
 	oldRefresh := entity.RefreshToken
 
 	time.Sleep(1100 * time.Millisecond)
+
+	stubbed := *sess
+	stubbed.RotateMutex = redisRotateMutex(client, "user")
 
 	const n = 4
 	results := make([]*TokenEntity, n)
@@ -230,7 +261,7 @@ func TestRefreshTokenConcurrentRotationOnlyOneWins(t *testing.T) {
 		go func(i int) {
 			defer wg.Done()
 			<-start
-			results[i], errs[i] = svc.RefreshToken(ctx, sess,
+			results[i], errs[i] = svc.RefreshToken(ctx, &stubbed,
 				&CreateTokenRefreshRequest{RefreshToken: oldRefresh})
 		}(i)
 	}
@@ -248,8 +279,8 @@ func TestRefreshTokenConcurrentRotationOnlyOneWins(t *testing.T) {
 	}
 	require.Positive(t, succeeded, "并发轮换应至少一个成功")
 
-	// 成功者新凭证至少一个存活：只读探测（经 RefreshToken 试刷会触发
-	// 族吊销清槽——探测不得有副作用）；单槽覆盖语义下恰一个（最后写者）。
+	// 存活数只读探测（经 RefreshToken 试刷会触发族吊销清槽——探测不得有
+	// 副作用）；互斥下至多一个存活，迟到败者按重放族吊销可清为 0。
 	var userID uint
 	db, _ := global.Database().Get("platform")
 	require.NoError(t, db.Model(&model.User{}).Where("account = ?", loginAccount).Pluck("id", &userID).Error)
@@ -262,7 +293,7 @@ func TestRefreshTokenConcurrentRotationOnlyOneWins(t *testing.T) {
 			alive++
 		}
 	}
-	assert.Positive(t, alive, "并发轮换成功者的新凭证至少一个存活可用")
+	assert.LessOrEqual(t, alive, 1, "并发轮换至多一个新凭证存活；0 是 fail-secure 允许形态——迟到者在胜者轮换完成后才抵达 Check 按重放族吊销")
 
 	// 旧凭证终失效（破坏性断言殿后：此试刷触发族吊销，会清掉存活的新
 	// 凭证——单槽面的重放即族吊销语义）
@@ -272,8 +303,88 @@ func TestRefreshTokenConcurrentRotationOnlyOneWins(t *testing.T) {
 	require.Error(t, err, "旧凭证在并发轮换后必失效")
 }
 
+// TestRefreshTokenLoserRejectedBeforeCheck 确定性时序：轮换互斥先于
+// Check——败者在胜者删旧之后、释放锁之前携同一旧凭证抵达，拿不到锁即
+// fail-secure 拒绝、不得触碰 Check；旧序（锁在 Check 之后）下败者会 Check
+// 失败误入重放族吊销，清掉胜者新凭证（checkCalls 计数与新凭证存活双重判别）。
+func TestRefreshTokenLoserRejectedBeforeCheck(t *testing.T) {
+	helper.ResetSessionModeForTest()
+	t.Cleanup(func() { helper.ResetSessionModeForTest() })
+
+	loginAccount := "rotate-gated-t@t.com"
+	createTestUser(t, loginAccount, "rotate-pass-123", int8(attr.RoleUser))
+
+	ctx := context.Background()
+	svc := &Service{}
+	sess, mr := miniUserSess(t)
+	client := goredis.NewClient(&goredis.Options{Addr: mr.Addr()})
+	t.Cleanup(func() { _ = client.Close() })
+
+	entity, err := svc.Login(newGinCtx(), sess, &CreateTokenRequest{
+		Account: loginAccount, Password: "rotate-pass-123",
+	})
+	require.NoError(t, err)
+	oldRefresh := entity.RefreshToken
+	time.Sleep(1100 * time.Millisecond) // 防同秒签发确定性碰撞（新旧同串即轮换自消）
+
+	inner, err := sess.RefreshStore()
+	require.NoError(t, err)
+	gated := &gatedRemoveStore{
+		StatefulStore: inner,
+		reachedRemove: make(chan struct{}),
+		resume:        make(chan struct{}),
+	}
+	stubbed := *sess
+	stubbed.RefreshStore = func() (jwt.StatefulStore, error) { return gated, nil }
+	stubbed.RotateMutex = redisRotateMutex(client, "user")
+
+	// 胜者 A：持锁轮换，停住于删旧之后、释放锁之前
+	entityA := make([]*TokenEntity, 1)
+	errA := make([]error, 1)
+	doneA := make(chan struct{})
+	go func() {
+		defer close(doneA)
+		entityA[0], errA[0] = svc.RefreshToken(ctx, &stubbed,
+			&CreateTokenRefreshRequest{RefreshToken: oldRefresh})
+	}()
+	select {
+	case <-gated.reachedRemove:
+	case <-doneA:
+		t.Fatalf("胜者未抵达门控点即返回: %v", errA[0])
+	}
+
+	// 败者 B：锁被 A 持有期间携同一旧凭证抵达——应拿不到锁直接拒绝
+	doneB := make(chan struct{})
+	var errB error
+	go func() {
+		defer close(doneB)
+		_, errB = svc.RefreshToken(ctx, &stubbed,
+			&CreateTokenRefreshRequest{RefreshToken: oldRefresh})
+	}()
+	<-doneB
+
+	close(gated.resume)
+	<-doneA
+
+	require.NoError(t, errA[0], "胜者应轮换成功")
+	require.NotNil(t, entityA[0])
+	assert.True(t, xerror.IsXCode(errB, moecode.RefreshTokenInvalid),
+		"锁被持有时败者应 fail-secure 拒绝")
+	assert.Equal(t, int32(1), gated.checkCalls.Load(),
+		"只有胜者碰过 Check——败者拿不到锁时不得触碰 Check")
+
+	// 胜者新凭证经原始 store 存活可用（未遭败者族吊销误清）
+	var userID uint
+	db, _ := global.Database().Get("platform")
+	require.NoError(t, db.Model(&model.User{}).Where("account = ?", loginAccount).Pluck("id", &userID).Error)
+	require.NotZero(t, userID)
+	require.NotEmpty(t, entityA[0].RefreshToken)
+	assert.NoError(t, inner.Check(ctx, userID, entityA[0].RefreshToken), "胜者新凭证应存活可用")
+}
+
 // 编译期断言：桩 store 满足接口
 var _ jwt.StatefulStore = (*failingSaveStore)(nil)
+var _ jwt.StatefulStore = (*gatedRemoveStore)(nil)
 
 // miniAdminSess 管理端差异件 + miniredis 自持（多槽 zset——多端并存
 // 语义），附 per-user 轮换互斥锁（SETNX）。
@@ -395,4 +506,36 @@ func TestLoginRecordsLoginAudit(t *testing.T) {
 	require.NotNil(t, got.LastLoginAt, "登录应写入最后登录时间")
 	assert.WithinRange(t, *got.LastLoginAt, before, after, "最后登录时间应由本次登录写入（落在登录调用前后之间）")
 	assert.Equal(t, "203.0.113.7", got.LastLoginIP, "登录应写入最后登录 IP")
+}
+
+// TestIssueForUserSkipsGates 免密签发入口跳过闸：State=0（封禁态）用户直接
+// IssueForUser 仍应签发成功——State/LoginAllowed 闸由调用方负责（第三方
+// 登录链已完成自身闸校验），本方法只承接登录尾段（软单端 Clean + 签发）。
+func TestIssueForUserSkipsGates(t *testing.T) {
+	helper.ResetSessionModeForTest()
+	t.Cleanup(func() { helper.ResetSessionModeForTest() })
+
+	loginAccount := "issue-gate-skip-t@t.com"
+	createTestUser(t, loginAccount, "issue-pass-123", int8(attr.RoleUser))
+
+	ctx := context.Background()
+	svc := &Service{}
+	sess, _ := miniUserSess(t)
+
+	// 直改 state=0 绕过闸：登录入口会在此拒绝，免密入口应放行（闸前置由调用方负责）
+	db, _ := global.Database().Get("platform")
+	require.NoError(t, db.Model(&model.User{}).Where("account = ?", loginAccount).
+		Updates(map[string]any{"state": 0}).Error)
+
+	var userID uint
+	require.NoError(t, db.Model(&model.User{}).Where("account = ?", loginAccount).
+		Pluck("id", &userID).Error)
+	require.NotZero(t, userID)
+
+	vw, err := dao.NewVWUser().First(ctx, userID, "UserRoles")
+	require.NoError(t, err)
+
+	entity, err := svc.IssueForUser(newGinCtx(), sess, vw)
+	require.NoError(t, err)
+	assert.NotEmpty(t, entity.AccessToken)
 }
