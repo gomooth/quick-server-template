@@ -15,15 +15,15 @@ import (
 type PaginateRequest struct {
 	httmodel.SearchRequest `tstype:"-,extends"`
 
-	Account string `form:"account" json:"account"`
-	Keyword string `form:"keyword" json:"keyword"` // 账号/昵称/邮箱 三列模糊
+	Account string `form:"account" json:"account,omitempty"`
+	Keyword string `form:"keyword" json:"keyword,omitempty"` // 账号/昵称/邮箱 三列模糊
 }
 
 type CreateRequest struct {
 	Account   string `json:"account"`
-	Nickname  string `json:"nickname"`
-	AvatarURL string `json:"avatarUrl"`
-	Email     string `json:"email"`
+	Nickname  string `json:"nickname,omitempty"`
+	AvatarURL string `json:"avatarUrl,omitempty"`
+	Email     string `json:"email,omitempty"`
 	Password  string `json:"password"`
 	Genres    []int8 `json:"genres"` // 角色集必须 []int8：[]uint8 即 []byte，encoding/json 按 base64 字符串序列化，与实体/DAO 的 []int8 相悖
 }
@@ -53,10 +53,10 @@ func (in *CreateRequest) Validate() error {
 
 type ModifyRequest struct {
 	Account   string  `json:"account"`
-	Nickname  string  `json:"nickname"`
-	AvatarURL string  `json:"avatarUrl"`
-	Email     *string `json:"email"` // nil=不改、""=清空、非空=覆盖
-	Password  string  `json:"password"`
+	Nickname  string  `json:"nickname,omitempty"`
+	AvatarURL string  `json:"avatarUrl,omitempty"`
+	Email     *string `json:"email,omitempty"` // nil=不改、""=清空、非空=覆盖
+	Password  string  `json:"password,omitempty"`
 	Genres    []int8  `json:"genres"` // 角色集必须 []int8：[]uint8 即 []byte，encoding/json 按 base64 字符串序列化，与实体/DAO 的 []int8 相悖
 	State     int8    `json:"state"`
 }

@@ -105,6 +105,41 @@ func TestValidateEmail(t *testing.T) {
 	}
 }
 
+// TestModifyRequestOmitsEmptyFields 钉住修改请求契约的可选字段形态：
+// 昵称/头像/邮箱/密码「不传=保留原值」语义，零值时不得出现在 JSON 里
+// （生成的 TS 类型据此标可选）；必填字段 account/genres/state 任何值都序列化。
+func TestModifyRequestOmitsEmptyFields(t *testing.T) {
+	payload, err := json.Marshal(&ModifyRequest{})
+	require.NoError(t, err)
+
+	var m map[string]json.RawMessage
+	require.NoError(t, json.Unmarshal(payload, &m))
+
+	for _, key := range []string{"nickname", "avatarUrl", "email", "password"} {
+		assert.NotContains(t, m, key, "可选字段 %s 零值时不应出现在 JSON 里", key)
+	}
+	for _, key := range []string{"account", "genres", "state"} {
+		assert.Contains(t, m, key, "必填字段 %s 应始终序列化", key)
+	}
+}
+
+// TestCreateRequestOmitsOptionalFields 同款钉创建请求契约：昵称/头像/邮箱
+// 可不填，零值省略；必填字段 account/password/genres 始终序列化。
+func TestCreateRequestOmitsOptionalFields(t *testing.T) {
+	payload, err := json.Marshal(&CreateRequest{})
+	require.NoError(t, err)
+
+	var m map[string]json.RawMessage
+	require.NoError(t, json.Unmarshal(payload, &m))
+
+	for _, key := range []string{"nickname", "avatarUrl", "email"} {
+		assert.NotContains(t, m, key, "可选字段 %s 零值时不应出现在 JSON 里", key)
+	}
+	for _, key := range []string{"account", "password", "genres"} {
+		assert.Contains(t, m, key, "必填字段 %s 应始终序列化", key)
+	}
+}
+
 func TestModifyEmailTriStateValidation(t *testing.T) {
 	in := &ModifyRequest{Account: "u", Genres: []int8{0}, State: 1} // Email nil
 	assert.NoError(t, in.Validate())
