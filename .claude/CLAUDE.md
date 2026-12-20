@@ -75,7 +75,7 @@ modules/           → 领域模块（职责分工一级轴）
   example/         → 示例模块（脚手架范本）
   modules.go       → fwmod.IModule（framework/module 包）切片循环装配，Register + Release 双向闭环（mooth 独占维护，无人手工编辑）
 internal/          → 平台层（零模块 import，守护测试强制；otel SDK 只进 internal/telemetry）
-  bootstrap/ config/ database/ httpserver/ logger/ registry/ mqhelper/ secrets/ archtest/
+  bootstrap/ config/ database/ httpserver/ logger/ registry/(RESTFul 豁免登记) mqhelper/ secrets/ archtest/
   store/           → 平台持久化 store 子树（failedstore/langstore，gorm 不出平台）
   server/          → 端口与运行器子树（包独立：边界完整 + 管理聚合）
     userport/ adminport/ openapiport/ crontab/ queuer/
