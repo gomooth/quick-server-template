@@ -1,15 +1,15 @@
 stages: [gate, test, build]
 
 # gate：本地闸镜像（与 .githooks/pre-commit 三步同构）。
-# 单测档零设施（无需 redis service）；测试二进制含 mattn sqlite
-# 仍需 CGO+gcc（golang 镜像自带 gcc）。
+# 单测档零设施；测试二进制纯 Go 无 CGO，链接只付 strip 后的成本
+# （go test -ldflags='-s -w'）。
 # golangci-lint 经 go run 以镜像的 Go 构建——官方 lint 镜像的 Go 版本低于本仓
 # go 指令，历史分诊期 job 只有 typecheck 噪音、从未产出真实结论；版本见 Makefile GOLANGCI_VERSION。
 gate:
   stage: gate
   image: golang:1.27
   variables:
-    CGO_ENABLED: "1"
+    CGO_ENABLED: "0"
     # 构建与分析缓存落项目目录（GitLab cache 只收项目内路径）；.dist/ 已 gitignore、dockerignore、守护测试遍历已跳过
     GOCACHE: "$CI_PROJECT_DIR/.dist/gocache"
     GOMODCACHE: "$CI_PROJECT_DIR/.dist/gomodcache"
@@ -29,12 +29,11 @@ gate:
     - test -z "$(gofmt -l $(git ls-files -- '*.go'))" || { gofmt -l $(git ls-files -- '*.go'); exit 1; }
     - test -z "$(goimports -l -local server-api $(git ls-files -- '*.go'))" || { goimports -l -local server-api $(git ls-files -- '*.go'); exit 1; }
     - make lint
-    - go test -short ./... -count=1
+    - go test -short ./... -count=1 -ldflags='-s -w'
 
-# gate:windows：交叉编译门（与 gate 并行）。GOOS=windows + CGO_ENABLED=0
-# 一次覆盖两个维度：windows 无 syscall.Kill 等 POSIX 面、mattn sqlite 的
-# 非 cgo 桩（错误类型只在 cgo 构建存在）；交叉编译时工具链本就缺省
-# CGO_ENABLED=0，显式声明防本地环境变量漂移
+# gate:windows：交叉编译门（与 gate 并行）。GOOS=windows + CGO_ENABLED=0，
+# 覆盖 Windows 无 POSIX 信号面（syscall.Kill 等）；交叉编译时工具链本就
+# 缺省 CGO_ENABLED=0，显式声明防本地环境变量漂移
 gate:windows:
   stage: gate
   image: golang:1.27
@@ -51,7 +50,7 @@ test:
   services:
     - name: redis:7-alpine
       alias: redis
-  variables: { CGO_ENABLED: "1", TEST_REDIS_ADDR: "redis:6379" }
+  variables: { CGO_ENABLED: "0", TEST_REDIS_ADDR: "redis:6379" }
   script:
     - go build ./...
     - make test   # 本地与 CI 共用口径（含 archtest 与全部重档用例）
@@ -74,7 +73,7 @@ test:postgres:
     - name: postgres:18.7-alpine
       alias: postgres
   variables:
-    CGO_ENABLED: "1"
+    CGO_ENABLED: "0"
     TEST_REDIS_ADDR: "redis:6379"
     POSTGRES_PASSWORD: "ci-only"
     POSTGRES_DB: "platform"
