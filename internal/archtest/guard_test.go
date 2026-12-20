@@ -10,6 +10,7 @@ import (
 	"path/filepath"
 	"regexp"
 	"strings"
+	"sync"
 	"testing"
 
 	"server-api/testhelper"
@@ -21,6 +22,15 @@ var (
 	serviceRe = regexp.MustCompile(`^server-api/modules/([^/]+)/internal/service/`)
 )
 
+// loadDeps 的 import 图经包级 sync.Once 一次加载、多守护复用：
+// 同包多条守护各自调用本函数时只执行一次 go list（包级加载开销从 O(守护数) 收敛到 O(1)），
+// 加载失败随 depsErr 缓存、后续每次调用同样 Fatal（守护不因缓存而放过失败）。
+var (
+	depsOnce  sync.Once
+	depsCache map[string][]string
+	depsErr   error
+)
+
 // loadDeps 一次 go list 取全模块直接 import 图：pkg → 直接依赖（仅本仓包，不含测试文件）。
 // 规则作用于直接 import（白名单本意）：经 facade 根包的合法引用，其传递闭包
 // 必然包含对方模块的内部包（Go 语义），不构成违规。
@@ -28,37 +38,46 @@ var (
 func loadDeps(t *testing.T) map[string][]string {
 	t.Helper()
 
-	root, err := testhelper.FindProjectRoot()
-	if err != nil {
-		t.Fatalf("find project root failed: %v", err)
-	}
-
-	cmd := exec.Command("go", "list", "-f",
-		`{{.ImportPath}}{{"\t"}}{{join .Imports " "}}`, "./...")
-	cmd.Dir = root
-	out, err := cmd.Output()
-	if err != nil {
-		t.Fatalf("go list failed: %v", err)
-	}
-
-	deps := make(map[string][]string)
-	for _, line := range strings.Split(string(out), "\n") {
-		if line == "" {
-			continue
+	depsOnce.Do(func() {
+		root, err := testhelper.FindProjectRoot()
+		if err != nil {
+			depsErr = fmt.Errorf("find project root failed: %w", err)
+			return
 		}
-		parts := strings.SplitN(line, "\t", 2)
-		pkg := parts[0]
-		var ds []string
-		if len(parts) == 2 {
-			for _, d := range strings.Fields(parts[1]) {
-				if strings.HasPrefix(d, "server-api/") {
-					ds = append(ds, d)
+
+		cmd := exec.Command("go", "list", "-f",
+			`{{.ImportPath}}{{"\t"}}{{join .Imports " "}}`, "./...")
+		cmd.Dir = root
+		out, err := cmd.Output()
+		if err != nil {
+			depsErr = err
+			return
+		}
+
+		deps := make(map[string][]string)
+		for _, line := range strings.Split(string(out), "\n") {
+			if line == "" {
+				continue
+			}
+			parts := strings.SplitN(line, "\t", 2)
+			pkg := parts[0]
+			var ds []string
+			if len(parts) == 2 {
+				for _, d := range strings.Fields(parts[1]) {
+					if strings.HasPrefix(d, "server-api/") {
+						ds = append(ds, d)
+					}
 				}
 			}
+			deps[pkg] = ds
 		}
-		deps[pkg] = ds
+		depsCache = deps
+	})
+
+	if depsErr != nil {
+		t.Fatalf("go list failed: %v", depsErr)
 	}
-	return deps
+	return depsCache
 }
 
 // faceOf 判断包是否为面（userapi/adminapi/openapi/consumer 的根包或子包；
