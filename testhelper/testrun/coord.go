@@ -110,9 +110,13 @@ func computeP(numCPU int, memTotal uint64, active int) int {
 	return 1
 }
 
-// injectP go test 命令且未显式给 -p 时在子命令名后注入 -p，其余命令原样返回
+// compileSubcommands 注入 -p 的 go 子命令：测试、构建、静态检查吃同一份 CPU/内存，
+// 都按活跃路数均分；其余子命令（mod、run、env…）与非 go 命令原样透传。
+var compileSubcommands = map[string]bool{"test": true, "build": true, "vet": true}
+
+// injectP 编译类子命令（test/build/vet）且未显式给 -p 时在子命令名后注入 -p，其余命令原样返回
 func injectP(argv []string, p int) []string {
-	if len(argv) < 2 || filepath.Base(argv[0]) != "go" || argv[1] != "test" {
+	if len(argv) < 2 || filepath.Base(argv[0]) != "go" || !compileSubcommands[argv[1]] {
 		return argv
 	}
 	for _, arg := range argv[2:] {

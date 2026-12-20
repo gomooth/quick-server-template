@@ -1,6 +1,7 @@
 // Package main 测试运行资源协调器：测试命令统一经它启动。启动前做两件卫生——
 // 清理被中断的编译留下的临时目录、在缓存盘紧张时回收 GOCACHE；
-// 再按当前活跃并发路数均分机器资源，给 go test 注入合适的 -p。
+// 再按当前活跃并发路数均分机器资源，给 go 的编译类子命令（test / build / vet）
+// 注入合适的 -p；mooth 的收尾编译自检也经它启动。
 // CI 环境或 TESTRUN_OFF=1 时不做任何协调，只透传命令。
 //
 // 用法：go run ./testhelper/testrun [--check] [-v] -- <command> [args...]

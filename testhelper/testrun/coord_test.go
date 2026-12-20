@@ -65,10 +65,40 @@ func TestInjectP(t *testing.T) {
 			[]string{"go", "test", "-p", "2", "./..."},
 		},
 		{
-			"非 test 子命令不注入",
+			"go build 无 -p 注入",
 			[]string{"go", "build", "./..."},
 			4,
-			[]string{"go", "build", "./..."},
+			[]string{"go", "build", "-p", "4", "./..."},
+		},
+		{
+			"go vet 无 -p 注入",
+			[]string{"go", "vet", "./..."},
+			2,
+			[]string{"go", "vet", "-p", "2", "./..."},
+		},
+		{
+			"go build 已有 -p 不注入",
+			[]string{"go", "build", "-p", "2", "./..."},
+			4,
+			[]string{"go", "build", "-p", "2", "./..."},
+		},
+		{
+			"go vet 已有 -p 不注入",
+			[]string{"go", "vet", "-p", "2", "./..."},
+			4,
+			[]string{"go", "vet", "-p", "2", "./..."},
+		},
+		{
+			"非编译类 go 子命令不注入（mod tidy）",
+			[]string{"go", "mod", "tidy"},
+			4,
+			[]string{"go", "mod", "tidy"},
+		},
+		{
+			"非编译类 go 子命令不注入（run）",
+			[]string{"go", "run", "./cmd/x"},
+			4,
+			[]string{"go", "run", "./cmd/x"},
 		},
 		{
 			"非 go 命令不注入",
