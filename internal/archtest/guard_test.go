@@ -928,3 +928,103 @@ func TestCheckSharedNoModuleImportSynthetic(t *testing.T) {
 		})
 	}
 }
+
+// —— R9 能力包禁直接依赖 gorm（源码文本扫描，同 R6-R8 机制）：——
+// service 层只见领域语义与编排，DB 操作全部落 DAO（复杂事务下沉 DAO 方法，
+// 规则见 .claude/rules/service-standard.md）；此前仅约定句、无守护。落位标记：
+// modules/*/internal/service/ 非测试 .go 含 `gorm.io/gorm` import 即违规——
+// *gorm.DB / global.Database() 链式用法必经该 import，import 即精确标记。
+// _test.go 不参与（测试夹具可建库）。
+
+// checkServiceNoGorm 实现 R9：返回违规描述列表。
+func checkServiceNoGorm(root string) []string {
+	var violations []string
+	modDir := filepath.Join(root, "modules")
+	walkErr := filepath.WalkDir(modDir, func(path string, d fs.DirEntry, err error) error {
+		if err != nil {
+			return err
+		}
+		if d.IsDir() || !strings.HasSuffix(path, ".go") || strings.HasSuffix(path, "_test.go") {
+			return nil
+		}
+		rel, relErr := filepath.Rel(modDir, path)
+		if relErr != nil || !strings.Contains(filepath.ToSlash(rel), "/internal/service/") {
+			return nil
+		}
+		data, readErr := os.ReadFile(path)
+		if readErr != nil {
+			violations = append(violations, fmt.Sprintf("读 %s 失败: %v", rel, readErr))
+			return nil
+		}
+		if strings.Contains(string(data), "gorm.io/gorm") {
+			violations = append(violations, fmt.Sprintf("能力包源码直接依赖 gorm（分层契约：DB 操作落 DAO）: %s", rel))
+		}
+		return nil
+	})
+	if walkErr != nil {
+		violations = append(violations, fmt.Sprintf("扫描 service 树失败: %v", walkErr))
+	}
+	return violations
+}
+
+// TestServiceNoGorm 真实仓树 R9：service 树零 gorm 直接依赖。
+func TestServiceNoGorm(t *testing.T) {
+	root := projectRoot(t)
+	if vs := checkServiceNoGorm(root); len(vs) != 0 {
+		t.Fatalf("service 树存在 gorm 直接依赖：%v", vs)
+	}
+}
+
+func TestCheckServiceNoGormSynthetic(t *testing.T) {
+	cases := []struct {
+		name  string
+		files map[string]string
+		want  int
+	}{
+		{
+			name: "service 能力包 import gorm 违规",
+			files: map[string]string{
+				"modules/example/internal/service/admin/order/service.go": "package order\n\nimport \"gorm.io/gorm\"\n\nvar _ *gorm.DB\n",
+			},
+			want: 1,
+		},
+		{
+			name: "dao 层同串不违规（dao 本就是 gorm 消费层）",
+			files: map[string]string{
+				"modules/example/internal/dao/order.go": "package dao\n\nimport \"gorm.io/gorm\"\n\nvar _ *gorm.DB\n",
+			},
+			want: 0,
+		},
+		{
+			name: "测试文件豁免（夹具可建库）",
+			files: map[string]string{
+				"modules/example/internal/service/admin/order/service_test.go": "package order\n\nimport \"gorm.io/gorm\"\n\nvar _ *gorm.DB\n",
+			},
+			want: 0,
+		},
+		{
+			name: "面侧目录不含 internal/service 段不违规",
+			files: map[string]string{
+				"modules/example/adminapi/order/router.go": "package order\n\nimport \"gorm.io/gorm\"\n\nvar _ *gorm.DB\n",
+			},
+			want: 0,
+		},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			root := t.TempDir()
+			for path, content := range tc.files {
+				full := filepath.Join(root, path)
+				if err := os.MkdirAll(filepath.Dir(full), 0o755); err != nil {
+					t.Fatalf("建目录失败: %v", err)
+				}
+				if err := os.WriteFile(full, []byte(content), 0o644); err != nil {
+					t.Fatalf("写文件失败: %v", err)
+				}
+			}
+			if vs := checkServiceNoGorm(root); len(vs) != tc.want {
+				t.Fatalf("违规数 = %d, want = %d：%v", len(vs), tc.want, vs)
+			}
+		})
+	}
+}
