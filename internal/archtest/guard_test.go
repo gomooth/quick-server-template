@@ -355,9 +355,13 @@ func TestCheckFacesDoNotImportFacesSynthetic(t *testing.T) {
 // 手建目录漏 var Module 协议、清单外消费他模块 .Module、测试外换 .Facade 替身。
 
 // 模块协议三条判定正则（R6 别名无关：\w+ 匹配任意 import 别名；R8 的 [^=] 排除 == 比较）。
+// R7 的 [^[] 排除泛型函数调用形态 `pkg.Module[T](...)`——声明式模块配置的读侧
+// 平台 API（config.Module[T]，docs/configuration.md「声明式结构体」记载形态），
+// 限定符是平台包而非模块根包，不属跨模块单例引用；R7 守护的是 `模块根包.Module`
+// 单例（fwmod.IModule var）逃出清单。
 var (
 	moduleRootVarRe = regexp.MustCompile(`(?m)^var Module \w+\.IModule`)
-	moduleRefRe     = regexp.MustCompile(`\w+\.Module\b`)
+	moduleRefRe     = regexp.MustCompile(`\w+\.Module\b[^[]`)
 	facadeAssignRe  = regexp.MustCompile(`\.Facade\s*=[^=]`)
 )
 
@@ -425,7 +429,8 @@ func TestModuleRootProtocol(t *testing.T) {
 
 // checkModuleUsageOutsideManifest 实现 R7：
 // modules/modules.go 清单是 Module 唯一合法消费点——清单之外的 modules/ 源码出现
-// `包名.Module` 限定引用即违规；_test.go 不参与。返回违规描述列表。
+// `包名.Module` 限定引用即违规（泛型函数调用 `pkg.Module[T]` 除外——声明式模块
+// 配置读侧平台 API）；_test.go 不参与。返回违规描述列表。
 func checkModuleUsageOutsideManifest(root string) []string {
 	var violations []string
 	manifest := filepath.Join(root, "modules", "modules.go")
@@ -625,6 +630,13 @@ func TestCheckModuleUsageOutsideManifestSynthetic(t *testing.T) {
 			name: "_test.go 含同串豁免",
 			files: map[string]string{
 				"modules/example/example_test.go": "package example\n\nfunc TestBoot(t *testing.T) { example.Module.Register() }\n",
+			},
+			want: 0,
+		},
+		{
+			name: "config.Module[Config](...) 泛型调用不违规（声明式配置读侧平台 API，非单例引用）",
+			files: map[string]string{
+				"modules/example/internal/helper/cfg.go": "package helper\n\nfunc on() bool {\n\tcfg, ok := config.Module[Config](\"example\")\n\treturn ok && cfg.On\n}\n",
 			},
 			want: 0,
 		},
