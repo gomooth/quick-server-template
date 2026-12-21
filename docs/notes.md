@@ -13,9 +13,12 @@
 - **远程配置未启用签名校验**：`-conf=https://…` 而 `-conf-pubkey` 未给时启动 WARN `remote config signature verification disabled (no -conf-pubkey)`（守护测试：`TestGetConfigFilenameHTTPPolicy`）——主配置对进程是最高信任输入（数据库 DSN、密钥引用、管理端密码都在其中），此形态下链路完整性不设防：配置中心被攻破或内容在传输中被篡改，进程下个轮询周期即照单全收。生产建议配公钥验签（签发与挂载见 `docs/deployment.md`「远程配置：签名与轮询」）；验签开启后配置与 `.sig` 必须成对发布，只更配置不同步签名则保留旧配置（启动期直接拒绝）
 - **`-conf-allow-http` 放行明文远程配置**：远程配置缺省仅 https，该旗标显式放行 `http://` 并告警 `remote config over plain http`（守护测试：`TestNewRemoteHTTPPolicy`）——明文链路上配置与签名可被整体替换（攻击者连 `.sig` 一起换，验签防不住），且内容对链路观察者可见；仅限链路自认安全（同可用区内网、已另行加密）的场景，跨公网拉配置一律 https + 公钥验签
 - **远程配置签名校验不防回滚**：`-conf-pubkey` 验签防的是「配置中心被攻破或误发布导致的任意内容注入」——私钥不在配置中心，攻破者签不出新内容；但它**不防回放**：攻破者可把配置与 `.sig` 一并回退到任一历史已签名版本——恢复已收紧的 CORS 白名单/数据源连接串、复活已下线的端点。签名只对字节负责，无版本号/时间戳校验，进程侧的拉取验证器（ETag/Last-Modified）是内存态、重启清零——旧版本重新发布即作为「新变更」通过验签落盘生效。缓解：配置中心侧保留发布审计与告警（发现内容回退即人工介入）；密钥轮换与版本标识纳入签名覆盖范围留后续设计
+- **OIDC（启用 `[modules.account.oidc]` 时）**：`insecure_skip_verify` 仅供自签证书 IdP 的内网调试、生产禁用（仅影响后端出站 TLS，缺省 false）（守护测试：`TestClientInsecureSkipVerifyAppliesWithoutInternalURL`）；`redirect_uri` 白名单校验、固定优先，换票只认 state 保存值（守护测试：`TestRedirectURIValidation`）；`client_secret` 密文落库不回显（守护测试：`TestProviderCreate`）；一次性 state（GETDEL 原子消费、5 分钟）与绑定回调先鉴权——401 不消耗 state 供刷新后重试、归属不符 403 作废且绝不误报 401（守护测试：`TestCallbackBindPurposeAndCSRF`）；按账号自动绑定仅认 `email_verified` 的 claim 且带超管防接管（守护测试：`TestCallbackLoginAutoBindByAccount`）；公开端点不拼 IdP 错误细节（排障靠 Warn 日志）
 
 ## 常见陷阱
 
+- **OIDC 关闭态两表仍建**：`[modules.account.oidc].enabled=false`（或缺省）时不挂路由、不登记豁免，但 `oidc_providers` / `oidc_account_binds` 两张表仍随 account 基线闭包 `auto_migrate` 建立——与 audit 整模块级 `enabled=false` 不建表不同；域级无按表开关，开启只需重启（守护测试：`TestAdminAPIRoutesOIDCGateOff`）
+- **account 段改声明式结构体后自写键不再静默**：`[modules.account]` 登记了私有配置结构体（`oidc` 子段），段内未声明的键（拼错、退役键、下游自加键）解析时告警点名、且不再收进 `config.Current().Modules["account"].Extras`——曾把自写键放该段经 `Extras` 读取的须迁到自有模块段；`db_connect` 平台键行为不变（守护测试：`TestOIDCEnabledReadsDeclaredConfig`）
 - **Cache 禁用但代码使用**：DAO/Service 调用 `global.StringCacheManager()` 前未检查错误，导致运行时 panic（守护测试：`TestAccessorsDisabledReturnError`）
 - **stateful 会话需 Redis**：`session_mode=stateful` 而 Redis 未启用时，登录/刷新/验签链返回明确错误（错误码 11011，指引启用 `[data.redis]` 后重启），无内存降级（守护测试：`TestStatefulStoresRedisDisabled`）
 - **模式别名**：`cron`/`job`/`cronjob` 等效；`cmd`/`command` 等效（未守护）

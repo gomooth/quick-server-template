@@ -65,7 +65,10 @@ cmd/server/        → 唯一入口（-mode 选运行形态）；装配经 modul
 modules/           → 领域模块（职责分工一级轴）
   account/         → 用户·角色·权限（平台自带）
     userapi/ adminapi/ openapi/   → 面（public，薄：面壳 main.go + 域子包 router+controller）
+    adminapi/oidc/                → OIDC 统一身份认证登录域（身份源/绑定/回调，15 路由；[modules.account.oidc].enabled 门控缺省关、关闭态不挂路由不登记豁免）
     internal/{service,core?,model,dao,cache,attr,filter,ecode} → 模块私有
+    internal/oidc/                → OIDC 协议客户端纯库包（Discovery/PKCE 授权地址/换票验签 + FakeClient 测试缝）
+    internal/service/auth/session_admin.go → 管理面会话差异件单点（AdminSession/AdminLoginAllowed；面段消费方经此处取，面段互不 import）
     internal/middleware/          → 模块中间件（openapi/ 面专属：签名/鉴权；受保护路由缓存挂鉴权守卫链尾，用户端/管理端公开路由匿名缓存经 registry 面级件挂载；开放面面级件两件：限流归端口 openapiport 装配，幂等键经 registry 由 account 登记）
     facade.go      → IFacade 接口 + var Facade 单例 + 私有实现（跨模块唯一契约：只读查询 + 鉴权组合件工厂）
   audit/           → 操作审计（模块化范本：平台能力长成域——机制经 registry 面级件反转挂载，身份契约在 shared/audit；领域审计事件消费者落库 domain_audit_logs；领域审计查询/导出面（adminapi/domainaudit））
