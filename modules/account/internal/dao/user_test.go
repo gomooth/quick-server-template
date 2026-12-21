@@ -536,3 +536,84 @@ func TestIsUniqueConstraintErrDialects(t *testing.T) {
 		})
 	}
 }
+
+// TestUpdateEmailIfBlank 空邮箱定向补填：空邮箱写入且读回等于入参；已有邮箱
+// 零写入（返回 false，原值保留）；入参缺漏拒绝。
+func TestUpdateEmailIfBlank(t *testing.T) {
+	ctx := context.Background()
+	account := "oidc-email-blank"
+	cleanupUserRowsByAccount(account)
+	t.Cleanup(func() { cleanupUserRowsByAccount(account) })
+
+	record := &model.User{Account: account, Nickname: "补邮箱", Password: "x", State: 1}
+	require.NoError(t, NewUser().Create(ctx, []int8{int8(attr.RoleUser)}, record,
+		&model.UserStat{FromPlatformID: attr.UserFromPlatformAccount}))
+	db, err := global.Database().Get(DBName())
+	require.NoError(t, err)
+
+	// 空邮箱 → 补填成功，读回等于入参
+	wrote, err := NewUser().UpdateEmailIfBlank(ctx, record.ID, "fill@t.com")
+	require.NoError(t, err)
+	assert.True(t, wrote, "空邮箱应补填成功")
+	var got model.User
+	require.NoError(t, db.Where("id = ?", record.ID).First(&got).Error)
+	assert.Equal(t, "fill@t.com", got.Email, "补填后邮箱应等于入参")
+
+	// 已有邮箱 → 零写入（false），原值保留
+	wrote, err = NewUser().UpdateEmailIfBlank(ctx, record.ID, "other@t.com")
+	require.NoError(t, err)
+	assert.False(t, wrote, "已有邮箱不得再写")
+	require.NoError(t, db.Where("id = ?", record.ID).First(&got).Error)
+	assert.Equal(t, "fill@t.com", got.Email, "已有邮箱应原样保留")
+
+	// 入参缺漏拒绝
+	_, err = NewUser().UpdateEmailIfBlank(ctx, 0, "a@t.com")
+	assert.True(t, xerror.IsXCode(err, xcode.DBRequestParamError), "主键为空应拒绝，实际: %v", err)
+	_, err = NewUser().UpdateEmailIfBlank(ctx, record.ID, "")
+	assert.True(t, xerror.IsXCode(err, xcode.DBRequestParamError), "空邮箱入参应拒绝，实际: %v", err)
+}
+
+// TestSoftDeleteCascadeOIDC 级联软删：用户与其 OIDC 绑定行同事务软删
+// （Unscoped 下两行 DeletedAt 均置位）；无绑定用户照常软删；主键为空拒绝。
+func TestSoftDeleteCascadeOIDC(t *testing.T) {
+	ctx := context.Background()
+	account := "oidc-cascade-del"
+	cleanupUserRowsByAccount(account)
+	t.Cleanup(func() { cleanupUserRowsByAccount(account) })
+
+	record := &model.User{Account: account, Nickname: "级联删", Password: "x", State: 1}
+	require.NoError(t, NewUser().Create(ctx, []int8{int8(attr.RoleUser)}, record,
+		&model.UserStat{FromPlatformID: attr.UserFromPlatformAccount}))
+	db, err := global.Database().Get(DBName())
+	require.NoError(t, err)
+
+	const providerID = uint(9601)
+	bind := &model.OIDCAccountBind{ProviderID: providerID, UserID: record.ID, Subject: "subject-cascade-x"}
+	require.NoError(t, db.Create(bind).Error)
+	t.Cleanup(func() {
+		db.Unscoped().Where("provider_id = ?", providerID).Delete(&model.OIDCAccountBind{})
+	})
+
+	require.NoError(t, NewUser().SoftDeleteCascadeOIDC(ctx, record.ID))
+
+	var gotUser model.User
+	require.NoError(t, db.Unscoped().Where("id = ?", record.ID).First(&gotUser).Error)
+	assert.True(t, gotUser.DeletedAt.Valid, "用户应已软删")
+	var gotBind model.OIDCAccountBind
+	require.NoError(t, db.Unscoped().Where("id = ?", bind.ID).First(&gotBind).Error)
+	assert.True(t, gotBind.DeletedAt.Valid, "绑定行应随用户级联软删")
+
+	// 无绑定用户照常软删
+	solo := &model.User{Account: "oidc-cascade-solo", Nickname: "无绑定", Password: "x", State: 1}
+	require.NoError(t, NewUser().Create(ctx, []int8{int8(attr.RoleUser)}, solo,
+		&model.UserStat{FromPlatformID: attr.UserFromPlatformAccount}))
+	t.Cleanup(func() { cleanupUserRowsByAccount("oidc-cascade-solo") })
+	require.NoError(t, NewUser().SoftDeleteCascadeOIDC(ctx, solo.ID))
+	var gotSolo model.User
+	require.NoError(t, db.Unscoped().Where("id = ?", solo.ID).First(&gotSolo).Error)
+	assert.True(t, gotSolo.DeletedAt.Valid, "无绑定用户应照常软删")
+
+	// 主键为空拒绝
+	err = NewUser().SoftDeleteCascadeOIDC(ctx, 0)
+	assert.True(t, xerror.IsXCode(err, xcode.DBRequestParamError), "主键为空应拒绝，实际: %v", err)
+}
