@@ -45,6 +45,7 @@ URL 形态与切换检查单见 `docs/deployment.md`「端口隔离与 URL 约�
 - 双 store：Redis 启用 → 多实例共享精确计数（键前缀分端口隔离）（守护测试：`TestLoginRateLimitSharedAcrossInstances`、`TestLoginRateLimitRedisPortIsolation`）；未启用 → 内存令牌桶（ulule）单实例计数，clone 开箱零依赖。Redis 运行期故障 → 放行+告警（fail-open：限流为软保护，不连坐登录可用性，守护测试：`TestLoginRateLimitStoreErrFailOpen`）。
 - 超限响应 429：`{"error","retry_after"}` + `X-RateLimit-*` 头（守护测试：`TestLoginRateLimitDefaultLimits`）。
 - 限额为挂载期定值（limiter 随实例构造）——**改限额需重启**；仅 `enabled` 开关热更生效（未守护）。
+- OIDC 公开组（`/oidc/providers/public`、`/oidc/providers/:id/authorize`、`/oidc/callback`）仅挂 IP 级一级限流（`middleware.IPOnlyRateLimit`），与登录组共用 `enabled` / `ip_per_minute`、键空间独立（守护测试：`TestIPOnlyRateLimit`、`TestIPOnlyRateLimitDisabled`）。
 
 ## 请求体上限
 
