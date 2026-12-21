@@ -16,6 +16,7 @@ import (
 	"github.com/gin-gonic/gin"
 	goredis "github.com/redis/go-redis/v9"
 
+	"github.com/gomooth/pkg/http/httpcontext"
 	"github.com/gomooth/pkg/http/jwt"
 	"github.com/gomooth/pkg/http/jwt/jwtstore"
 	"github.com/gomooth/utils/userutil"
@@ -538,4 +539,41 @@ func TestIssueForUserSkipsGates(t *testing.T) {
 	entity, err := svc.IssueForUser(newGinCtx(), sess, vw)
 	require.NoError(t, err)
 	assert.NotEmpty(t, entity.AccessToken)
+}
+
+// TestChangePwdRejectsPasswordlessAccount 无本地密码（OIDC 托管账号）改密拦截：
+// Password 清空的账号 ChangePwd 返回 11031 OIDCNoLocalPassword（引导走 IdP
+// 改密），不落入 OldPasswordMismatch（11014）的误导语义——拦截先于旧密码
+// 校验（密码已清空，旧密码校验必失配，拦截缺席时本用例即翻车钉住位置）。
+// 用户端同端点同语义：user/admin 两面共用本归一实现，用户端改密同样受此拦截。
+func TestChangePwdRejectsPasswordlessAccount(t *testing.T) {
+	helper.ResetSessionModeForTest()
+	t.Cleanup(func() { helper.ResetSessionModeForTest() })
+
+	db, _ := global.Database().Get("platform")
+	svc := &Service{}
+	sess, _ := miniUserSess(t)
+
+	account := "nopwd-changepwd-t@t.com"
+	createTestUser(t, account, "old-pass-123", int8(attr.RoleUser))
+	// 清空密码模拟 OIDC 托管账号（无本地凭据形态）
+	require.NoError(t, db.Model(&model.User{}).Where("account = ?", account).
+		Update("password", "").Error)
+
+	var userID uint
+	require.NoError(t, db.Model(&model.User{}).Where("account = ?", account).
+		Pluck("id", &userID).Error)
+
+	// asUser 以 userID 直注 httpcontext（guard 链写入位——ChangePwd 从 ctx
+	// 取操作者，测试绕过 token 签发直铺同形态）
+	gin.SetMode(gin.TestMode)
+	gtx, _ := gin.CreateTestContext(httptest.NewRecorder())
+	gtx.Request = httptest.NewRequest("POST", "/user/account/auth/password", nil)
+	httpcontext.NewContext().SetUser(httpcontext.User{ID: userID, Account: account}).StorageTo(gtx)
+
+	err := svc.ChangePwd(gtx, sess,
+		&ChangePwdRequest{OldPassword: "old-pass-123", NewPassword: "new-pass-123"})
+	require.Error(t, err, "无本地密码账号应被拦截")
+	assert.True(t, xerror.IsXCode(err, moecode.OIDCNoLocalPassword),
+		"应返回 11031 OIDCNoLocalPassword，实际 %v", err)
 }

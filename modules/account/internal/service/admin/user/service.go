@@ -295,7 +295,9 @@ func (s *Service) Delete(ctx context.Context, id uint) error {
 	// 后移无读取障碍）
 	before := toEntity(record)
 
-	if err := dao.NewUser().SoftDelete(ctx, id); nil != err {
+	// 软删用户并同事务级联软删其 OIDC 绑定行（见 dao.SoftDeleteCascadeOIDC）：
+	// 不留「用户已删、绑定残留」——残留绑定会阻断同外部身份的自动建号
+	if err := dao.NewUser().SoftDeleteCascadeOIDC(ctx, id); nil != err {
 		return xerror.WrapWithXCode(err, ecode.ErrorSavedData)
 	}
 

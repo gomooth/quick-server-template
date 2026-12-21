@@ -252,6 +252,12 @@ func (s *Service) ChangePwd(ctx context.Context, sess *Session, in *ChangePwdReq
 		return xerror.WrapWithXCode(err, ecode.ErrorRequestData)
 	}
 
+	// 无本地密码（OIDC 托管账号）拦截：本地改密无从校验旧密码，明确拒绝
+	// 引导走 IdP 改密，不落入 OldPasswordMismatch（11014）的误导语义
+	if !user.HasPassword() {
+		return xerror.NewXCode(moecode.OIDCNoLocalPassword)
+	}
+
 	if !userutil.Check(in.OldPassword, user.Password) {
 		return xerror.NewXCode(moecode.OldPasswordMismatch)
 	}
