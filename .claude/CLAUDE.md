@@ -16,10 +16,12 @@ make build:linux              # 构建Linux版本（UPX压缩）
 make build:linux version=v1.0 # 指定版本号
 make clean                    # 清理构建产物
 make fmt                      # 格式化（goimports，pre-commit/CI gate 同款）
+make fmt-check                # 格式门只检查（CI gate / pre-push / make gate 共用口径）
+make gate                     # 统一门：格式 → 静态检查 → 单测档闸门态；发版前必跑
 make lint                     # golangci-lint（pre-commit/CI gate 同款，含 govet；首次运行需编译）
 make vet                      # go vet（CI gate:windows 交叉编译门同款）
 make test-dev                 # 开发态测试（未改包命中结果缓存，迭代快）
-make test-short               # 轻档全量测试（-short 跳过重档；mooth 收尾同款）
+make test-short               # 轻档全量测试（-short 跳过重档；mooth 收尾同款；CI gate 经 make gate 同款）
 make hooks                    # 启用 pre-commit 本地闸（可选，一次性）
 make gen:types                # 生成前端 TS 契约类型（tygo；可选）
 

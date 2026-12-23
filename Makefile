@@ -27,6 +27,7 @@ else
 endif
 
 build:
+	@test -n "$$(git config core.hooksPath)" || echo "提示：未启用本地闸（一次性启用：make hooks）"
 	$(GO_BUILD) -ldflags="-X 'main.version=${VERSION}' -X 'main.buildTime=${BUILD_TIME}' -X 'main.gitCommit=${GIT_COMMIT}'" -o $(BINARY_NAME) ./cmd/server
 
 # 闸门态测试（提交前、收口、终审、CI test job 共用；-count=1 禁用测试结果缓存）
@@ -41,11 +42,30 @@ test-dev:
 test-short:
 	$(TEST_RUNNER) -- go test -short ./...
 
+# Go 文件集（fmt / fmt-check 同源）：只扫 git 眼中的 Go 文件（跟踪 + 未跟踪未忽略；
+# 忽略路径不进——依赖缓存落项目内时不被误改写）
+GO_FILES := $$(git ls-files -co --exclude-standard -- '*.go')
+
 # 格式化（gofmt 超集：格式 + import 三段归位——std/三方/本项目，段内混排即不合规范）
-# 只扫 git 眼中的 Go 文件（跟踪 + 未跟踪未忽略；忽略路径不进——依赖缓存落项目内时不被误改写）
 fmt:
 	@command -v goimports >/dev/null 2>&1 || { echo "未安装 goimports：go install golang.org/x/tools/cmd/goimports@latest"; exit 1; }
-	goimports -local server-api -w $$(git ls-files -co --exclude-standard -- '*.go')
+	goimports -local server-api -w $(GO_FILES)
+
+# 格式门（只检查零写盘）：CI gate / pre-push / make gate 三方共用的唯一口径。
+# 输出即不合规范的文件清单，非空即退出 1
+fmt-check:
+	@command -v goimports >/dev/null 2>&1 || { echo "未安装 goimports：go install golang.org/x/tools/cmd/goimports@latest"; exit 1; }
+	@files="$(GO_FILES)"; [ -z "$$files" ] && exit 0; \
+	out=$$(goimports -l -local server-api $$files); \
+	if [ -n "$$out" ]; then echo "$$out"; echo "格式不合规范（修复：make fmt）"; exit 1; fi
+
+# 统一门（与 CI gate job 同构三步）：格式 → 静态检查 → 单测档（闸门态）。
+# 发版前必跑；mooth release-template 调此目标。
+# 单测步带 -count=1：与 make test 同为闸门态——读 git 索引的守护测试
+# （TestOnlyExampleConfigTracked）索引状态不在测试缓存键内，放行缓存即回放旧结果；
+# test-short 是开发态（mooth 收尾 / 本地迭代）带缓存，不作门禁
+gate: fmt-check lint
+	$(TEST_RUNNER) -- go test -short ./... -count=1
 
 # go vet（CI gate:windows 交叉编译门同款；本地门禁由 make lint 覆盖）
 vet:
@@ -79,3 +99,5 @@ gen\:types:
 # 清理构建产物
 clean:
 	rm -rf .dist .dist.qa $(BINARY_NAME) $(BINARY_NAME).exe
+
+.PHONY: build test test-dev test-short fmt fmt-check gate vet lint hooks build\:linux docker gen\:types clean
