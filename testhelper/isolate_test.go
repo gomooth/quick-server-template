@@ -226,6 +226,9 @@ func TestIsolationCoversMQRedis(t *testing.T) {
 		// 按名定位夹具连接，不耦合下标（夹具形态变化时定位不漂）
 		if cfg.Data.Persistent.Connects[i].Name == "platform" {
 			cfg.Data.Persistent.Connects[i].Dsn = "file::memory:?cache=shared"
+			// PG 档下 applyInfraOverrides 已把 platform 连接切为 postgres，桩位换内存库
+			// 须连驱动一起改回——驱动与 DSN 成对置位，否则 isolateTestProcess 走错分支
+			cfg.Data.Persistent.Connects[i].Driver = "sqlite"
 			matched = true
 		}
 	}
