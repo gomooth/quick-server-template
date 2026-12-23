@@ -2,6 +2,21 @@
 
 本文件记录模板仓对外可见的变更，发版（tag）必附条目，破坏性变更显式标注。本文件不随 `mooth init` 进入你的项目；`mooth upgrade-template` 在升级报告里展示两版之间的增量，破坏性变更单列。
 
+## v0.5.10（2026-12-23）
+
+两项修复源自下游项目升级 v0.5.9 后的实测回报：模板自带测试基建的两用例在 PostgreSQL 档必红，以及 sqlite 方言二次迁移重建表撞依赖视图。无 API 破坏性变更；framework 连带升级。
+
+### 修复
+
+- **测试基建两用例在 PostgreSQL 档必红（下游注意）**：`testhelper` 包的 `TestIsolationCoversMQRedis` 与 `TestSetupIgnoresDotenvNextToConfig` 在 `PG_TEST_DSN` 注入下必红（前者桩位改 DSN 未同步驱动、后者夹具无 platform 连接），本地 sqlite 档绿、只在 PG 档暴露；下游 PG 档全量的「testhelper 包红」自此消失。测试约定补一条：自造夹具的轻档用例须清 `PG_TEST_DSN`、桩位改写连接时驱动与 DSN 成对置位。
+- **sqlite 方言二次迁移重建表（下游注意）**：framework v0.5.5 起 sqlite 方言的 `ColumnTypes` 把列长度落到驱动按首行存储类回推，表有数据后对映射为 text 的 string 列判出「长度变了」的假差异 → `AlterColumn` → 整表重建；表上若有依赖视图（如 account 的 `vw_users`），重建期 `DROP TABLE` 后视图悬空、`RENAME` 报 `error in view …no such table`，迁移失败。表现为 sqlite 全量档多包同签名失败、PG 与 `-short` 档不触发。升级后 sqlite 全量档回绿，无需动作。
+- **重建表不再撞依赖视图**：sqlite 方言的整表重建（AlterColumn / DropColumn / 约束增删）去掉 `ALTER TABLE … RENAME`，改按原名重建再拷回——依赖视图在重建后自然恢复有效；注意视图若引用被删的列，迁移本身成功、视图在查询时报错（迁后重建视图即可，account 的 `vw_users` 已如此）
+
+### 配套
+
+- framework v0.5.6：sqlite 方言 `ColumnTypes` 列长度只认声明类型；`recreateTable` 按原名重建、不撞依赖视图；同族依赖对齐 utils v0.3.1（本仓 go.mod 本就在 v0.3.1，无感知）
+- account 迁移幂等守护用例 `TestMigrateIdempotentWithData`（sqlite 专属）：表有数据时二次迁移断言全部建表语句逐字不变、`schema_version` 增量不超视图重建底噪（抓「重建产物与原表逐字相同」的静默重建——DDL 比对对其无效），依赖视图仍可查；PG 档注入下按生效驱动跳过——framework 回归从此在模板树可见
+
 ## v0.5.9（2026-12-20）
 
 golangci-lint 正式成为门禁：本地 pre-commit 与 CI gate 同构三步硬拦（goimports → golangci-lint → 单测档），lint 顶替原 `go vet` 步。工具不再依赖官方 Docker 镜像，改经 `go run` 以项目自身的 Go 构建（官方镜像的 Go 版本低于本仓 `go.mod` 的 go 指令——历史分诊期 job 只有 typecheck 噪音、从未产出真实结论的根因）；版本在 Makefile `GOLANGCI_VERSION` 单点（当前 v2.15.0），升版本只改一处。测试运行资源协调器的 `-p` 注入扩到编译类子命令，mooth 的收尾编译自检自此经它启动。无 API 破坏性变更；**CI 行为变更单列见下**。首次运行 `make lint` 需网络拉取并编译 golangci-lint（分钟级），之后热跑约 10 秒。同批并入测试链提速与 sqlite 去 CGO 两件事：测试二进制落稳定路径缓存并 strip、架构守护的 import 图一次加载，单测档重跑约 60 s → 约 24 s（实测自一台整体偏慢的高负载机器；随缓存温度与机器状态波动）；全量档重跑约 87 s → 约 70 s；sqlite 方言换纯 Go 实现，CGO 自构建、测试到镜像整条链消失（约束错误消息文本形态变化见「变更」节）。同版并入一批鉴权与平台能力修缮及发版纪律工具化（源自下游项目实践）：refresh 并发轮换互斥提前、流式端点内容协商豁免登记口、时间区间解析收敛、LIKE 转义单点、领域审计检索/导出面、平台缺陷登记机制、CHANGELOG 转版本节/发版说明抽取/公开仓卫生检查三脚本等，条目见各节。
