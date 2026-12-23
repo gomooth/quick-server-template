@@ -30,7 +30,7 @@ build:
 	@test -n "$$(git config core.hooksPath)" || echo "提示：未启用本地闸（一次性启用：make hooks）"
 	$(GO_BUILD) -ldflags="-X 'main.version=${VERSION}' -X 'main.buildTime=${BUILD_TIME}' -X 'main.gitCommit=${GIT_COMMIT}'" -o $(BINARY_NAME) ./cmd/server
 
-# 闸门态测试（提交前、收口、终审、CI test job 共用；-count=1 禁用测试结果缓存）
+# 闸门态测试（提交前 / 发版前共用；-count=1 禁用测试结果缓存）
 test:
 	$(TEST_RUNNER) -- go test ./... -count=1
 
@@ -52,11 +52,12 @@ fmt:
 	goimports -local server-api -w $(GO_FILES)
 
 # 格式门（只检查零写盘）：CI gate / pre-push / make gate 三方共用的唯一口径。
-# 输出即不合规范的文件清单，非空即退出 1
+# 输出即不合规范的文件清单，非空即失败（recipe 退出 1、make 进程按 GNU make
+# 约定以 2 退出；消费方只判非零）
 fmt-check:
 	@command -v goimports >/dev/null 2>&1 || { echo "未安装 goimports：go install golang.org/x/tools/cmd/goimports@latest"; exit 1; }
 	@files="$(GO_FILES)"; [ -z "$$files" ] && exit 0; \
-	out=$$(goimports -l -local server-api $$files); \
+	out=$$(goimports -l -local server-api $$files) || { echo "goimports 检查失败（见上方输出）"; exit 1; }; \
 	if [ -n "$$out" ]; then echo "$$out"; echo "格式不合规范（修复：make fmt）"; exit 1; fi
 
 # 统一门（与 CI gate job 同构三步）：格式 → 静态检查 → 单测档（闸门态）。
@@ -76,10 +77,10 @@ vet:
 lint:
 	$(GOLANGCI) run
 
-# 启用 pre-commit 本地闸（一次性 opt-in；跳过某次提交用 git commit --no-verify）
+# 启用本地闸（pre-commit 三步 + pre-push 格式门；一次性 opt-in；紧急提交/推送用 --no-verify 跳过）
 hooks:
 	git config core.hooksPath .githooks
-	@echo "pre-commit 本地闸已启用（.githooks/pre-commit；紧急提交可 git commit --no-verify 跳过）"
+	@echo "pre-commit 三步 + pre-push 格式门已启用（.githooks/；紧急提交 git commit --no-verify、紧急推送 git push --no-verify 跳过）"
 
 # 构建当前平台
 build\:linux:

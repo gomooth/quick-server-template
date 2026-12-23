@@ -42,10 +42,12 @@ git push -u origin main
 ## 编译
 
 ```shell
-make hooks               # 可选：启用 pre-commit 本地闸（goimports/golangci-lint/单测档）
+make hooks               # 可选：启用本地闸（pre-commit 三步 + pre-push 格式门）
+make fmt-check           # 格式门只检查（CI gate / pre-push / make gate 共用口径）
+make gate                # 统一门：格式 → 静态检查 → 单测档；发版前必跑
 make lint                # golangci-lint 门禁（pre-commit/CI gate 同款；首次运行需编译）
-make build              # 本地编译，产物 main
-make build:linux        # Linux 发行版（upx 压缩，产物入 .dist）
+make build               # 本地编译，产物 main
+make build:linux         # Linux 发行版（upx 压缩，产物入 .dist）
 ```
 
 ## 启动
