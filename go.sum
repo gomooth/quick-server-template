@@ -76,8 +76,8 @@ github.com/golang-jwt/jwt/v5 v5.3.1 h1:kYf81DTWFe7t+1VvL7eS+jKFVWaUnK9cB1qbwn63Y
 github.com/golang-jwt/jwt/v5 v5.3.1/go.mod h1:fxCRLWMO43lRc8nhHWY6LGqRcf+1gQWArsqaEUEa5bE=
 github.com/golang/protobuf v1.5.4 h1:i7eJL8qZTpSEXOPTxNKhASYpMn+8e5Q6AdndVa1dWek=
 github.com/golang/protobuf v1.5.4/go.mod h1:lnTiLA8Wa4RWRcIUkrtSVa5nRhsEGBg48fD6rSs7xps=
-github.com/gomooth/framework v0.5.5 h1:2eXlKsqkCyXtnPIWUQ+KlpSLa+CEDOYy7lqwwRx1KNI=
-github.com/gomooth/framework v0.5.5/go.mod h1:e2xgweJT5/YLKaYGdCUmPY8CBJlzxdp0aahgCSmdJGc=
+github.com/gomooth/framework v0.5.6 h1:AIJNVkfeH2LpbE4qtDBoMKvEFLn75V7QDBQi6+hCYvc=
+github.com/gomooth/framework v0.5.6/go.mod h1:FEL40lOFHh1+Xsi9f6YFdbh+TsAlQJvrf++BiwTZK00=
 github.com/gomooth/locker v0.2.2 h1:1GCZntMUSQWE4+qYAqiQLdXAAXJrYf/kRN7bkDZcTl4=
 github.com/gomooth/locker v0.2.2/go.mod h1:W8J9rHP9EAMmECDrcLRIG6UjBfoZW6F1DxYYQFj84VU=
 github.com/gomooth/mq v0.9.2 h1:I17YAmAYvdr7eSLhWXZ3Yr1OOpyjw8LHQaSYWiV/3Ww=
