@@ -47,3 +47,14 @@ func TestMakefileGateContract(t *testing.T) {
 	assert.Contains(t, targetRecipe(t, mf, "fmt-check"), "$(GO_FILES)")
 	assert.NotContains(t, mf, "gate: fmt-check lint test-short", "test-short 开发态带缓存，不作门禁")
 }
+
+func TestCIGateCallsMakeGate(t *testing.T) {
+	root, _ := testhelper.FindProjectRoot()
+	b, _ := os.ReadFile(filepath.Join(root, ".gitlab-ci.yml"))
+	ci := string(b)
+	assert.Regexp(t, `(?m)^\s*- make gate\s*$`, ci)
+	assert.NotRegexp(t, `(?m)^\s*- go test`, ci, "CI 不再手写测试命令")
+	assert.NotRegexp(t, `(?m)^test:`, ci, "依赖 service 的 test job 已退役")
+	assert.Regexp(t, `(?m)^stages:\s*\[gate,\s*build\]`, ci)
+	assert.NotContains(t, ci, "services:", "CI 零 service")
+}
