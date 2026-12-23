@@ -77,7 +77,7 @@ testhelper.SetupTestWithOptions(opts)
 
 门控 = 测试配置声明开启的方言——**不按可达性探测、不用 sqlite 顶替**。一律走
 `testhelper.SkipUnlessDialect(t, "<driver>")` 取跳过判定、`testhelper.TestDSN` 取 DSN，
-不手写 `os.Getenv` 探测（`PG_TEST_DSN` 显式注入视同开启 postgres）。自造配置夹具的轻档用例另有两条本门控管不到的隐性依赖（先例 `testhelper/isolate_test.go` 的 `TestIsolationCoversMQRedis`、`testhelper/setup_env_test.go` 的 `TestSetupIgnoresDotenvNextToConfig`）：夹具无名为 `platform` 的连接须 `t.Setenv("PG_TEST_DSN", "")`，否则 `applyInfraOverrides` 报「找不到 platform 连接」；桩位改写连接 DSN 时驱动一并置位，否则 PG 档下 platform 连接已被切成 postgres，只改 DSN 会让 `isolateTestProcess` 走错分支去连默认 socket。先例：`testhelper/isolate_test.go` 的 `TestIsolationCoversMQRedis`、`testhelper/setup_env_test.go` 的 `TestSetupIgnoresDotenvNextToConfig`。
+不手写 `os.Getenv` 探测（`PG_TEST_DSN` 显式注入视同开启 postgres）。自造配置夹具的轻档用例另有两条本门控管不到的隐性依赖（先例见 `testhelper` 包 `isolate_test.go` / `setup_env_test.go`）：夹具无名为 `platform` 的连接须 `t.Setenv("PG_TEST_DSN", "")`，否则 `applyInfraOverrides` 报「找不到 platform 连接」；桩位改写连接 DSN 时驱动一并置位，否则 PG 档下 platform 连接已被切成 postgres，只改 DSN 会让 `isolateTestProcess` 走错分支去连默认 socket。走 platform 连接的方言专属用例门控还须看生效驱动——方言档注入已切换连接驱动，`SkipUnlessDialect` 只看配置文件声明。先例：`testhelper/isolate_test.go` 的 `TestIsolationCoversMQRedis`、`testhelper/setup_env_test.go` 的 `TestSetupIgnoresDotenvNextToConfig`。
 
 ## 覆盖要求（每个公开函数）
 - **正常路径**：典型合法输入
