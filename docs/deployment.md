@@ -263,7 +263,7 @@ CI 只依赖 Makefile 这一可移植命令层（任一平台 runner 直调）�
 
 | 用途 | 命令 | CGO 口径 |
 |------|------|----------|
-| 门禁与单测档 | `make gate` | `CGO_ENABLED=0`（纯 Go sqlite 方言） |
+| 门禁与单测档 | `make gate` | `CGO_ENABLED=0`（纯 Go 工具链，单测档不连库） |
 | 构建 | 本地 `make build`（CGO 随宿主）；CI build job 裸 `go build ./cmd/server`；镜像产物走 `make build:linux` | CI build 与 make build:linux 均 `CGO_ENABLED=0` |
 
 自 v0.5.9 起全链路无 CGO。
@@ -274,8 +274,23 @@ testhelper 的程序化置位机制（本地重档用——CI 已零 service，�
 
 ## 版本管理
 
+模板发版固定四步（在模板仓根执行；mooth 与模板版本配套性由命令前置对拍把关）：
+
+1. **变更记录转版本节**：`CHANGELOG.md` 顶部「未发布」节转成 `## vX.Y.Z（YYYY-MM-DD）`，
+   作为独立提交随功能合入 main 并推送（第 2 步的「与上游同步」校验要求本地领先为零——
+   分支未推即跑预演必红）。
+2. **预演**：`mooth release-template --version X.Y.Z --dry-run`——九步校验链
+   （模板仓形态 → 工作树干净 → 与上游同步 → 版本推导 → 变更记录对齐 → 目标 tag
+   本地远端均不存在 → 公开仓卫生 → 统一门 `make gate` → 确有变更）全过才放行；
+   预演零写盘（仅 `git fetch` 对拍上游）。
+3. **实发**：`mooth release-template --version X.Y.Z`——同一条链再跑一遍，通过后
+   打本地附注 tag（`vX.Y.Z`，首行 `Release vX.Y.Z`、正文取变更记录首节标题）。
+4. **推送 tag**：`git push origin vX.Y.Z`（分支已在第 1 步推送；pre-push 格式门随推送自动过）。
+
+mooth 不代推送；CHANGELOG 转版本节是合入前的独立提交，工具只核对结果。
+`--bump patch|minor|major` 可按变更分级自动推导目标版本（与 `--version` 互斥；
+首个版本必须显式 `--version`）。校验链细节见 mooth 仓 `docs/release-template.md`。
+
 ```bash
-git tag -a v1.0.0 -m "Release version 1.0.0"
-git push origin v1.0.0
 ./main -version               # 查看版本
 ```

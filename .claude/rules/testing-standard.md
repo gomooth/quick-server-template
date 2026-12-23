@@ -108,7 +108,7 @@ if testhelper.IsCI() {
 
 ```bash
 make gate          # 统一门（CI gate 同款）：fmt-check → lint → 单测档闸门态 -count=1
-make test          # 闸门态：-count=1 禁缓存——提交前、收口、终审
+make test          # 闸门态：-count=1 禁缓存——提交前 / 发版前共用
 make test-dev      # 开发态：迭代用，未改包回放 (cached)
 make test-short    # 轻档全量：-short 跳过重档（分档判据见「测试分档」节）
 ```

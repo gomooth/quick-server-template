@@ -22,7 +22,7 @@ make lint                     # golangci-lint（pre-commit/CI gate 同款，含 
 make vet                      # go vet（CI gate:windows 交叉编译门同款）
 make test-dev                 # 开发态测试（未改包命中结果缓存，迭代快）
 make test-short               # 轻档全量测试（-short 跳过重档；mooth 收尾同款；CI gate 经 make gate 同款）
-make hooks                    # 启用 pre-commit 本地闸（可选，一次性）
+make hooks                    # 启用本地闸（pre-commit 三步 + pre-push 格式门；可选，一次性）
 make gen:types                # 生成前端 TS 契约类型（tygo；可选）
 
 ./main                        # 启动所有服务（三端口+cron+consumer）
@@ -51,6 +51,7 @@ mooth remove-module <name>            # 删整树+重生成清单（--dry-run �
 mooth add-module rbac                 # 从市场仓装成品模块（缺省最新发布版；详见 docs/module-market.md）
 mooth upgrade-module rbac             # 升级已装市场模块（缺省升到最新发布版；判脏+失败恢复；判脏文件出路 --merge/--force）
 mooth upgrade-template                # 升级模板平台（三方合并护本地修改；首跑自举建基线，详见 docs/upgrade-template.md）
+mooth release-template --version X.Y.Z [--dry-run]   # 模板发版前校验链（九步全绿才打本地 tag，不推送；详见 docs/deployment.md「版本管理」）
 mooth regen-manifest                  # 清单损坏/漂移修复（幂等可重跑）
 # mooth 全量用法（全部命令、生成后收尾、验证闭环）见 .claude/skills/mooth/，AI 自动触发或 /mooth
 # 配置
