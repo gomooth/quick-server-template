@@ -31,7 +31,7 @@
 │   │   └── module.go       # (m *module) Register()：三面路由 + 迁移/启动钩子；Release() 配对释放；var Module 出口
 │   ├── audit/               # 操作审计（模块化范本：平台能力长成域——机制经 registry 面级件反转挂载；consumer/ 领域审计事件落库，topic 契约在 shared/events）
 │   ├── system/              # 系统域（开放能力族：openapi times / adminapi versions；无表纯查询，无码零词条）
-│   ├── example/             # 示例模块（脚手架范本：job/command/三引擎消费者/facade 示范）
+│   ├── example/             # 示例模块（脚手架范本：job/command/三引擎消费者/facade 示范；adminapi/stream 为 SSE 端点范本）
 │   └── modules.go           # fwmod.IModule（framework/module 包）切片循环装配，Register + Release 双向闭环（mooth 独占维护，无人手工编辑）
 ├── internal/                # 平台层（零模块 import，archtest 守护强制）
 │   ├── bootstrap/           # 装配：initialize → 迁移 → BootHooks → Manager Run → global.Release
@@ -72,6 +72,20 @@
 | 装配层（cmd、modules 清单） | 各模块 `Module` 实例（`fwmod.IModule`，唯一豁免点） |
 
 以上由 `internal/archtest` 守护测试强制（基于直接 import 图）（守护测试：`TestPlatformNoModuleImport`、`TestCrossModuleOnlyFacade`、`TestBusinessNoFaceImport`、`TestFacesDoNotImportFaces`、`TestModuleUsageOnlyInManifest`、`TestServicePackagesIsolated`、`TestModuleRootProtocol`）——合成违例用例防守护空转见各 `TestCheck*Synthetic` 族。
+
+各模块 `facade.go` 的契约形状由 `TestFacadeShapeLocked` 守护，两层规则：**结构协议**（恰一行 `fwmod.IFacade` 嵌入 + `var Facade IFacade = &facade{}` 单例出口）对全部模块生效——脚手架产出的门面天然合规；**签名冻结**按模块登记（`internal/archtest/facade_shape_test.go` 的 `facadeFrozen`：模块名 → 方法名 → 签名串），查签名漂移 / 未登记方法 / 段内死条目。模板自带模块的冻结段随模板下发（account 8 条、audit 显式空段）；克隆仓自有模块默认不冻结，需要冻结时在 `internal/archtest/facade_frozen_local_test.go`（升级不触碰的自有文件）的 `init()` 里登记。模板维护仓内所有模板门面须入表、表无残留；`FACADE_STRICT_GUARD=1|0` 可强制开/关严格度，缺省按 git remote 判模板仓。
+
+克隆仓的登记文件全文如此（签名串 = 方法行剥掉行内注释后的原文；给模板自带模块加出口也在这里登记）：
+
+```go
+package archtest
+
+func init() {
+	freezeFacade("order", map[string]string{
+		"OrderBriefs": "OrderBriefs(ctx context.Context, ids ...int64) ([]OrderBrief, error)",
+	})
+}
+```
 
 ## 分包与聚合判据
 
@@ -141,7 +155,7 @@ import 白名单管「谁能引用谁」；本节管「新包放哪、哪些包�
 | 单领域使用（鉴权、签名，含面专属件） | `modules/<m>/internal/middleware/`（可子目录分面）+ 挂载点 `Use`（配置门控） |
 | 端口面级件（整面生效的限流/匿名缓存） | 随端口 setup closure 装配（先于一切面路由注册——gin `Use` 只覆盖后续路由）：零模块依赖的落端口运行器包（`internal/server/openapiport/middleware.go`）；带模块依赖的经 `registry.RegisterPortMiddleware` 注册、端口取挂（先例：公开路由 HTTP 缓存）。模块面壳禁挂面级件（archtest 守护测试强制） |
 | 「机制归平台、实现按模块变」 | 挂载点自挂模式（实现归模块、配置门控、面挂载点生效）——不设平台注入位 |
-| 跨模块业务横切 | 先问能否做成 facade 只读服务或组合件工厂（鉴权 guard 即此形态，`account.Facade.UserGuard()` 等）；属协议性才下沉 httpserver，否则是「模块间只准 facade」的违例信号 |
+| 跨模块业务横切 | 先问能否做成 facade 只读服务或组合件工厂（鉴权 guard 即此形态，`account.Facade.UserGuard()` 等）；入链的协议性中间件下沉 `internal/httpserver/`，不入链的协议性叶子助手（写头、帧写出之类）下沉家族包 `pkg/http`（先例 `pkg/http/sse`），否则是「模块间只准 facade」的违例信号 |
 
 端口 HTTP 缓存分两条通道，实现都在 `account/internal/middleware`、配置门控 `[server.<port>].cache`：
 受保护路由的缓存件挂在鉴权守卫链尾（用户端/管理端 `helper.UserGuard()/AdminGuard()`、开放面

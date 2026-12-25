@@ -137,6 +137,8 @@ location /user/     { proxy_pass http://127.0.0.1:8000; }   # 用户端
 location /openapi/  { proxy_pass http://127.0.0.1:8002; }   # 三方开放面（域名隔离时无需前缀分流）
 ```
 
+事件流（SSE）所在的 location 须关闭代理缓冲——`proxy_buffering off;`（`pkg/http/sse` 已带 `X-Accel-Buffering: no` 响应头，nginx 缺省尊重该头；配了 `proxy_ignore_headers` 的部署须显式关），否则反代会攒帧、客户端收不到实时推送。
+
 **模式统一切换**：改 `[server.<port>].isolation` 一个值 + 重启，该端口全部面原子迁移（前缀经 `shared/facepath` 助手求值，生成代码与手写面共用同一实现）。取值非法（非 `path`/`domain`）启动期报错（守护测试：`TestValidate_IsolationIllegalValue`、`TestIsolationPorts`、`TestServerIsolation`）。
 
 **模式切换检查单**（切换前逐项核对）：

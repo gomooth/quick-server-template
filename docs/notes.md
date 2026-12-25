@@ -40,6 +40,18 @@
 - **HTTP 缓存开启后须配规则**：`[server.<port>].cache` 只写 `enabled = true` 不会缓存任何响应——规则是白名单；`path` 是路由模板而非 URL 前缀，多条命中取后配置者；整段改后需重启（守护测试：`TestHTTPCacheForGuardMountGate`、`TestHTTPCacheForGuardCachesListedRoutesOnly`）
 - **构建与测试统一 `-trimpath`**：经 Makefile 导出 `GOFLAGS`（追加不覆盖）与协调器注入，`make` 发起的 go 命令与经 `testhelper/testrun` 的 `go test` 一律带 `-trimpath`——编译缓存键不含绝对路径，多 worktree / 多份检出共享同一套 GOCACHE 条目与测试二进制缓存。代价：panic 栈、测试失败输出与 `runtime.Caller` 的文件路径为模块相对路径（如 `server-api/internal/config/load_test.go`）。测试里定位仓根一律 cwd 相对（`go test` 的 cwd 是包目录）或 `testhelper.FindProjectRoot()`，勿用 `runtime.Caller` 的文件路径；直跑 `dlv` 调 `make build` 产物需 `substitute-path`。不走 make 的直跑（`go test -run … ./<pkg>/`、GoLand 运行器、裸 `go build`）不带 trimpath，GOCACHE 会多一套条目——有意接受（守护测试：`TestMakefileExportsTrimpath`、`TestRuntimeCallerFilepathAllowlist`）
 
+## SSE 事件流端点
+
+服务端推送事件流（SSE）的写头、帧写出与续传游标走 `github.com/gomooth/pkg/http/sse`（`SetHeaders` / `Cursor` / `WriteEvent` / `WriteEventID` / `WriteComment`，`io.Writer` 口径——service 层可直接写）；范本端点 `GET /admin/example/stream/demo`（`modules/example/adminapi/stream`）。约定五条：
+
+- **内容协商豁免先登记**：事件流的 Accept 非 JSON 媒体类型，守卫链的 RESTFul 段会判 400——面壳挂载相位 `registry.RegisterRESTFulIgnore(port, method, prefix+"/…")`，与路由同一前缀表达式；真实 guard 链下无 token 得 401 而非 400 即豁免生效（守护测试：`TestStreamDemoRESTFulIgnoreRegistered`、`TestStreamDemoGuarded`）
+- **鉴权、归属与参数校验先于写头与首帧**：头一旦发出就不能再改状态码（未守护）
+- **读取中断写 `event: error` 帧**（`data: {"message": …}`）且不写 end 帧——截断伪装成正常结束会让前端把残缺数据当完整（未守护）
+- **客户端断开 / 写失败是流的正常终点**：安静收口返回，不上抛（守护测试：`TestStreamCancelStopsWithoutEnd`）
+- **终态收口帧 `event: end` / `data: {}`、心跳用注释行**；`data` 多行由助手按规范拆成多条 `data:` 行，空 `data` 与含换行的 `event` / `id` / 注释文本报错（守护测试：`TestStreamDemoFrames`）
+
+反向代理须关闭事件流 location 的缓冲（`docs/deployment.md`「端口隔离与 URL 约定」）。事件流路由也不得被 `[server.<port>].cache` 的规则命中——HTTP 缓存件会把整个响应体缓冲成缓存条目，流式推送失效（缓存缺省关闭且规则为白名单，不给事件流路由写规则即无此问题）（未守护）。
+
 ## 性能提醒
 
 - 数据库连接池 `max_idle=10`、`max_open=100` 为默认值，高负载场景需要调整（未守护）
