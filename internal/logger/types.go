@@ -7,4 +7,23 @@ type LogConfig struct {
 	StdPrint         bool   `toml:"std_print"`           // 是否打印到控制台
 	HttpLog          bool   `toml:"http_log"`            // 是否打印 http 日志
 	HttpLogOnlyError bool   `toml:"http_log_only_error"` // 是否仅打印 http 错误日志
+
+	// Ship 云端日志直写配置（[app.log.ship]，缺省关；随 app.log 整段不支持
+	// 热重载，改动需重启）
+	Ship LogShipConfig `toml:"ship"`
+}
+
+// LogShipConfig 进程内 OTLP/HTTP 直写云端日志的段配置（[app.log.ship]，
+// 段语义详见 docs/configuration.md「日志」）。
+type LogShipConfig struct {
+	// Enabled 总开关：缺省关、显式开
+	Enabled bool `toml:"enabled"`
+	// Endpoint 接入点 host[:port]（无前缀取 HTTPS、http:// 前缀走明文）；
+	// 带 URL 路径时整串作 URL；空 = 不上报
+	Endpoint string `toml:"endpoint"`
+	// Level 上报级别（debug/info/warn/error）；空 = 同本地 level
+	Level string `toml:"level"`
+	// Headers 随请求附带的头：鉴权与目标标识。密钥经变量引用注入
+	// （${VAR} / ${VAR:-}，勿用 ${VAR:?}——配置加载期展开整棵树，与开关无关）
+	Headers map[string]string `toml:"headers"`
 }
