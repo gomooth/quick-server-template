@@ -181,6 +181,9 @@ audit 领域审计导出端点，account 守卫链的 `RestfulGuard` 请求期�
 前缀）与域 router 自身（OIDC 回调——`adminapi/oidc/router.go` 前缀一次求值在手，
 登记随 `[modules.account.oidc].enabled` 门控与路由同生灭，关闭态零登记）。
 
+otel 依赖分层约束：SDK 与 exporter 只进 `internal/telemetry`（SDK 装配是平台级机制；守护测试：`TestOTelSDKOnlyInTelemetry`），
+其余包按约定至多引 API 层——`go.opentelemetry.io/otel`、`otel/trace`、`otel/log`、`otel/metric`。
+
 ## 启动流程
 
 ```
