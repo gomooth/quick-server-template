@@ -249,10 +249,41 @@ ExecReload=/bin/kill -HUP $MAINPID
 - [ ] 只开放必要端口（8000/8001/8002；管理端仅内网）
 - [ ] 使用非 root 用户运行应用
 - [ ] 日志采集兜底：容器/systemd 部署时同时采集 stderr（`docker logs` / journald）——配置加载之前的启动 panic 仅落 stderr（详见下节）
+- [ ] 云日志：采集器与进程内直写二选一，见「云日志接入」
+
+## 云日志接入
+
+日志上云两条路径，**同一份日志二选一**（进程内直写 `[app.log.ship]` 开启后，不要再对同一份日志另挂采集器上云——双份入库）：
+
+### 路径 A：采集器（零代码）
+
+进程照常本地输出，云端用现成采集器收：
+
+- **k8s（TKE/ACK 等）**：`[app.log]` 配 `stdout_only = true` + `format = "json"`——只写控制台、JSON 行，集群 stdout 采集组件选 JSON 解析模式即可；
+- **VM / compose**：维持文件输出（`format = "json"` 便于解析），Loglistener / Logtail 等按 `storage/logs/<形态>/*.log` 采集。
+
+### 路径 B：进程内 OTLP 直写（`[app.log.ship]`）
+
+进程经 OTLP/HTTP 把 slog 记录直推云厂商接入点（配置键语义见 `docs/configuration.md`「日志」）；密钥一律经 `.env` / 环境变量注入（变量引用），明文不进配置文件。停机时尾批自动 flush，无需额外动作；控量靠 `[app.log.ship].level`、`http_log_only_error` 与本地 `level`。两类失败可见性分口径：队列满丢最旧的「丢弃记录」告警经 otel 内部 logger 落 **stderr**；导出失败经 otel 错误处理器记 `otel error` 行进**应用日志**（落文件、`stdout_only` 形态落控制台）且**只落本地、不再入上云队列**——错误行节奏分两类：仅 HTTP 429/502/503/504 属可重试失败，按退避窗口重试（5 秒起、封顶 30 秒、1 分钟后放弃）、约每分钟一条；连接级失败（连接拒绝、DNS 解析失败、TLS 握手错）**不重试**、随批量导出缺省节奏约每秒一条——故障期排障看本地日志即可，队列里始终只有真实记录、恢复后的尾批不受影响。路径 B 开启后 stderr 兜底采集（见下节）仍要保留。
+
+**腾讯云 CLS**（官方 OpenTelemetry 接入说明为准）：
+
+```toml
+[app.log.ship]
+enabled = true
+# 公网 <region>.cls.tencentcs.com / 内网 <region>.cls.tencentyun.com（无前缀即 HTTPS）
+endpoint = "${CLS_ENDPOINT}"
+level = "info"
+headers = { Authorization = "${CLS_AUTH}", topic_id = "${CLS_TOPIC_ID}" }
+```
+
+`.env` 侧：`CLS_ENDPOINT=<region>.cls.tencentcs.com`、`CLS_AUTH=Basic base64(SecretId:SecretKey)`、`CLS_TOPIC_ID=<日志主题 ID>`（Basic 凭证为 SecretId:SecretKey 的 base64 编码）。注意 `topic_id` 的地域须与 endpoint 地域一致，否则报 topic not found。
+
+**阿里云 SLS**：官方 OpenTelemetry 接入说明中**直传只覆盖 Traces/Metrics**，日志无 Go OTLP/HTTP 直传接入点与鉴权头配方——路径 B 经 **OpenTelemetry Collector Contrib 一跳**：进程 `[app.log.ship]` 指向 collector 的 4318 口，collector 用 `alibabacloud_logservice` 导出器写 SLS（配置 Project 接入地址、project/logstore 与只具写权限的 RAM AccessKey，官方接入说明的 Collector Contrib 配置块含现成 logs pipeline）。模板不内置 SLS 原生 provider；采集器路径（路径 A）同样可行。
 
 ## 日志采集兜底
 
-服务 panic 与运行期错误按 `docs/notes.md`「panic 日志采集与错误感知」落文件日志（`storage/logs/`），文件日志是采集主通道。**stderr 仍需兜底采集**，覆盖两类仅 stderr 可见的场景：
+服务 panic 与运行期错误按 `docs/notes.md`「panic 日志采集与错误感知」落文件日志（`storage/logs/`），文件日志是采集主通道。**stderr 仍需兜底采集**——云日志直写（`[app.log.ship]`）开启时也不例外：otel 内部告警与日志器就位之前的启动 panic 不走 ship，只可见于 stderr。覆盖两类仅 stderr 可见的场景：
 
 - **配置加载之前的启动失败**：panic 与致命错误发生在日志器初始化前，结构上无法落文件（`main` 顶层兜底会尝试经 slog 落一条，但仅对日志器就绪后的 panic 生效）。
 - **进程裸崩溃**：业务自建 goroutine 的 panic、Go 运行时致命错误（如并发 map 写）直接终止进程，输出只有 stderr 与非零退出码。

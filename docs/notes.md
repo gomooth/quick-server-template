@@ -81,6 +81,8 @@
 
 注意事项：
 
+- **云日志直写不覆盖日志器就位前的 panic**：`[app.log.ship]` 开启时上云的只是 slog 记录——配置加载前（日志器就位前）的启动 panic 仍只落 stderr，stderr 兜底采集照旧（见 `docs/deployment.md`「日志采集兜底」）。
+- **访问日志的 `trace_id` 属性与 OTel trace 字段并存**：云日志直写的记录里，访问日志行自带的 `trace_id` 属性与 OTel 的 `trace_id`/`span_id` 字段同值并存——前者本地行关联用、后者云端按链路关联用，非缺陷。
 - **HTTP panic 的 trace_id 为显式提取**：panic 展开时 span 已结束，框架 logger 的自动注入（门为 span 是否在录）不再生效，`Recovery` 内直取 SpanContext 拼入日志属性——两种机制并存是结构使然，非冗余。
 - **毒消息（poison message）**：同一条消息让处理器反复 panic 或返回错误时，各引擎缺省重试 3 次，耗尽即落 `failed_listeners`、消息确认、队列继续；修复处理器后用 `failed:replay` 重放。**失败表不可用时**（数据库故障）安置就地退避重试（1 秒起、封顶 30 秒）并限频告警，期间该队列/分区停在这条消息后面，落库成功后才确认，处理器不会重复执行；停机时取消重试，消息不确认、保留待重投；httpsqs 消息已读走，此时无法保留（守护测试：`TestRedisEngineSettleFailureRetriesInPlace`）（其余引擎为实跑与驱动源码结论，未守护）。
 - **panic 请求的访问日志与指标缺口**：`HttpLogger`/`Metrics` 中间件在 panic 展开时跳过（无 defer），该请求无访问日志行、无 `http.server.requests` 打点——Recovery 日志已含 method/path，感知不缺角；如需补齐另行评估。
