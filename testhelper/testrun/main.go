@@ -23,7 +23,7 @@
 //	TESTRUN_RESIDUE_HOURS 编译残留的超龄小时数，0 关闭（缺省 2；机器上无 go/compile/link 进程时放宽为 1 分钟）
 //	TESTRUN_TESTBIN_DIR   测试二进制缓存目录覆盖——指定即回到单目录旧语义（缺省 <用户缓存目录>/go-testbin/<模块键>/；
 //	                      多 worktree 共享，trimpath 关闭或共享锁忙时落 <worktree 键>/ 私有子目录）
-//	TESTRUN_TESTBIN_DAYS  缓存产物超龄天数，0 关闭清理（缺省 30）
+//	TESTRUN_TESTBIN_DAYS  缓存产物超龄天数，0 关闭清理（缺省 5；清理按模块全扫，孤儿 worktree 目录即时回收）
 //	TESTRUN_STRIP         置 0 关闭 -s -w（注入 -o 时仍补 -w）
 package main
 
