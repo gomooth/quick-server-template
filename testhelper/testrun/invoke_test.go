@@ -97,17 +97,18 @@ func shRoutes(slots int, labels ...string) []route {
 func TestBuildRouteArgv(t *testing.T) {
 	args, ok := splitTestArgs([]string{"-short", "./...", "-count=1", "--", "-test.v"})
 	require.True(t, ok)
-	got := buildRouteArgv(route{pkgs: []string{"server-api/a", "server-api/b"}, slots: 2}, "-s -w", "/r/.dist/testbin", args)
-	assert.Equal(t, []string{"go", "test", "-p", "2", "-ldflags", "-s -w", "-o", "/r/.dist/testbin/r0/",
+	got := buildRouteArgv(route{pkgs: []string{"server-api/a", "server-api/b"}, slots: 2}, "-s -w", "/r/.dist/testbin", true, args)
+	assert.Equal(t, []string{"go", "test", "-p", "2", "-ldflags", "-s -w", "-trimpath", "-o", "/r/.dist/testbin/r0/",
 		"server-api/a", "server-api/b", "-short", "-count=1", "--", "-test.v"}, got)
 
-	got = buildRouteArgv(route{pkgs: []string{"server-api/a"}, slots: 1}, "", "/r/.dist/testbin", args)
+	got = buildRouteArgv(route{pkgs: []string{"server-api/a"}, slots: 1}, "", "/r/.dist/testbin", false, args)
 	assert.NotContains(t, got, "-ldflags", "ldflags 为空省略整对")
+	assert.NotContains(t, got, "-trimpath", "trimInject 为假不注入")
 	assert.Equal(t, []string{"go", "test", "-p", "1", "-o", "/r/.dist/testbin/r0/",
 		"server-api/a", "-short", "-count=1", "--", "-test.v"}, got)
 
 	// 路序号进产物子目录：第 1 路写 r1/
-	got = buildRouteArgv(route{pkgs: []string{"server-api/a"}, slots: 1, index: 1}, "", "/r/.dist/testbin", args)
+	got = buildRouteArgv(route{pkgs: []string{"server-api/a"}, slots: 1, index: 1}, "", "/r/.dist/testbin", false, args)
 	assert.Equal(t, "/r/.dist/testbin/r1/", got[5], "-o 目录按路序号分子目录")
 }
 
@@ -135,7 +136,7 @@ func TestBuildRouteArgvSameKeyRoutesApart(t *testing.T) {
 	outs := map[string]bool{}
 	for i, r := range routes {
 		r.index = i
-		argv := buildRouteArgv(r, "-s -w", "/r/.dist/testbin", args)
+		argv := buildRouteArgv(r, "-s -w", "/r/.dist/testbin", true, args)
 		o := argv[indexOf(argv, "-o")+1]
 		assert.True(t, strings.HasPrefix(o, "/r/.dist/testbin/r"), "-o 应落在路子目录: %s", o)
 		outs[o] = true
@@ -341,30 +342,39 @@ func TestRunRoutesEdge(t *testing.T) {
 
 func TestPlanTestRun(t *testing.T) {
 	// go test 的用例进程 cwd 是包目录自身，相对模式用 "."；生产行为不变（coordinate 从仓根调用）
-	plan, ok := planTestRun([]string{"go", "test", "-short", ".", "-count=1"}, 4, envOf(nil))
+	plan, ok := planTestRun([]string{"go", "test", "-short", ".", "-count=1"}, 4, envOf(nil), trimAbsent)
 	require.True(t, ok)
 	require.Len(t, plan.routes, 1)
 	assert.True(t, strings.HasSuffix(plan.routes[0].pkgs[0], "testhelper/testrun"), plan.routes[0].pkgs[0])
 	assert.Equal(t, 4, plan.routes[0].slots)
 	assert.Equal(t, "-s -w", plan.ldflags)
 	assert.Equal(t, []string{"-short", "-count=1"}, plan.args.flags)
+	assert.True(t, plan.trimInject, "argv 与 GOFLAGS 均未给 -trimpath 时注入")
+
+	// 显式态不重复注入；显式关闭仍注入 -o（落私有目录，见落位任务）
+	plan, ok = planTestRun([]string{"go", "test", "."}, 4, envOf(nil), trimOn)
+	require.True(t, ok)
+	assert.False(t, plan.trimInject, "已显式生效不重复注入")
+	plan, ok = planTestRun([]string{"go", "test", "."}, 4, envOf(nil), trimOff)
+	require.True(t, ok)
+	assert.False(t, plan.trimInject, "显式关闭不注入")
 
 	// 文件列表形态不注入
-	_, ok = planTestRun([]string{"go", "test", "x_test.go"}, 4, envOf(nil))
+	_, ok = planTestRun([]string{"go", "test", "x_test.go"}, 4, envOf(nil), trimAbsent)
 	assert.False(t, ok)
 
 	// 显式给了 -p：槽位池不接管，回落裸跑（否则路命令重复 -p，总并发失守）
-	_, ok = planTestRun([]string{"go", "test", "-p", "2", "."}, 4, envOf(nil))
+	_, ok = planTestRun([]string{"go", "test", "-p", "2", "."}, 4, envOf(nil), trimAbsent)
 	assert.False(t, ok)
-	_, ok = planTestRun([]string{"go", "test", "-p=2", "."}, 4, envOf(nil))
+	_, ok = planTestRun([]string{"go", "test", "-p=2", "."}, 4, envOf(nil), trimAbsent)
 	assert.False(t, ok)
 
 	// 包模式匹配不到：go list 失败即不注入
-	_, ok = planTestRun([]string{"go", "test", "./no-such-dir/..."}, 4, envOf(nil))
+	_, ok = planTestRun([]string{"go", "test", "./no-such-dir/..."}, 4, envOf(nil), trimAbsent)
 	assert.False(t, ok)
 
 	// 命令行已有 -ldflags：路命令不再注入
-	plan, ok = planTestRun([]string{"go", "test", "-ldflags=-s", "."}, 4, envOf(nil))
+	plan, ok = planTestRun([]string{"go", "test", "-ldflags=-s", "."}, 4, envOf(nil), trimAbsent)
 	require.True(t, ok)
 	assert.Equal(t, "", plan.ldflags)
 }

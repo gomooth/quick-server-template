@@ -69,7 +69,7 @@ func coordinate(argv []string, verbose bool) int {
 	now := time.Now()
 	env := os.Getenv
 	cwd, _ := os.Getwd()
-	gotmpdir, cacheDir := goEnvTmpAndCache()
+	gotmpdir, cacheDir, goflags := goEnvTmpCacheFlags()
 
 	residue := cleanResidue(tmpRoot(gotmpdir), residueMaxAge(env), now)
 	disk := diskHygiene(cacheRoot(cacheDir), tmpRoot(gotmpdir), minFree(env), now, verbose)
@@ -97,12 +97,13 @@ func coordinate(argv []string, verbose bool) int {
 		}
 	}()
 	if isGoTestRun(argv) {
+		trim := trimpathState(argv, goflags)
 		if dir, ok := resolveTestbinDir(env, cwd); ok {
 			if r, ok := acquireTestbin(dir, now); ok {
 				release = r
 				pruneTestbin(dir, testbinMaxAge(env), now)
 				testbin = "on"
-				if plan, ok := planTestRun(argv, p, env); ok {
+				if plan, ok := planTestRun(argv, p, env, trim); ok {
 					// 各路产物子目录先建好：go test 不代建 -o 目录
 					if err := mkdirRouteDirs(dir, len(plan.routes)); err != nil {
 						fmt.Fprintf(os.Stderr, "testrun: 缓存子目录创建失败: %v\n", err)
@@ -110,7 +111,7 @@ func coordinate(argv []string, verbose bool) int {
 						parts = len(plan.routes)
 						fmt.Fprintln(os.Stderr, formatSummary(n, p, memTotal, disk.cacheSpace, disk.cacheKnown, residue, testbin, parts))
 						return runRoutes(plan.routes, func(r route) *exec.Cmd {
-							argv := buildRouteArgv(r, plan.ldflags, dir, plan.args)
+							argv := buildRouteArgv(r, plan.ldflags, dir, plan.trimInject, plan.args)
 							return exec.Command(argv[0], argv[1:]...)
 						}, 0)
 					}
@@ -159,26 +160,26 @@ func cacheRoot(gocache string) string {
 	return os.TempDir()
 }
 
-// goEnvTmpAndCache 一次 go env 子进程同时读 GOTMPDIR 与 GOCACHE；失败返回空串
-func goEnvTmpAndCache() (gotmpdir, gocache string) {
-	out, err := exec.Command("go", "env", "GOTMPDIR", "GOCACHE").Output()
+// goEnvTmpCacheFlags 一次 go env 子进程同时读 GOTMPDIR、GOCACHE 与 GOFLAGS；失败返回空串
+func goEnvTmpCacheFlags() (gotmpdir, gocache, goflags string) {
+	out, err := exec.Command("go", "env", "GOTMPDIR", "GOCACHE", "GOFLAGS").Output()
 	if err != nil {
-		return "", ""
+		return "", "", ""
 	}
-	return splitGoEnvTwo(string(out))
+	return splitGoEnvThree(string(out))
 }
 
-// splitGoEnvTwo 拆 go env 两项输出：去掉末尾换行后须恰两行（未设项为空行），
+// splitGoEnvThree 拆 go env 三项输出：去掉末尾换行后须恰三行（未设项为空行），
 // 否则整体判失败返回空串
-func splitGoEnvTwo(data string) (string, string) {
+func splitGoEnvThree(data string) (string, string, string) {
 	lines := strings.Split(data, "\n")
 	if len(lines) > 0 && lines[len(lines)-1] == "" {
 		lines = lines[:len(lines)-1]
 	}
-	if len(lines) != 2 {
-		return "", ""
+	if len(lines) != 3 {
+		return "", "", ""
 	}
-	return strings.TrimSpace(lines[0]), strings.TrimSpace(lines[1])
+	return strings.TrimSpace(lines[0]), strings.TrimSpace(lines[1]), strings.TrimSpace(lines[2])
 }
 
 // runCheck 体检模式：只做卫生与槽位计数并打印，不登记槽位、不执行命令。
@@ -188,7 +189,7 @@ func runCheck(verbose bool) {
 	now := time.Now()
 	env := os.Getenv
 	cwd, _ := os.Getwd()
-	gotmpdir, cacheDir := goEnvTmpAndCache()
+	gotmpdir, cacheDir, _ := goEnvTmpCacheFlags()
 
 	residue := cleanResidue(tmpRoot(gotmpdir), residueMaxAge(env), now)
 	disk := diskHygiene(cacheRoot(cacheDir), tmpRoot(gotmpdir), minFree(env), now, verbose)

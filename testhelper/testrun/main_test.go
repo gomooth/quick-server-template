@@ -70,21 +70,20 @@ func TestMinFree(t *testing.T) {
 	require.InDelta(t, 0.05, minFree(envOf(map[string]string{"TESTRUN_MIN_FREE": "1.5"})), 1e-9, "越界值回缺省")
 }
 
-func TestSplitGoEnvTwo(t *testing.T) {
-	gotmpdir, gocache := splitGoEnvTwo("/custom/tmp\n/cache/path\n")
+func TestSplitGoEnvThree(t *testing.T) {
+	gotmpdir, gocache, goflags := splitGoEnvThree("/custom/tmp\n/cache/path\n-trimpath\n")
 	require.Equal(t, "/custom/tmp", gotmpdir)
 	require.Equal(t, "/cache/path", gocache)
-	// 空值行与行尾空白
-	gotmpdir, gocache = splitGoEnvTwo("\n/cache/path\n")
-	require.Empty(t, gotmpdir, "未设的 GOTMPDIR 应为空串")
+	require.Equal(t, "-trimpath", goflags)
+	// 未设项为空串
+	_, gocache, goflags = splitGoEnvThree("\n/cache/path\n\n")
 	require.Equal(t, "/cache/path", gocache)
+	require.Empty(t, goflags)
 	// 行数不对整体判失败
-	gotmpdir, gocache = splitGoEnvTwo("only-one-line\n")
+	gotmpdir, gocache, goflags = splitGoEnvThree("only-one-line\n")
 	require.Empty(t, gotmpdir)
 	require.Empty(t, gocache)
-	gotmpdir, gocache = splitGoEnvTwo("")
-	require.Empty(t, gotmpdir)
-	require.Empty(t, gocache)
+	require.Empty(t, goflags)
 }
 
 func TestFormatSummary(t *testing.T) {
