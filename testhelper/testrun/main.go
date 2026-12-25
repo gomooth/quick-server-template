@@ -16,7 +16,7 @@
 //	TESTRUN_OFF           置 1 关闭协调，等价 CI 态透传
 //	TESTRUN_SLOTS_DIR     槽位目录覆盖（缺省临时目录下按用户隔离）
 //	TESTRUN_MIN_FREE      磁盘紧张阈值，可用比低于它触发回收（缺省 0.05）
-//	TESTRUN_RESIDUE_HOURS 编译残留的超龄小时数，0 关闭（缺省 2）
+//	TESTRUN_RESIDUE_HOURS 编译残留的超龄小时数，0 关闭（缺省 2；机器上无 go/compile/link 进程时放宽为 1 分钟）
 //	TESTRUN_TESTBIN_DIR   测试二进制缓存目录覆盖——指定即回到单目录旧语义（缺省 <用户缓存目录>/go-testbin/<模块键>/；
 //	                      多 worktree 共享，trimpath 关闭或共享锁忙时落 <worktree 键>/ 私有子目录）
 //	TESTRUN_TESTBIN_DAYS  缓存产物超龄天数，0 关闭清理（缺省 30）
@@ -74,7 +74,9 @@ func coordinate(argv []string, verbose bool) int {
 	cwd, _ := os.Getwd()
 	gotmpdir, cacheDir, goflags := goEnvTmpCacheFlags()
 
-	residue := cleanResidue(tmpRoot(gotmpdir), residueMaxAge(env), now)
+	procs, listErr := listProcesses()
+	busy := goToolchainBusy(procs, listErr, os.Getpid(), os.Getuid())
+	residue := cleanResidue(tmpRoot(gotmpdir), residueWindow(busy, env), now)
 	disk := diskHygiene(cacheRoot(cacheDir), tmpRoot(gotmpdir), minFree(env), now, verbose)
 
 	slotRoot := slotDirPath(env)
@@ -225,7 +227,9 @@ func runCheck(verbose bool) {
 	cwd, _ := os.Getwd()
 	gotmpdir, cacheDir, goflags := goEnvTmpCacheFlags()
 
-	residue := cleanResidue(tmpRoot(gotmpdir), residueMaxAge(env), now)
+	procs, listErr := listProcesses()
+	busy := goToolchainBusy(procs, listErr, os.Getpid(), os.Getuid())
+	residue := cleanResidue(tmpRoot(gotmpdir), residueWindow(busy, env), now)
 	disk := diskHygiene(cacheRoot(cacheDir), tmpRoot(gotmpdir), minFree(env), now, verbose)
 
 	memTotal := memTotalBytes()

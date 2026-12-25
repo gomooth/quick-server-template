@@ -63,6 +63,14 @@ func TestResidueMaxAge(t *testing.T) {
 		residueMaxAge(envOf(map[string]string{"TESTRUN_RESIDUE_HOURS": "-1"})), "负值回缺省")
 }
 
+func TestResidueWindow(t *testing.T) {
+	require.Equal(t, 2*time.Hour, residueWindow(true, envOf(nil)), "有 go 进程维持 2h")
+	require.Equal(t, 5*time.Hour, residueWindow(true, envOf(map[string]string{"TESTRUN_RESIDUE_HOURS": "5"})), "忙时尊重显式值")
+	require.Equal(t, time.Minute, residueWindow(false, envOf(nil)), "无 go 进程放宽到 1 分钟")
+	require.Equal(t, time.Minute, residueWindow(false, envOf(map[string]string{"TESTRUN_RESIDUE_HOURS": "5"})), "闲时显式值也不超过 1 分钟")
+	require.Equal(t, time.Duration(0), residueWindow(false, envOf(map[string]string{"TESTRUN_RESIDUE_HOURS": "0"})), "显式关闭仍关闭")
+}
+
 func TestMinFree(t *testing.T) {
 	require.InDelta(t, 0.05, minFree(envOf(nil)), 1e-9, "缺省 0.05")
 	require.InDelta(t, 0.1, minFree(envOf(map[string]string{"TESTRUN_MIN_FREE": "0.1"})), 1e-9)
