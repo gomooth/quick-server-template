@@ -8,7 +8,9 @@
 // 共享锁忙则落本树私有子目录，私有也忙则回落裸跑（不注入 -o，-p 与 strip 照旧）。
 // CI 环境或 TESTRUN_OFF=1 时不做任何协调，只透传命令。
 //
-// 用法：go run ./testhelper/testrun [--check] [-v] -- <command> [args...]
+// 用法：go run ./testhelper/testrun [--check | --clean] [-v] -- <command> [args...]
+//
+// --check  只做体检不执行命令；--clean  清本模块全部测试二进制缓存，无 go 进程时一并清编译残留
 //
 // 环境变量：
 //
@@ -46,16 +48,25 @@ const (
 
 func main() {
 	check := flag.Bool("check", false, "只做体检（残留与磁盘卫生、槽位与 -p 计算、测试二进制缓存预判），不执行命令")
+	clean := flag.Bool("clean", false, "清扫：删本模块全部测试二进制缓存；无 go 进程时一并清编译残留（近 1 分钟内有动静的目录保留；不执行命令）")
 	verbose := flag.Bool("v", false, "打印明细")
 	flag.Parse()
 
+	if *check && *clean {
+		fmt.Fprintln(os.Stderr, "用法: testrun [--check | --clean] [-v] -- <command> [args...]")
+		os.Exit(2)
+	}
+	if *clean {
+		procs, listErr := listProcesses()
+		os.Exit(runClean(goToolchainBusy(procs, listErr, os.Getpid(), os.Getuid())))
+	}
 	if *check {
 		runCheck(*verbose)
 		return
 	}
 	argv := flag.Args()
 	if len(argv) == 0 {
-		fmt.Fprintln(os.Stderr, "用法: testrun [--check] [-v] -- <command> [args...]")
+		fmt.Fprintln(os.Stderr, "用法: testrun [--check | --clean] [-v] -- <command> [args...]")
 		os.Exit(2)
 	}
 	// 跳过判定在先：CI 态不登记槽位、不做卫生，直接透传
@@ -229,7 +240,11 @@ func runCheck(verbose bool) {
 
 	procs, listErr := listProcesses()
 	busy := goToolchainBusy(procs, listErr, os.Getpid(), os.Getuid())
-	residue := cleanResidue(tmpRoot(gotmpdir), residueWindow(busy, env), now)
+	window := residueWindow(busy, env)
+	if count, bytes := residueStats(tmpRoot(gotmpdir), window, now); count > 0 || !busy {
+		fmt.Fprintln(os.Stderr, formatResidueLine(count, bytes, window))
+	}
+	residue := cleanResidue(tmpRoot(gotmpdir), window, now)
 	disk := diskHygiene(cacheRoot(cacheDir), tmpRoot(gotmpdir), minFree(env), now, verbose)
 
 	memTotal := memTotalBytes()
@@ -262,6 +277,51 @@ func shouldSkip(getenv func(string) string) bool {
 		getenv("GITHUB_ACTIONS") == "true" ||
 		getenv("GITLAB_CI") == "true" ||
 		getenv("TESTRUN_OFF") == "1"
+}
+
+// formatResidueLine --check 的残留行：个数、体积与本次判定窗口（忙态 2h 线 / 闲态 1 分钟线，
+// 「0 个」在两态下含义不同，窗口必须打出来）；窗口按整小时 / 整分钟 / 秒取粗粒度单位
+func formatResidueLine(count int, bytes int64, window time.Duration) string {
+	unit := "s"
+	switch {
+	case window >= time.Hour && window%time.Hour == 0:
+		unit = "h"
+		window /= time.Hour
+	case window >= time.Minute && window%time.Minute == 0:
+		unit = "m"
+		window /= time.Minute
+	default:
+		window /= time.Second
+	}
+	return fmt.Sprintf("testrun: 编译残留 %d 个共 %.1fG（窗口 %d%s）", count, float64(bytes)/(1<<30), int64(window), unit)
+}
+
+// runClean --clean：清本模块全部测试二进制缓存（显式目录则只清该目录；跳过被存活进程持锁的目录）；
+// 守卫成立（机器上无 go 进程）时一并清全部编译残留，不成立则打印原因跳过。
+// 退出码：找不到项目根且未指定 TESTRUN_TESTBIN_DIR 才非零；守卫跳过仍为 0。
+func runClean(goBusy bool) int {
+	now := time.Now()
+	env := os.Getenv
+	cwd, _ := os.Getwd()
+	root, rootOK := findProjectRoot(cwd)
+	base, explicit, ok := testbinBase(env, os.UserCacheDir, root, gitCommonDir)
+	if ok {
+		fmt.Fprintf(os.Stderr, "testrun: 清理测试二进制缓存 %s（%d 个产物）\n", base, cleanTestbinAll(base, explicit, now))
+		if !explicit {
+			// 顺手回收兄弟模块的孤儿目录与超龄产物（仓库搬家 / 删除后留下的）
+			pruneSiblingModules(filepath.Dir(base), base, testbinMaxAge(env), now)
+		}
+	} else if !rootOK {
+		fmt.Fprintln(os.Stderr, "testrun: 找不到项目根（无 go.mod），也未指定 TESTRUN_TESTBIN_DIR")
+		return 1
+	}
+	if goBusy {
+		fmt.Fprintln(os.Stderr, "testrun: 检测到 go/compile/link 进程，跳过编译残留清理")
+		return 0
+	}
+	gotmpdir, _, _ := goEnvTmpCacheFlags()
+	fmt.Fprintf(os.Stderr, "testrun: 清理编译残留 %d 个\n", cleanResidueAll(tmpRoot(gotmpdir), now))
+	return 0
 }
 
 // parsePOverride 解析 TESTRUN_P 覆盖值；未设置或非法返回 0（不覆盖）

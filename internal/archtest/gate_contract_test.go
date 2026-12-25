@@ -153,3 +153,15 @@ func TestMakefileExportsTrimpath(t *testing.T) {
 		}
 	}
 }
+
+// make clean 经协调器 --clean 清本模块测试二进制缓存（产物已不在 .dist 下，rm -rf 不再顺带释放）；
+// 前缀 - 让无 go 环境时 make clean 仍只删文件
+func TestMakefileCleanCallsTestrun(t *testing.T) {
+	root, err := testhelper.FindProjectRoot()
+	require.NoError(t, err)
+	src, err := os.ReadFile(filepath.Join(root, "Makefile"))
+	require.NoError(t, err)
+	clean := targetRecipe(t, string(src), "clean")
+	assert.Contains(t, clean, "-$(TEST_RUNNER) --clean")
+	assert.Contains(t, clean, "rm -rf .dist")
+}

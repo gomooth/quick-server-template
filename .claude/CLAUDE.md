@@ -14,7 +14,7 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 make build                    # 本地构建
 make build:linux              # 构建Linux版本（UPX压缩）
 make build:linux version=v1.0 # 指定版本号
-make clean                    # 清理构建产物
+make clean                    # 清理构建产物与测试二进制缓存（无 go 进程时顺带清编译残留）
 make fmt                      # 格式化（goimports，pre-commit/CI gate 同款）
 make fmt-check                # 格式门只检查（CI gate / pre-push / make gate 共用口径）
 make gate                     # 统一门：格式 → 静态检查 → 单测档闸门态；发版前必跑

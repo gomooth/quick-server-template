@@ -373,8 +373,8 @@ func pruneTestbin(dir string, maxAge time.Duration, now time.Time) int {
 	return removed
 }
 
-// testbinOwners 模块根目录 base 自身（共享目录）与其一级子目录（worktree 目录，按名排序）；
-// base 读不到时只剩自身
+// testbinOwners 模块根目录 base 自身（共享目录）与其一级子目录（worktree 目录，按名排序；
+// r<数字> 路目录不算——它们归 base）；base 读不到时只剩自身
 func testbinOwners(base string) []string {
 	entries, err := os.ReadDir(base)
 	if err != nil {
@@ -382,7 +382,7 @@ func testbinOwners(base string) []string {
 	}
 	var wts []string
 	for _, e := range entries {
-		if e.IsDir() {
+		if e.IsDir() && !isRouteDirName(e.Name()) {
 			wts = append(wts, filepath.Join(base, e.Name()))
 		}
 	}

@@ -103,8 +103,9 @@ docker:
 gen\:types:
 	go run github.com/gzuidhof/tygo@v0.2.21 generate
 
-# 清理构建产物
+# 清理构建产物与测试二进制缓存（--clean 经协调器：本模块全部测试产物；机器上无 go 进程时顺带清编译残留）
 clean:
+	-$(TEST_RUNNER) --clean
 	rm -rf .dist .dist.qa $(BINARY_NAME) $(BINARY_NAME).exe
 
 .PHONY: build test test-dev test-short fmt fmt-check gate vet lint hooks build\:linux docker gen\:types clean
