@@ -1,5 +1,6 @@
-// Package main 测试运行资源协调器：测试命令统一经它启动。启动前做两件卫生——
-// 清理被中断的编译留下的临时目录、在缓存盘紧张时回收 GOCACHE；
+// Package main 测试运行资源协调器：测试命令统一经它启动。启动前做四件卫生——
+// 清理被中断的编译留下的临时目录（机器上无 go 进程时判定窗口放宽）、GOCACHE 超预算时按
+// 最久未用修剪到预算的 75%、缓存盘紧张时回收 GOCACHE、测试二进制缓存按模块清超龄产物；
 // 再按当前活跃并发路数均分机器资源，给 go 的编译类子命令（test / build / vet）
 // 注入合适的 -p；mooth 的收尾编译自检也经它启动。
 // go test 另走多路执行：把包按 go 的测试产物命名拆成若干路、各路带 -p 与
@@ -18,6 +19,7 @@
 //	TESTRUN_OFF           置 1 关闭协调，等价 CI 态透传
 //	TESTRUN_SLOTS_DIR     槽位目录覆盖（缺省临时目录下按用户隔离）
 //	TESTRUN_MIN_FREE      磁盘紧张阈值，可用比低于它触发回收（缺省 0.05）
+//	TESTRUN_GOCACHE_MAX_GB GOCACHE 体积预算（GB，缺省 16，0 关闭）：超预算按最久未用修剪到 75%
 //	TESTRUN_RESIDUE_HOURS 编译残留的超龄小时数，0 关闭（缺省 2；机器上无 go/compile/link 进程时放宽为 1 分钟）
 //	TESTRUN_TESTBIN_DIR   测试二进制缓存目录覆盖——指定即回到单目录旧语义（缺省 <用户缓存目录>/go-testbin/<模块键>/；
 //	                      多 worktree 共享，trimpath 关闭或共享锁忙时落 <worktree 键>/ 私有子目录）
@@ -88,6 +90,8 @@ func coordinate(argv []string, verbose bool) int {
 	procs, listErr := listProcesses()
 	busy := goToolchainBusy(procs, listErr, os.Getpid(), os.Getuid())
 	residue := cleanResidue(tmpRoot(gotmpdir), residueWindow(busy, env), now)
+	cacheSpace, _ := diskSpace(cacheRoot(cacheDir))
+	gocacheBudget(cacheRoot(cacheDir), cacheStampPath(slotDirPath(env), cacheRoot(cacheDir)), freeRatio(cacheSpace), false, env, now)
 	disk := diskHygiene(cacheRoot(cacheDir), tmpRoot(gotmpdir), minFree(env), now, verbose)
 
 	slotRoot := slotDirPath(env)
@@ -245,6 +249,8 @@ func runCheck(verbose bool) {
 		fmt.Fprintln(os.Stderr, formatResidueLine(count, bytes, window))
 	}
 	residue := cleanResidue(tmpRoot(gotmpdir), window, now)
+	cacheSpace, _ := diskSpace(cacheRoot(cacheDir))
+	gocacheBudget(cacheRoot(cacheDir), cacheStampPath(slotDirPath(env), cacheRoot(cacheDir)), freeRatio(cacheSpace), true, env, now)
 	disk := diskHygiene(cacheRoot(cacheDir), tmpRoot(gotmpdir), minFree(env), now, verbose)
 
 	memTotal := memTotalBytes()
