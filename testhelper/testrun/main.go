@@ -3,8 +3,9 @@
 // 再按当前活跃并发路数均分机器资源，给 go 的编译类子命令（test / build / vet）
 // 注入合适的 -p；mooth 的收尾编译自检也经它启动。
 // go test 另走多路执行：把包按 go 的测试产物命名拆成若干路、各路带 -p 与
-// -o <缓存目录>/（产物落稳定路径）并以 -ldflags "-s -w" 瘦身，槽位池调度、
-// 同一缓存目录单路锁；任一条件不成即回落裸跑（不注入 -o，-p 与 strip 照旧）。
+// -o <缓存目录>/（产物落稳定路径；argv 与 GOFLAGS 均未给 -trimpath 时一并注入）并以
+// -ldflags "-s -w" 瘦身，槽位池调度；产物按模块落用户缓存目录（多 worktree 共享一套），
+// 共享锁忙则落本树私有子目录，私有也忙则回落裸跑（不注入 -o，-p 与 strip 照旧）。
 // CI 环境或 TESTRUN_OFF=1 时不做任何协调，只透传命令。
 //
 // 用法：go run ./testhelper/testrun [--check] [-v] -- <command> [args...]
@@ -16,7 +17,8 @@
 //	TESTRUN_SLOTS_DIR     槽位目录覆盖（缺省临时目录下按用户隔离）
 //	TESTRUN_MIN_FREE      磁盘紧张阈值，可用比低于它触发回收（缺省 0.05）
 //	TESTRUN_RESIDUE_HOURS 编译残留的超龄小时数，0 关闭（缺省 2）
-//	TESTRUN_TESTBIN_DIR   测试二进制缓存目录覆盖（缺省 <项目根>/.dist/testbin；.dist 未被 git 忽略则不缓存）
+//	TESTRUN_TESTBIN_DIR   测试二进制缓存目录覆盖——指定即回到单目录旧语义（缺省 <用户缓存目录>/go-testbin/<模块键>/；
+//	                      多 worktree 共享，trimpath 关闭或共享锁忙时落 <worktree 键>/ 私有子目录）
 //	TESTRUN_TESTBIN_DAYS  缓存产物超龄天数，0 关闭清理（缺省 30）
 //	TESTRUN_STRIP         置 0 关闭 -s -w（注入 -o 时仍补 -w）
 package main
@@ -29,6 +31,7 @@ import (
 	"os"
 	"os/exec"
 	"os/signal"
+	"path/filepath"
 	"runtime"
 	"strconv"
 	"strings"
@@ -98,31 +101,61 @@ func coordinate(argv []string, verbose bool) int {
 	}()
 	if isGoTestRun(argv) {
 		trim := trimpathState(argv, goflags)
-		if dir, ok := resolveTestbinDir(env, cwd); ok {
-			if r, ok := acquireTestbin(dir, now); ok {
-				release = r
-				pruneTestbin(dir, testbinMaxAge(env), now)
-				testbin = "on"
-				if plan, ok := planTestRun(argv, p, env, trim); ok {
-					// 各路产物子目录先建好：go test 不代建 -o 目录
-					if err := mkdirRouteDirs(dir, len(plan.routes)); err != nil {
-						fmt.Fprintf(os.Stderr, "testrun: 缓存子目录创建失败: %v\n", err)
-					} else {
-						parts = len(plan.routes)
-						fmt.Fprintln(os.Stderr, formatSummary(n, p, memTotal, disk.cacheSpace, disk.cacheKnown, residue, testbin, parts))
-						return runRoutes(plan.routes, func(r route) *exec.Cmd {
-							argv := buildRouteArgv(r, plan.ldflags, dir, plan.trimInject, plan.args)
-							return exec.Command(argv[0], argv[1:]...)
-						}, 0)
-					}
+		root, _ := findProjectRoot(cwd)
+		base, explicit, ok := testbinBase(env, os.UserCacheDir, root, gitCommonDir)
+		if ok {
+			params := testbinParams{base: base, trim: trim}
+			if explicit {
+				params.explicit = base
+			} else {
+				params.worktreeDir = filepath.Join(base, worktreeKey(root))
+			}
+			for _, c := range planTestbin(params) {
+				r, acquired := acquireTestbin(c.dir, now)
+				if !acquired {
+					continue // 共享锁忙：试私有候选；私有也忙则循环结束、保持 off
 				}
-				// 回落裸跑：锁一交就落裸跑——持锁跑裸跑会让并发的第二路把整段裸跑误判成 busy；
-				// 摘要如实报 off
+				release = r
+				testbin = c.state
+				dir := c.dir
+				if explicit {
+					pruneTestbin(dir, testbinMaxAge(env), now)
+				} else {
+					if c.state == "private" {
+						_ = writeWorktreeMarker(dir, root)
+					}
+					if c.state == "shared" {
+						// 本树先落私有时留下的冗余副本：赶在模块整理之前回收——整理会删空路目录、
+						// 刷新目录 mtime，回收判定的新鲜度检查就再也看不到它的真实闲置时间
+						discardOwnPrivateDir(params.worktreeDir, now)
+					}
+					pruneTestbinModule(base, dir, testbinMaxAge(env), now)
+					if c.state == "shared" {
+						// 模块级整理只在共享锁下做一次：写身份标记、回收兄弟模块的孤儿目录
+						_ = writeModuleMarker(base, moduleID(root, gitCommonDir))
+						pruneSiblingModules(filepath.Dir(base), base, testbinMaxAge(env), now)
+					}
+					cleanLegacyTestbin(root)
+				}
+				if plan, ok := planTestRun(argv, p, env, trim); !ok {
+					// 装配对同一 argv 是确定性的：换候选目录也不会成，直接落裸跑
+				} else if err := mkdirRouteDirs(dir, len(plan.routes)); err != nil {
+					// 各路产物子目录先建好：go test 不代建 -o 目录
+					fmt.Fprintf(os.Stderr, "testrun: 缓存子目录创建失败: %v\n", err)
+				} else {
+					parts = len(plan.routes)
+					fmt.Fprintln(os.Stderr, formatSummary(n, p, memTotal, disk.cacheSpace, disk.cacheKnown, residue, testbin, parts))
+					return runRoutes(plan.routes, func(r route) *exec.Cmd {
+						argv := buildRouteArgv(r, plan.ldflags, dir, plan.trimInject, plan.args)
+						return exec.Command(argv[0], argv[1:]...)
+					}, 0)
+				}
+				// 回落裸跑：锁一交就落裸跑——持锁跑裸跑会让并发的第二路把整段裸跑误判成锁忙；
+				// 摘要如实报 off。装配失败不再试下一候选（同 argv 必然同样失败）
 				release()
 				release = nil
 				testbin = "off"
-			} else {
-				testbin = "busy"
+				break
 			}
 		}
 	}
@@ -183,13 +216,14 @@ func splitGoEnvThree(data string) (string, string, string) {
 }
 
 // runCheck 体检模式：只做卫生与槽位计数并打印，不登记槽位、不执行命令。
-// 槽位数按实跑口径 +1（真跑时自身占一槽）；测试二进制缓存只做预判——缓存目录
-// 可解析即 on（不取锁、不探忙），否则 off。
+// 槽位数按实跑口径 +1（真跑时自身占一槽）；测试二进制缓存只做预判——按落位决策的
+// 首个候选报 shared / private（不取锁、不探忙；无命令行，trimpath 态只看 GOFLAGS），
+// 目录不可解析则 off。
 func runCheck(verbose bool) {
 	now := time.Now()
 	env := os.Getenv
 	cwd, _ := os.Getwd()
-	gotmpdir, cacheDir, _ := goEnvTmpCacheFlags()
+	gotmpdir, cacheDir, goflags := goEnvTmpCacheFlags()
 
 	residue := cleanResidue(tmpRoot(gotmpdir), residueMaxAge(env), now)
 	disk := diskHygiene(cacheRoot(cacheDir), tmpRoot(gotmpdir), minFree(env), now, verbose)
@@ -201,8 +235,18 @@ func runCheck(verbose bool) {
 		p = override
 	}
 	testbin := "off"
-	if _, ok := resolveTestbinDir(env, cwd); ok {
-		testbin = "on"
+	if root, ok := findProjectRoot(cwd); ok {
+		if base, explicit, ok := testbinBase(env, os.UserCacheDir, root, gitCommonDir); ok {
+			params := testbinParams{base: base, trim: trimpathState([]string{"go", "test"}, goflags)}
+			if explicit {
+				params.explicit = base
+			} else {
+				params.worktreeDir = filepath.Join(base, worktreeKey(root))
+			}
+			if cands := planTestbin(params); len(cands) > 0 {
+				testbin = cands[0].state
+			}
+		}
 	}
 
 	fmt.Fprintln(os.Stderr, formatSummary(n, p, memTotal, disk.cacheSpace, disk.cacheKnown, residue, testbin, 0))
@@ -250,7 +294,7 @@ func minFree(getenv func(string) string) float64 {
 }
 
 // formatSummary 一行摘要：活跃路数、注入的 -p、内存总量、GOCACHE 所在盘余量、清理的残留数、
-// 测试二进制缓存状态（on 注入 / off 裸跑 / busy 锁被他路持有）；路数仅在 on 且已展开
+// 测试二进制缓存状态（shared / private 注入态，off 裸跑）；路数仅在注入态且已展开
 // （parts>0）时追加——体检模式只预判状态、无路数
 func formatSummary(slots, p int, memTotal uint64, space fsSpace, spaceKnown bool, residue int, testbin string, parts int) string {
 	mem := "?"
@@ -264,7 +308,7 @@ func formatSummary(slots, p int, memTotal uint64, space fsSpace, spaceKnown bool
 	}
 	summary := fmt.Sprintf("testrun: slots=%d -p=%d mem=%s gocache_free=%s residue=%d testbin=%s",
 		slots, p, mem, cacheFree, residue, testbin)
-	if testbin == "on" && parts > 0 {
+	if testbin != "off" && parts > 0 {
 		summary += fmt.Sprintf(" parts=%d", parts)
 	}
 	return summary
