@@ -38,6 +38,7 @@
 - **cron 锁 TTL 语义**：gomooth/locker v0.2.0 redislock TTL=30s + 看门狗 10s 续期——持有者存活不过期（超长任务安全）、崩溃 ≤30s 释放，无需人工清理崩溃残留锁（未守护）
 - **分块上传**：管理端分块上传的块编号从 0 起——`uploader-chunk-number` 首块为 0、末块为 `uploader-chunks-total - 1`（与 huge-uploader 的约定一致，无需前端额外配置）（守护测试：`TestChunkRequestValidateAcceptsZeroBasedRange`、`TestFinalizeChunkMergesZeroBasedChunks`）；分块数上限 100（守护测试：`TestChunkRequestValidateAcceptsUpperBounds`、`TestChunkRequestValidateRejectsOutOfRange`）；单块大小受请求体上限约束（`[server].max_body_bytes`，缺省 10MiB）——前端库 huge-uploader 缺省分块 10,000,000 字节，在缺省上限内（未守护）；合并后的文件上限 200MiB（守护测试：`TestFinalizeChunkRejectsOversizedResult`）；合并由末块触发，缺块时报「分块未上传完整」，补齐后重发末块即触发合并（守护测试：`TestFinalizeChunkRetriesAfterMissingChunks`）；客户端对同一文件应串行上传——服务端不对同一 FileId 的并发合并加互斥（未守护）
 - **HTTP 缓存开启后须配规则**：`[server.<port>].cache` 只写 `enabled = true` 不会缓存任何响应——规则是白名单；`path` 是路由模板而非 URL 前缀，多条命中取后配置者；整段改后需重启（守护测试：`TestHTTPCacheForGuardMountGate`、`TestHTTPCacheForGuardCachesListedRoutesOnly`）
+- **构建与测试统一 `-trimpath`**：经 Makefile 导出 `GOFLAGS`（追加不覆盖）与协调器注入，`make` 发起的 go 命令与经 `testhelper/testrun` 的 `go test` 一律带 `-trimpath`——编译缓存键不含绝对路径，多 worktree / 多份检出共享同一套 GOCACHE 条目与测试二进制缓存。代价：panic 栈、测试失败输出与 `runtime.Caller` 的文件路径为模块相对路径（如 `server-api/internal/config/load_test.go`）。测试里定位仓根一律 cwd 相对（`go test` 的 cwd 是包目录）或 `testhelper.FindProjectRoot()`，勿用 `runtime.Caller` 的文件路径；直跑 `dlv` 调 `make build` 产物需 `substitute-path`。不走 make 的直跑（`go test -run … ./<pkg>/`、GoLand 运行器、裸 `go build`）不带 trimpath，GOCACHE 会多一套条目——有意接受（守护测试：`TestMakefileExportsTrimpath`、`TestRuntimeCallerFilepathAllowlist`）
 
 ## 性能提醒
 

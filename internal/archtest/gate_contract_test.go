@@ -129,3 +129,27 @@ func TestPrePushHookChecksFormat(t *testing.T) {
 	assert.Regexp(t, `(?m)^100755 [0-9a-f]{40} \d\t\.githooks/pre-push$`, string(out),
 		"pre-push 须以可执行位入库（索引 mode 100755）")
 }
+
+// Makefile 导出 -trimpath 的契约：紧随 GO_CMD 定义、追加不覆盖、导出给子进程；
+// GOFLAGS 不得写 -count=1（全局永久禁缓存，无分档余地——规则既有红线）
+func TestMakefileExportsTrimpath(t *testing.T) {
+	root, err := testhelper.FindProjectRoot()
+	require.NoError(t, err)
+	src, err := os.ReadFile(filepath.Join(root, "Makefile"))
+	require.NoError(t, err)
+	mf := string(src)
+
+	goCmd := regexp.MustCompile(`(?m)^GO_CMD=go\s*$`).FindStringIndex(mf)
+	require.NotNil(t, goCmd, "Makefile 缺少 GO_CMD=go 定义行")
+	next := regexp.MustCompile(`(?m)^TEST_RUNNER=`).FindStringIndex(mf)
+	require.NotNil(t, next, "Makefile 缺少 TEST_RUNNER 定义行")
+	between := mf[goCmd[1]:next[0]]
+	assert.Contains(t, between, "\nGOFLAGS += -trimpath\n", "-trimpath 以追加形式进 GOFLAGS")
+	assert.Contains(t, between, "\nexport GOFLAGS\n", "GOFLAGS 须导出，子进程全链继承")
+
+	for _, line := range strings.Split(mf, "\n") {
+		if strings.HasPrefix(line, "GOFLAGS") {
+			assert.NotContains(t, line, "-count=1", "GOFLAGS 不得写 -count=1")
+		}
+	}
+}

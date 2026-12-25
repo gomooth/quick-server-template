@@ -4,6 +4,12 @@ GIT_COMMIT ?= $(shell git rev-parse --short HEAD)
 BUILD_TIME ?= $(shell date -u +"%Y-%m-%d %H:%M:%S")
 
 GO_CMD=go
+# 构建与测试统一 -trimpath：编译缓存键不含绝对路径，多 worktree / 多份检出共享同一套 GOCACHE
+# 条目（否则每棵树各占一套）。经 export 让所有目标与子进程（testrun → go test → 测试内 go build）
+# 一并继承；用户环境已有 GOFLAGS 时为追加。代价：panic 栈与 runtime.Caller 的文件路径为模块
+# 相对路径（见 docs/notes.md「常见陷阱」）
+GOFLAGS += -trimpath
+export GOFLAGS
 # 测试入口统一经资源协调器启动（本地分档协调并发与缓存盘卫生、给 go test 注入测试二进制缓存与 strip；CI 态自动只透传）
 TEST_RUNNER=$(GO_CMD) run ./testhelper/testrun
 # golangci-lint 版本单点（钩子与 CI gate 都经 make lint；升版本只改这里）

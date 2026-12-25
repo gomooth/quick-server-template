@@ -96,17 +96,12 @@ The package uses a smart, multi-strategy approach to find configuration files:
      - `config/config.toml`
      - `testdata/config.toml`
 
-3. **Relative Path Fallback** - For edge cases
-   - Tries common relative paths from test file location
-   - Handles deeply nested test files
-
 ### Why This Approach is Better:
 
 1. **No Enumeration Problems** - Doesn't rely on hardcoded path lists
-2. **Works Anywhere** - Test files can be in any subdirectory
-3. **Project-Agnostic** - Works across different project structures
-4. **Predictable** - Always finds config relative to project root
-5. **Override Support** - Environment variable for special cases
+2. **Project-Agnostic** - Works across different project structures
+3. **Predictable** - Always finds config relative to project root
+4. **Override Support** - Environment variable for special cases
 
 ## Environment Variables
 
