@@ -25,7 +25,7 @@ func TestRegisterAllWiresRegistry(t *testing.T) {
 	RegisterAll()
 
 	assert.Len(t, registry.Routes(registry.PortUser), 1, "用户端端口模块面登记数（account userapi）")
-	assert.Len(t, registry.Routes(registry.PortAdmin), 3, "管理端端口模块面登记数（account adminapi + audit 门控 + system adminapi）")
+	assert.Len(t, registry.Routes(registry.PortAdmin), 4, "管理端端口模块面登记数（account adminapi + audit 门控 + system adminapi + example adminapi）")
 	assert.Len(t, registry.Routes(registry.PortOpenAPI), 2, "开放面端口模块面登记数（account openapi + system openapi）")
 
 	// 任务/命令/消费者（example 模块全形态登记 + shared 平台命令）

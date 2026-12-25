@@ -13,6 +13,7 @@ import (
 
 	"server-api/internal/mqhelper"
 	"server-api/internal/registry"
+	"server-api/modules/example/adminapi"
 	"server-api/modules/example/consumer"
 	"server-api/modules/example/internal/core"
 )
@@ -55,6 +56,9 @@ func (m *module) Register() {
 		Topic:  core.TopicTest,
 		Handle: mqhelper.BridgeHandler(consumer.TestHandler),
 	})
+
+	// 管理端：挂载 example 模块路由
+	registry.RegisterRoutes(registry.PortAdmin, adminapi.Register)
 
 	// NOTE: 新面登记加在此处之前
 	// NOTE: 新任务登记加在此处之前
