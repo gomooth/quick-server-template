@@ -5,6 +5,7 @@ type LogConfig struct {
 	Level            string `toml:"level"`               // 日志级别
 	FormatText       string `toml:"format"`              // 日志格式：text-文本(默认)，json-JSON(普遍应用于云服务器)
 	StdPrint         bool   `toml:"std_print"`           // 是否打印到控制台
+	StdoutOnly       bool   `toml:"stdout_only"`         // 只写控制台、不建文件（容器 + 采集器形态；与 format = "json" 搭配）
 	HttpLog          bool   `toml:"http_log"`            // 是否打印 http 日志
 	HttpLogOnlyError bool   `toml:"http_log_only_error"` // 是否仅打印 http 错误日志
 

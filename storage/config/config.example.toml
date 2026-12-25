@@ -155,6 +155,8 @@ encryption_key = "${ENCRYPTION_KEY:-}"
     format = ""
     # 是否输出到控制台
     std_print = false
+    # 只写控制台、不落文件（容器 + 采集器形态，与 format = "json" 搭配）；std_print 此时无意义
+    stdout_only = false
     # 是否打印 http 日志
     http_log = true
     # 是否仅打印 http 错误日志

@@ -36,6 +36,7 @@ import (
 	tracenoop "go.opentelemetry.io/otel/trace/noop"
 
 	"server-api/internal/config"
+	"server-api/internal/logger"
 )
 
 // otelProvider 自实现 pkgtelemetry.Provider：trace/metrics/log 三信号各
@@ -181,9 +182,11 @@ func Init() error {
 		otel.SetTextMapPropagator(propagation.TraceContext{})
 	}
 
-	// otel 内部错误（导出失败等）路由进 slog，替代默认 stderr 刷屏
+	// otel 内部错误（导出失败等）路由进应用日志、替代默认 stderr 刷屏；且只落本地
+	// （LocalOnly，不经远端扇出）——错误行若经带扇出的缺省日志器输出会被再次送进
+	// 同一导出管道：连接级故障下每轮导出一条、自激并挤占有界队列，把真实记录挤掉
 	otel.SetErrorHandler(otel.ErrorHandlerFunc(func(err error) {
-		slog.Error("otel error", "err", err)
+		logger.LocalOnly().Error("otel error", "err", err)
 	}))
 
 	return nil
