@@ -339,7 +339,8 @@ func TestRulesScenarioBudget(t *testing.T) {
 		files []string
 		red   int
 	}{
-		// 红线=当前实测值（wc 口径；log-standard.md 精简后 2026-12-05 重校）
+		// 红线=当前实测值（wc 口径；log-standard.md 精简后 2026-12-05 重校；
+		// repository-standard.md 补事务经 ctx 携带节与 updated_at 约定后 dao/model/dao-test 2026-12-31 重校）
 		{"floor-modules", []string{"modules/account/facade.go"}, 122},
 		{"service", []string{"modules/account/internal/service/user/auth/service.go"}, 258}, // tygo.md 补第四条 attr 映射后 2026-12-21 重校
 		{"userapi", []string{"modules/account/userapi/auth/controller.go"}, 304},
@@ -350,8 +351,8 @@ func TestRulesScenarioBudget(t *testing.T) {
 		{"httpserver", []string{"internal/httpserver/mount.go"}, 79},
 		{"registry", []string{"internal/registry/registry.go"}, 112}, // 加入 versioned-migrations.md 后 2026-12-18 重校
 		{"openapiport-mw", []string{"internal/server/openapiport/middleware.go"}, 99},
-		{"dao", []string{"modules/account/internal/dao/user.go"}, 322},
-		{"model", []string{"modules/account/internal/model/user.go"}, 322},
+		{"dao", []string{"modules/account/internal/dao/user.go"}, 340},
+		{"model", []string{"modules/account/internal/model/user.go"}, 340},
 		{"cache", []string{"modules/account/internal/cache/open_app.go"}, 211},
 		{"module-go", []string{"modules/example/module.go"}, 281},
 		{"core", []string{"modules/example/internal/core/producer.go"}, 281},
@@ -360,7 +361,7 @@ func TestRulesScenarioBudget(t *testing.T) {
 		{"langs-module", []string{"modules/account/langs/zh-CN.json"}, 149},
 		{"ecode-shared", []string{"shared/ecode/error_code.go"}, 149},
 		{"langs-shared", []string{"shared/lang/langs/zh-CN.json"}, 149},
-		{"dao-test", []string{"modules/account/internal/dao/user_test.go"}, 454}, // 运行测试节补协调器卫生说明后 2026-12-25 重校
+		{"dao-test", []string{"modules/account/internal/dao/user_test.go"}, 472}, // 运行测试节补协调器卫生说明 2026-12-25、repository-standard 补事务携带与 updated_at 约定 2026-12-31 重校
 	}
 	for _, sc := range scenarios {
 		total := 0

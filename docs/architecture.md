@@ -240,3 +240,19 @@ cmd 模式：`bootstrap.Command` → `registry.CommandByName` → 执行（cmd.t
 | 缓存存储 Redis | `global.CacheRedisClient()`（缓存库专用连接，键空间对齐 `[data.cache].redis`，与主 Redis 可分库——需与缓存键空间对齐的消费者用此而非 `RedisClient()`） | 返回 error（守护测试：`TestAccessorsDisabledReturnError`） |
 | 会话客户端 | `global.SessionStoreClient`（user DB10）/ `global.AdminSessionStoreClient`（DB11） | nil——stateful 链对 nil 的明确错误见 `docs/notes.md`（守护测试：`TestStatefulStoresRedisDisabled`） |
 | 释放钩子 | `global.RegisterRelease(fn)` / `global.Release(ctx)`（幂等，LIFO） | Release 后注册 panic（守护测试：`TestRelease_Idempotent`、`TestRelease_LIFOOrder`、`TestRegisterRelease_AfterReleasePanics`） |
+
+## 事务经 ctx 携带
+
+跨多次 DAO 写入的原子化不走「dao 层各自 Transaction」拼装，而是 `database.WithTx` 开事务、
+ctx 向下携带、DAO 认领（`internal/database/tx.go`）：
+
+- **service 层**：`database.WithTx(ctx, "<连接名>", fn)`——ctx 已带**同名**事务则直接加入（嵌套
+  不重开，内层错误沿 gorm 返回路径让外层一起回滚）；否则按连接名开新事务，把事务与连接名放进
+  传给 fn 的 ctx。连接不可达时报错、fn 不执行。
+- **DAO 层**：各 dao 包私有 `conn(ctx)` 认领（模式见 `.claude/rules/repository-standard.md`
+  「事务」节）——`TxFromContext` 无事务走连接池；**异名报配置错误**而非静默落连接池（那会把写入
+  漏到事务外）；同名返回事务。
+- **事务与连接名成对存放**：不同模块配置了不同 `db_connect` 时取不到（或报错），不会误加入
+  别人的事务把写入落到事务外。
+- **facade 只读契约不变**：机制允许同一连接名下的模块共事务，但跨模块写仍不是模板开的口子——
+  需要跨模块共事务的业务应落同一模块内（守护测试：`TestWithTx_RollsBackAllWrites`、`TestWithTx_NestedJoinsSameName`、`TestWithTx_UnknownConnectionDoesNotRunFn`）。

@@ -17,6 +17,7 @@
 
 ## 常见陷阱
 
+- **`updated_at` 兼任「配置/凭证变化时间」在 PG 下必失效**：PG 迁移装了触发器 `gorm_set_updated_at`（`internal/database/migrate_pg.go`）——行变化且 `updated_at` 未被显式改动时自动顶成当前时间，`UpdateColumns("status")` 想「改状态不抬 updated_at」的技巧在 PG 上不生效；识别特征是 sqlite 档全绿、只在 PG 档红。正形：`updated_at` 只表达「最后修改时间」，「配置/凭证最近一次变化」「进入当前状态的时刻」另建专用列（`config_changed_at` / `status_changed_at`），迁移回填 `= updated_at`（未守护）
 - **OIDC 关闭态两表仍建**：`[modules.account.oidc].enabled=false`（或缺省）时不挂路由、不登记豁免，但 `oidc_providers` / `oidc_account_binds` 两张表仍随 account 基线闭包 `auto_migrate` 建立——与 audit 整模块级 `enabled=false` 不建表不同；域级无按表开关，开启只需重启（守护测试：`TestAdminAPIRoutesOIDCGateOff`）
 - **account 段改声明式结构体后自写键不再静默**：`[modules.account]` 登记了私有配置结构体（`oidc` 子段），段内未声明的键（拼错、退役键、下游自加键）解析时告警点名、且不再收进 `config.Current().Modules["account"].Extras`——曾把自写键放该段经 `Extras` 读取的须迁到自有模块段；`db_connect` 平台键行为不变（守护测试：`TestOIDCEnabledReadsDeclaredConfig`）
 - **Cache 禁用但代码使用**：DAO/Service 调用 `global.StringCacheManager()` 前未检查错误，导致运行时 panic（守护测试：`TestAccessorsDisabledReturnError`）
