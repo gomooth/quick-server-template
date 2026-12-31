@@ -1,5 +1,6 @@
 // 统一门契约守护：Makefile 的 gate / fmt-check / fmt 三目标构成格式与门禁的唯一口径
-// （CI gate、pre-push、mooth release-template 都经 make gate 同构消费）。本守护锁定
+// （CI gate、pre-push、mooth release-template 都经 make gate 同构消费；授权步经
+// mooth 钉版 go run）。本守护锁定
 // 契约形态：gate 首行锁 fmt-check → lint-full 顺序、test 缺省增量而 test-full 为闸门态
 // （-count=1，读 git 索引的守护测试依赖它，缓存会回放旧结果）、lint 缺省增量而
 // lint-full 为门禁、fmt 与 fmt-check 文件集同源（GO_FILES）、
@@ -60,8 +61,8 @@ func TestMakefileGateContract(t *testing.T) {
 	mf := string(src)
 
 	gate := targetRecipe(t, mf, "gate") // 取 "gate:" 到下一个目标定义之间的行
-	assert.Regexp(t, `(?m)^gate:\s*fmt-check\s+lint-full\s*$`, mf,
-		"gate 首行锁 fmt-check → lint-full 两步及顺序（单测步是块内 recipe）")
+	assert.Regexp(t, `(?m)^gate:\s*fmt-check\s+lint-full\s+license-check\s*$`, mf,
+		"gate 首行锁 fmt-check → lint-full → license-check 三步及顺序（单测步是块内 recipe）")
 	assert.Contains(t, gate, "-count=1", "gate 单测步须带 -count=1（读 git 索引的守护测试依赖它）")
 	assert.Contains(t, mf, "\nfmt-check:")
 	assert.Contains(t, targetRecipe(t, mf, "fmt"), "$(GO_FILES)")
@@ -69,7 +70,7 @@ func TestMakefileGateContract(t *testing.T) {
 	assert.Contains(t, fc, "$(GO_FILES)")
 	assert.Contains(t, fc, "goimports -l", "fmt-check 须是 goimports -l 检查形态（零写盘）")
 	assert.NotContains(t, fc, " -w ", "fmt-check 是检查门——不带写盘的 -w 形态（防检查门误成写门）")
-	assert.NotContains(t, mf, "gate: fmt-check lint-full test-short", "test-short 开发态带缓存，不作门禁")
+	assert.NotContains(t, mf, "gate: fmt-check lint-full license-check test-short", "test-short 开发态带缓存，不作门禁")
 
 	// 缺省增量 / -full 闸门：make test 的 recipe 不禁缓存（迭代用），test-full 的 recipe 才是 -count=1 的闸门态
 	//（只看 recipe 行：targetRecipe 截到下一目标行，会带入下一目标的注释）
@@ -79,6 +80,12 @@ func TestMakefileGateContract(t *testing.T) {
 	assert.Contains(t, strings.Join(recipeLines(targetRecipe(t, mf, "test-full")), "\n"), "-count=1", "test-full 是闸门态")
 	assert.NotRegexp(t, `(?m)^gate:.*\blint(\s|$)`, mf, "gate 不得回落到增量 lint（须 lint-full）")
 	assert.NotContains(t, mf, "\ntest-dev:", "test-dev 已退役")
+
+	// 依赖授权闸经 mooth 钉版 go run——版本可复现；不得改成裸 mooth 二进制
+	//（本地版本漂移让闸门行为不可复现；MMOOTH 覆盖缝供开发期预验）
+	assert.Regexp(t, `(?m)^MOOTH_VERSION \?= v\d+\.\d+\.\d+$`, mf, "mooth 版本单点钉在 Makefile（升级只改这里）")
+	assert.Regexp(t, `(?m)^MMOOTH \?= \$\(GO_CMD\) run github\.com/gomooth/mooth@\$\(MOOTH_VERSION\)$`, mf, "授权闸经 mooth 钉版 go run，不得改成裸二进制")
+	assert.Contains(t, mf, "\nlicense-check:", "gate 依赖 license-check 目标")
 }
 
 func TestCIGateCallsMakeGate(t *testing.T) {

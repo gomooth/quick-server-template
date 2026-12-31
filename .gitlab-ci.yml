@@ -1,6 +1,6 @@
 stages: [gate, build]
 
-# gate：本地闸同款——口径全在 Makefile（fmt-check → lint-full → 单测档闸门态
+# gate：本地闸同款——口径全在 Makefile（fmt-check → lint-full → license-check → 单测档闸门态
 # -count=1，与 .githooks/pre-commit 同构），script 只装 goimports 再 make gate。
 # CI 只跑单测档、零 service；方言档（sqlite / PG）回归由本地 make test-full 覆盖。
 # 单测步经 testhelper/testrun 资源协调器启动，CI 态自动只透传；strip 由协调器

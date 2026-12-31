@@ -110,7 +110,7 @@ if testhelper.IsCI() {
 make test          # 缺省增量（迭代用）：未改包回放 (cached)，真正重跑的只有改动按依赖闭包波及到的包
 make test-full     # 全量闸门态：-count=1 禁缓存——提交前、收口、终审、CI test job
 make test-short    # 轻档全量：-short 跳过重档（分档判据见「测试分档」节）
-make gate          # 统一门（CI gate 同款）：fmt-check → lint-full → 单测档闸门态 -count=1
+make gate          # 统一门（CI gate 同款）：fmt-check → lint-full → license-check → 单测档闸门态 -count=1
 ```
 
 - 收尾验证口径：mooth 命令收尾与技能文档的验证类建议走轻档 `make test-short`，出红收尾走闸门态 `make test-full`（提交前收口仍走闸门态，见下条）

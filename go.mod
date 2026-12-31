@@ -16,9 +16,9 @@ require (
 	github.com/go-sql-driver/mysql v1.11.0
 	github.com/gomooth/framework v0.5.7
 	github.com/gomooth/locker v0.2.2
-	github.com/gomooth/mq v0.9.2
-	github.com/gomooth/mq-redis v0.9.2
-	github.com/gomooth/pkg v0.15.4
+	github.com/gomooth/mq v0.9.3
+	github.com/gomooth/mq-redis v0.9.3
+	github.com/gomooth/pkg v0.15.5
 	github.com/gomooth/utils v0.3.1
 	github.com/gomooth/xerror v0.2.0
 	github.com/prometheus/client_golang v1.24.1
@@ -77,7 +77,6 @@ require (
 	github.com/gorilla/securecookie v1.1.2 // indirect
 	github.com/gorilla/sessions v1.4.0 // indirect
 	github.com/grpc-ecosystem/grpc-gateway/v2 v2.30.0 // indirect
-	github.com/hashicorp/go-version v1.9.0 // indirect
 	github.com/jackc/pgpassfile v1.0.0 // indirect
 	github.com/jackc/pgservicefile v0.0.0-20240606120523-5a60cdf6a761 // indirect
 	github.com/jackc/pgx/v5 v5.13.0 // indirect
@@ -116,6 +115,7 @@ require (
 	golang.org/x/arch v0.29.0 // indirect
 	golang.org/x/crypto v0.59.0 // indirect
 	golang.org/x/exp v0.0.0-20260508232706-74f9aab9d74a // indirect
+	golang.org/x/mod v0.42.0 // indirect
 	golang.org/x/net v0.63.0 // indirect
 	golang.org/x/time v0.16.0 // indirect
 	google.golang.org/genproto/googleapis/api v0.0.0-20260928230214-8a89bd6388cc // indirect

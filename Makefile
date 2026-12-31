@@ -15,6 +15,11 @@ TEST_RUNNER=$(GO_CMD) run ./testhelper/testrun
 # golangci-lint 版本单点（钩子与 CI gate 都经 make lint-full；升版本只改这里）
 GOLANGCI_VERSION ?= v2.15.0
 GOLANGCI=$(GO_CMD) run github.com/golangci/golangci-lint/v2/cmd/golangci-lint@$(GOLANGCI_VERSION)
+# 依赖授权闸（扫构建图内模块的根 LICENSE，须在白名单内）：实现单点在 mooth、与 mooth doctor 同源；
+# 默认白名单内置、项目追加/例外登记在 .mooth/license-allowlist（文件可选）。
+# MMOOTH 可覆盖为本地二进制（开发期预验：make gate MMOOTH=/tmp/mooth）
+MOOTH_VERSION ?= v0.15.0
+MMOOTH ?= $(GO_CMD) run github.com/gomooth/mooth@$(MOOTH_VERSION)
 GO_BUILD=$(GO_CMD) build
 GO_BUILD_COMPRESSION=$(GO_BUILD) -ldflags="-s -w -X 'main.version=${VERSION}' -X 'main.buildTime=${BUILD_TIME}' -X 'main.gitCommit=${GIT_COMMIT}'"
 BINARY_NAME=main
@@ -68,12 +73,12 @@ fmt-check:
 	out=$$(goimports -l -local server-api $$files) || { echo "goimports 检查失败（见上方输出）"; exit 1; }; \
 	if [ -n "$$out" ]; then echo "$$out"; echo "格式不合规范（修复：make fmt）"; exit 1; fi
 
-# 统一门（与 CI gate job 同构三步）：格式 → 全量静态检查 → 单测档（闸门态）。
+# 统一门（与 CI gate job 同构四步）：格式 → 全量静态检查 → 依赖授权 → 单测档（闸门态）。
 # 发版前必跑；mooth release-template 调此目标。
 # 单测步带 -count=1：与 make test-full 同为闸门态——读 git 索引的守护测试
 # （TestOnlyExampleConfigTracked）索引状态不在测试缓存键内，放行缓存即回放旧结果；
 # test-short 是开发态（mooth 收尾 / 本地迭代）带缓存，不作门禁
-gate: fmt-check lint-full
+gate: fmt-check lint-full license-check
 	$(TEST_RUNNER) -- go test -short ./... -count=1
 
 # go vet（CI gate:windows 交叉编译门同款；本地门禁由 make lint-full 覆盖）
@@ -100,10 +105,14 @@ lint:
 lint-full:
 	$(GOLANGCI) run
 
-# 启用本地闸（pre-commit 三步 + pre-push 格式门；一次性 opt-in；紧急提交/推送用 --no-verify 跳过）
+# 依赖授权闸门（pre-commit staged 含 go.mod 时 + make gate 前置）
+license-check:
+	@$(MMOOTH) license-check
+
+# 启用本地闸（pre-commit 四步 + pre-push 格式门；一次性 opt-in；紧急提交/推送用 --no-verify 跳过）
 hooks:
 	git config core.hooksPath .githooks
-	@echo "pre-commit 三步 + pre-push 格式门已启用（.githooks/；紧急提交 git commit --no-verify、紧急推送 git push --no-verify 跳过）"
+	@echo "pre-commit 四步 + pre-push 格式门已启用（.githooks/；紧急提交 git commit --no-verify、紧急推送 git push --no-verify 跳过）"
 
 # 构建当前平台
 build\:linux:
@@ -125,4 +134,4 @@ clean:
 	-$(TEST_RUNNER) --clean
 	rm -rf .dist .dist.qa $(BINARY_NAME) $(BINARY_NAME).exe
 
-.PHONY: build test test-full test-short fmt fmt-check gate vet lint lint-full hooks build\:linux docker gen\:types clean
+.PHONY: build test test-full test-short fmt fmt-check gate vet lint lint-full license-check hooks build\:linux docker gen\:types clean

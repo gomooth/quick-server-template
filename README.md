@@ -42,9 +42,10 @@ git push -u origin main
 ## 编译
 
 ```shell
-make hooks               # 可选：启用本地闸（pre-commit 三步 + pre-push 格式门）
+make hooks               # 可选：启用本地闸（pre-commit 四步 + pre-push 格式门）
 make fmt-check           # 格式门只检查（CI gate / pre-push / make gate 共用口径）
-make gate                # 统一门：格式 → 全量静态检查 → 单测档；发版前必跑
+make gate                # 统一门：格式 → 全量静态检查 → 依赖授权 → 单测档；发版前必跑
+make license-check       # 依赖授权闸（mooth license-check 钉版；白名单 .mooth/license-allowlist，文件可选）
 make lint                # 静态检查（缺省增量：只分析相对 HEAD 有变更的包；LINT_BASE=<分支> 对比分支）
 make lint-full           # golangci-lint 全量门禁（pre-commit/CI gate 同款；首次运行需编译）
 make build               # 本地编译，产物 main

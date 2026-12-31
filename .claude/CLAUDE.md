@@ -20,11 +20,12 @@ make fmt-check                # 格式门只检查（CI gate / pre-push / make g
 make test                     # 测试（缺省增量：未改包命中结果缓存回放，迭代快）
 make test-full                # 全量闸门态测试（-count=1 禁缓存；提交前、收口、终审共用）
 make test-short               # 轻档全量测试（-short 跳过重档；mooth 收尾同款；CI gate 经 make gate 同款）
-make gate                     # 统一门：格式 → 全量静态检查 → 单测档闸门态；发版前必跑
+make gate                     # 统一门：格式 → 全量静态检查 → 依赖授权 → 单测档闸门态；发版前必跑
 make lint                     # 静态检查（缺省增量：只分析相对 HEAD 有变更的包；LINT_BASE=<分支> 对比分支）
 make lint-full                # 全量静态检查门禁（golangci-lint 含 govet；pre-commit/CI gate 同款；首次运行需编译）
+make license-check            # 依赖授权闸（mooth license-check 钉版；白名单 .mooth/license-allowlist，文件可选）
 make vet                      # go vet（CI gate:windows 交叉编译门同款）
-make hooks                    # 启用本地闸（pre-commit 三步 + pre-push 格式门；可选，一次性）
+make hooks                    # 启用本地闸（pre-commit 四步 + pre-push 格式门；可选，一次性）
 make gen:types                # 生成前端 TS 契约类型（tygo；可选）
 
 ./main                        # 启动所有服务（三端口+cron+consumer）
