@@ -1,7 +1,8 @@
 // 统一门契约守护：Makefile 的 gate / fmt-check / fmt 三目标构成格式与门禁的唯一口径
 // （CI gate、pre-push、mooth release-template 都经 make gate 同构消费）。本守护锁定
-// 契约形态：gate 首行锁 fmt-check → lint 顺序、单测步带 -count=1（读 git 索引的守护
-// 测试依赖它，缓存会回放旧结果）、fmt 与 fmt-check 文件集同源（GO_FILES）、
+// 契约形态：gate 首行锁 fmt-check → lint-full 顺序、test 缺省增量而 test-full 为闸门态
+// （-count=1，读 git 索引的守护测试依赖它，缓存会回放旧结果）、lint 缺省增量而
+// lint-full 为门禁、fmt 与 fmt-check 文件集同源（GO_FILES）、
 // fmt-check 是纯检查门（goimports -l，不带写盘 -w）、gate 不复用开发态带缓存的
 // test-short；CI gate job 的 script 锁恰两行（装 goimports + make gate）——格式检查
 // 单点在 Makefile（反目标：CI 不得手写格式检查行）；pre-push 以可执行位入库。
@@ -24,6 +25,7 @@ import (
 // targetRecipe 从 Makefile 文本截取指定目标的完整块（目标行 + recipe）：
 // 以 (?m)^<name>: 定位，截到下一个顶层目标定义行（(?m)^[a-zA-Z][^\s=:]*:，
 // 识别带先决条件的目标行；变量赋值行不含紧跟名字的冒号、不算目标）之前。
+// 注意：截取范围含紧随其后的下一目标注释行——只判 recipe 时用 recipeLines 过滤。
 func targetRecipe(t *testing.T, mf, name string) string {
 	t.Helper()
 
@@ -37,6 +39,18 @@ func targetRecipe(t *testing.T, mf, name string) string {
 	return mf[loc[0] : loc[1]+next[0]]
 }
 
+// recipeLines 取目标块里以 Tab 开头的 recipe 行（剔除目标行与注释——注释里的旗标
+// 字样不算目标的口径）。
+func recipeLines(block string) []string {
+	var out []string
+	for _, line := range strings.Split(block, "\n") {
+		if strings.HasPrefix(line, "\t") {
+			out = append(out, line)
+		}
+	}
+	return out
+}
+
 func TestMakefileGateContract(t *testing.T) {
 	root, err := testhelper.FindProjectRoot()
 	require.NoError(t, err)
@@ -46,8 +60,8 @@ func TestMakefileGateContract(t *testing.T) {
 	mf := string(src)
 
 	gate := targetRecipe(t, mf, "gate") // 取 "gate:" 到下一个目标定义之间的行
-	assert.Regexp(t, `(?m)^gate:\s*fmt-check\s+lint\s*$`, mf,
-		"gate 首行锁 fmt-check → lint 两步及顺序（单测步是块内 recipe）")
+	assert.Regexp(t, `(?m)^gate:\s*fmt-check\s+lint-full\s*$`, mf,
+		"gate 首行锁 fmt-check → lint-full 两步及顺序（单测步是块内 recipe）")
 	assert.Contains(t, gate, "-count=1", "gate 单测步须带 -count=1（读 git 索引的守护测试依赖它）")
 	assert.Contains(t, mf, "\nfmt-check:")
 	assert.Contains(t, targetRecipe(t, mf, "fmt"), "$(GO_FILES)")
@@ -55,7 +69,16 @@ func TestMakefileGateContract(t *testing.T) {
 	assert.Contains(t, fc, "$(GO_FILES)")
 	assert.Contains(t, fc, "goimports -l", "fmt-check 须是 goimports -l 检查形态（零写盘）")
 	assert.NotContains(t, fc, " -w ", "fmt-check 是检查门——不带写盘的 -w 形态（防检查门误成写门）")
-	assert.NotContains(t, mf, "gate: fmt-check lint test-short", "test-short 开发态带缓存，不作门禁")
+	assert.NotContains(t, mf, "gate: fmt-check lint-full test-short", "test-short 开发态带缓存，不作门禁")
+
+	// 缺省增量 / -full 闸门：make test 的 recipe 不禁缓存（迭代用），test-full 的 recipe 才是 -count=1 的闸门态
+	//（只看 recipe 行：targetRecipe 截到下一目标行，会带入下一目标的注释）
+	for _, line := range recipeLines(targetRecipe(t, mf, "test")) {
+		assert.NotContains(t, line, "-count=1", "make test 缺省增量——recipe 带 -count=1 即退化成闸门态")
+	}
+	assert.Contains(t, strings.Join(recipeLines(targetRecipe(t, mf, "test-full")), "\n"), "-count=1", "test-full 是闸门态")
+	assert.NotRegexp(t, `(?m)^gate:.*\blint(\s|$)`, mf, "gate 不得回落到增量 lint（须 lint-full）")
+	assert.NotContains(t, mf, "\ntest-dev:", "test-dev 已退役")
 }
 
 func TestCIGateCallsMakeGate(t *testing.T) {
