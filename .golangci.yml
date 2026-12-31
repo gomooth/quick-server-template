@@ -1,4 +1,4 @@
-# golangci-lint 配置——本地 make lint / pre-commit / CI gate 同源；工具版本见 Makefile GOLANGCI_VERSION
+# golangci-lint 配置——本地 make lint-full / pre-commit / CI gate 同源；工具版本见 Makefile GOLANGCI_VERSION
 version: "2"
 linters:
   default: none
