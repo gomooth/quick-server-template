@@ -40,10 +40,10 @@ modules/<模块>/internal/
 ## model — 实体模型
 
 1. 每张表一个文件，文件名 `snake_case`，表名的单数形式（如 `表user_login_logs` -> `user_login_log`）
-2. 显式声明 `ID/CreatedAt/UpdatedAt/DeletedAt` 四字段（不嵌入 `gorm.Model`）；视图实体嵌入基础实体
+2. 显式声明 `ID/CreatedAt/UpdatedAt/DeletedAt` 四字段（不嵌入 `gorm.Model`）：`ID` 居首、后空一行，`CreatedAt` 三字段按序放字段末尾、前空一行；视图实体嵌入基础实体
 3. 列名不同时标注 `gorm:"column:xxx"`，表名不同时实现 `TableName()`
 4. 枚举字段用 `attr` 业务类型（如 `Gender`、`OpenAPPState`），不用原生 `int8`/`string`
-5. 可选时间用 `*time.Time`；模型可含业务方法（如 `HasPassword()`），但不含 DAO 操作
+5. 可选时间用 `*time.Time`；模型可含业务方法（如 `HasPassword()`），但不含 DAO 操作，方法一律值接收者（与 `TableName()` 同口径，值/指针两种调用形态均可直接调）
 
 ## attr — 业务属性类型
 
@@ -62,7 +62,8 @@ modules/<模块>/internal/
 ## dao — DAO
 
 - DAO 接口以 `I` 开头（`IUser`、`IVWUser`、`ILang`）
-- 获取连接：`global.Database().Get("platform")`
+- 获取连接：`global.Database().Get(DBName())`（`DBName()` 为模块内连接名函数）
+- 零实体的通用能力直接 import 家族包现成件（约束错误分类 `framework/dberror`、方言适配 `dbutil`、查询分页 `dbquery`/`dbrepo`、HTTP 工具 `pkg/`），模块 dao 承载带业务语义的数据访问
 
 ### 标准模式（推荐）
 
@@ -76,20 +77,33 @@ type vwUser struct {
 }
 
 func NewVWUser() IVWUser {
-    result := &vwUser{}  // 先创建零值，让 buildFilter/getSortMapping 可引用
-    db, _ := global.Database().Get("platform")
-    dao, _ := dbrepo.NewDAO[model.VWUser](db)
-    searcher, _ := dbrepo.NewSearcher[model.VWUser, filter.User](db,
+    db, err := global.Database().Get(DBName()) // DBName() 为模块内连接名函数
+    if err != nil {
+        return &vwUser{}
+    }
+    result := &vwUser{db: db} // 先持有 db，让 buildFilter/getSortMapping 可引用
+    dao, err := dbrepo.NewDAO[model.VWUser](db)
+    if err != nil {
+        return &vwUser{}
+    }
+    searcher, err := dbrepo.NewSearcher[model.VWUser, filter.User](db,
         dbrepo.WithFilterTransfer[model.VWUser, filter.User](result.buildFilter),
         dbrepo.WithSortMapping[model.VWUser, filter.User](result.getSortMapping()),
     )
-    return &vwUser{db: db, dao: dao, searcher: searcher}
+    if err != nil {
+        return &vwUser{}
+    }
+    result.dao = dao
+    result.searcher = searcher
+    return result
 }
 ```
 
+构造即持有 `db`/`dao`/`searcher` 三件；`NewXxx()` 取连接失败时返回零值 DAO（结构体零值，字段为 nil），方法开头判对应字段 nil——查询方法判 `searcher`、直写方法判 `db`/`dao`——返回带模块名的连接不可达错误。连接不可达的语义分工（如审计 Save 静默、List 报错）由各 DAO 接口注释声明。
+
 ### 原始模式
 
-直接 `*gorm.DB`，适用于复杂事务。Service 层一律经 DAO 访问数据。
+列表查询经 `ISearcher.Paginate/List`、单条经 `IDAO.First/FirstWith`；原始 `*gorm.DB` 承载 searcher 覆盖不到的访问（distinct/聚合、批量清洗写入、复杂事务）。Service 层一律经 DAO 访问数据。
 
 ### buildFilter
 
@@ -213,6 +227,8 @@ if result.RowsAffected == 0 {
 
 **ISearcher**：`FindAll` / `List`(无总数) / `Paginate`(有总数) / `ListByCursor` / `Find` / `FirstWith` / `CountBy` / `ExistsBy` / `WithTx`
 
+完整用法、选项与已知陷阱见 `.claude/skills/family-api/`（dbquery/dbrepo 篇）。
+
 ## 依赖方向
 
-`dao → model, attr, filter`（不反向依赖）。获取连接：`global.Database().Get("platform")`
+`dao → model, attr, filter`（不反向依赖）。获取连接：`global.Database().Get(DBName())`（`DBName()` 为模块内连接名函数）

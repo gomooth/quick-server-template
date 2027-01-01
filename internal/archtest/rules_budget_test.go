@@ -340,28 +340,33 @@ func TestRulesScenarioBudget(t *testing.T) {
 		red   int
 	}{
 		// 红线=当前实测值（wc 口径；log-standard.md 精简后 2026-12-05 重校；
-		// repository-standard.md 补事务经 ctx 携带节与 updated_at 约定后 dao/model/dao-test 2026-12-31 重校）
-		{"floor-modules", []string{"modules/account/facade.go"}, 122},
-		{"service", []string{"modules/account/internal/service/user/auth/service.go"}, 258}, // tygo.md 补第四条 attr 映射后 2026-12-21 重校
-		{"userapi", []string{"modules/account/userapi/auth/controller.go"}, 304},
-		{"adminapi", []string{"modules/account/adminapi/file/controller.go"}, 304},
-		{"openapi-face", []string{"modules/account/openapi/signatures/controller.go"}, 222},
-		{"module-middleware", []string{"modules/account/internal/middleware/login_rate_limit.go"}, 143},
-		{"module-middleware-openapi", []string{"modules/account/internal/middleware/openapi/auth.go"}, 163},
+		// repository-standard.md 补事务经 ctx 携带节与 updated_at 约定后 dao/model/dao-test 2026-12-31 重校；
+		// repository-standard.md dao 节补「零实体通用能力直接 import 家族包现成件」后 dao/model/dao-test 2027-01-01 重校；
+		// coding-standard 补注释约定节与家族优先、repository-standard 补零值 DAO 形态与速查指路、
+		// 四文件锚表述统一前插锚/后插锚后 2027-01-01 全场景重校；
+		// ecode-lang-standard 补「message 自述用途、变量不附加逐码注释」句后 ecode-module/langs-module/ecode-shared/langs-shared 2027-01-01 重校；
+		// repository-standard 标准模式示例对齐零值 DAO 形态、service-standard 补分页换算句后 service/dao/model/dao-test 2027-01-01 重校）
+		{"floor-modules", []string{"modules/account/facade.go"}, 132},
+		{"service", []string{"modules/account/internal/service/user/auth/service.go"}, 269}, // tygo.md 补第四条 attr 映射后 2026-12-21、service-standard 补分页换算句 2027-01-01 重校
+		{"userapi", []string{"modules/account/userapi/auth/controller.go"}, 314},
+		{"adminapi", []string{"modules/account/adminapi/file/controller.go"}, 314},
+		{"openapi-face", []string{"modules/account/openapi/signatures/controller.go"}, 232},
+		{"module-middleware", []string{"modules/account/internal/middleware/login_rate_limit.go"}, 153},
+		{"module-middleware-openapi", []string{"modules/account/internal/middleware/openapi/auth.go"}, 173},
 		{"httpserver", []string{"internal/httpserver/mount.go"}, 79},
 		{"registry", []string{"internal/registry/registry.go"}, 112}, // 加入 versioned-migrations.md 后 2026-12-18 重校
 		{"openapiport-mw", []string{"internal/server/openapiport/middleware.go"}, 99},
-		{"dao", []string{"modules/account/internal/dao/user.go"}, 340},
-		{"model", []string{"modules/account/internal/model/user.go"}, 340},
-		{"cache", []string{"modules/account/internal/cache/open_app.go"}, 211},
-		{"module-go", []string{"modules/example/module.go"}, 281},
-		{"core", []string{"modules/example/internal/core/producer.go"}, 281},
-		{"consumer", []string{"modules/example/consumer/test.go"}, 225},
-		{"ecode-module", []string{"modules/account/internal/ecode/ecode.go"}, 285}, // tygo.md 补第四条 attr 映射后 2026-12-21 重校
-		{"langs-module", []string{"modules/account/langs/zh-CN.json"}, 149},
-		{"ecode-shared", []string{"shared/ecode/error_code.go"}, 149},
-		{"langs-shared", []string{"shared/lang/langs/zh-CN.json"}, 149},
-		{"dao-test", []string{"modules/account/internal/dao/user_test.go"}, 472}, // 运行测试节补协调器卫生说明 2026-12-25、repository-standard 补事务携带与 updated_at 约定 2026-12-31 重校
+		{"dao", []string{"modules/account/internal/dao/user.go"}, 366},     // repository-standard 标准模式示例对齐零值 DAO 形态 2027-01-01 重校
+		{"model", []string{"modules/account/internal/model/user.go"}, 366}, // repository-standard 标准模式示例对齐零值 DAO 形态 2027-01-01 重校
+		{"cache", []string{"modules/account/internal/cache/open_app.go"}, 221},
+		{"module-go", []string{"modules/example/module.go"}, 291},
+		{"core", []string{"modules/example/internal/core/producer.go"}, 291},
+		{"consumer", []string{"modules/example/consumer/test.go"}, 235},
+		{"ecode-module", []string{"modules/account/internal/ecode/ecode.go"}, 298}, // tygo.md 补第四条 attr 映射后 2026-12-21、ecode-lang-standard 补 message 自述用途句与 service-standard 补分页换算句 2027-01-01 重校
+		{"langs-module", []string{"modules/account/langs/zh-CN.json"}, 161},        // ecode-lang-standard 补 message 自述用途句 2027-01-01 重校
+		{"ecode-shared", []string{"shared/ecode/error_code.go"}, 161},              // ecode-lang-standard 补 message 自述用途句 2027-01-01 重校
+		{"langs-shared", []string{"shared/lang/langs/zh-CN.json"}, 161},            // ecode-lang-standard 补 message 自述用途句 2027-01-01 重校
+		{"dao-test", []string{"modules/account/internal/dao/user_test.go"}, 498},   // 运行测试节补协调器卫生说明 2026-12-25、repository-standard 补事务携带与 updated_at 约定 2026-12-31 重校、dao 节补家族包现成件约定与标准模式示例对齐零值形态 2027-01-01 重校
 	}
 	for _, sc := range scenarios {
 		total := 0
