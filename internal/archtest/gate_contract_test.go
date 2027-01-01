@@ -160,8 +160,9 @@ func TestPrePushHookChecksFormat(t *testing.T) {
 		"pre-push 须以可执行位入库（索引 mode 100755）")
 }
 
-// Makefile 导出 -trimpath 的契约：紧随 GO_CMD 定义、追加不覆盖、导出给子进程；
-// GOFLAGS 不得写 -count=1（全局永久禁缓存，无分档余地——规则既有红线）
+// TestMakefileExportsTrimpath 钉死 Makefile 导出 -trimpath 的契约：紧随
+// GO_CMD 定义、追加不覆盖、导出给子进程；GOFLAGS 不得写 -count=1
+// （全局永久禁缓存，无分档余地——规则既有红线）。
 func TestMakefileExportsTrimpath(t *testing.T) {
 	root, err := testhelper.FindProjectRoot()
 	require.NoError(t, err)
@@ -184,8 +185,9 @@ func TestMakefileExportsTrimpath(t *testing.T) {
 	}
 }
 
-// make clean 经协调器 --clean 清本模块测试二进制缓存（产物已不在 .dist 下，rm -rf 不再顺带释放）；
-// 前缀 - 让无 go 环境时 make clean 仍只删文件
+// TestMakefileCleanCallsTestrun 钉死 make clean 经协调器 --clean 清本模块
+// 测试二进制缓存（产物已不在 .dist 下，rm -rf 不再顺带释放）；
+// 前缀 - 让无 go 环境时 make clean 仍只删文件。
 func TestMakefileCleanCallsTestrun(t *testing.T) {
 	root, err := testhelper.FindProjectRoot()
 	require.NoError(t, err)

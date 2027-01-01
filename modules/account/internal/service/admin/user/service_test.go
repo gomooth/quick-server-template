@@ -258,7 +258,7 @@ func removeUserByAccount(t *testing.T, account string) {
 	require.NoError(t, dao.RemoveUserByAccountForTest(account))
 }
 
-// 创建响应的角色等于库内角色（含隐含的普通用户角色）。
+// TestCreateResponseReflectsStoredGenres 创建响应的角色等于库内角色（含隐含的普通用户角色）。
 func TestCreateResponseReflectsStoredGenres(t *testing.T) {
 	setupDB(t)
 	removeUserByAccount(t, "resp-create-1")
@@ -271,7 +271,7 @@ func TestCreateResponseReflectsStoredGenres(t *testing.T) {
 	assert.Equal(t, []int8{int8(attr.RoleUser), int8(attr.RoleSuper)}, got.Genres)
 }
 
-// 修改响应的角色等于修改后的库内角色。
+// TestModifyResponseReflectsStoredGenres 修改响应的角色等于修改后的库内角色。
 func TestModifyResponseReflectsStoredGenres(t *testing.T) {
 	setupDB(t)
 	removeUserByAccount(t, "resp-modify-1")
@@ -291,7 +291,7 @@ func TestModifyResponseReflectsStoredGenres(t *testing.T) {
 	assert.Equal(t, []int8{int8(attr.RoleUser)}, got.Genres)
 }
 
-// 重复角色值不撞唯一索引。
+// TestModifyAcceptsDuplicateGenres 重复角色值不撞唯一索引。
 func TestModifyAcceptsDuplicateGenres(t *testing.T) {
 	setupDB(t)
 	removeUserByAccount(t, "resp-dup-1")

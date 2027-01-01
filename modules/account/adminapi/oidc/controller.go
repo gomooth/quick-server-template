@@ -12,6 +12,7 @@ import (
 	sharedaudit "server-api/shared/audit"
 )
 
+// Controller OIDC 统一身份认证域控制器（公开端点 + 管理端身份源维护 + 自助绑定）。
 type Controller struct{}
 
 // SECTION: 公开端点（公开组：RESTFul + 仅 IP 级限流，无 JWT 守卫）

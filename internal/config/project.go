@@ -7,7 +7,7 @@ import (
 	"server-api/internal/logger"
 )
 
-// 项目配置
+// ProjectConfig 项目配置（config.toml 顶层结构）。
 type ProjectConfig struct {
 	// 服务配置
 	Server struct {

@@ -10,7 +10,7 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
-// 真实进程表里应能看见自己；ps 不可用时报错而非空表
+// TestListProcessesIncludesSelf 真实进程表里应能看见自己；ps 不可用时报错而非空表。
 func TestListProcessesIncludesSelf(t *testing.T) {
 	procs, err := listProcesses()
 	require.NoError(t, err)

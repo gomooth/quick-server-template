@@ -8,6 +8,7 @@ import (
 	"server-api/internal/global"
 )
 
+// Service 健康检查服务（存活/就绪探针与依赖检查）。
 type Service struct{}
 
 // Liveness 返回存活状态和构建信息
