@@ -159,6 +159,21 @@ Redis 未启用不挂载；运行期故障放行+告警
 
 `[[data.persistent.connects]]` 的 `type` 取 `sqlite`（出厂，开箱即用）、`mysql`（含 `tidb`）或 `postgres`，连接串形态见样例配置的三段示例。模板支持并实测的数据库：SQLite3、MySQL 5.7+、PostgreSQL 18+——三种方言经同一迁移入口建表，表注释、`updated_at` 自动刷新、索引命名由入口按方言处理（守护测试：`TestAutoMigratePostgreSQLTableAndComments`、`TestAutoMigratePostgreSQLUpdatedAtTrigger`、`TestAutoMigrateAddsOnUpdateForMySQL`）。`[data.persistent]` 整段不可热重载。各方言的行为差异（字符串比较大小写、变长列长度校验、自增序列）见 `docs/deployment.md`「数据库方言」。
 
+## Redis 连接
+
+`[data.redis]`（主 Redis；整段连接构造期，不可热重载）：
+
+| 键 | 默认 | 语义 |
+|---|---|---|
+| `enabled` | `false` | 缺省关；关闭态所有 Redis 连接不装配（含 connects） |
+| `addr` / `auth` / `db` | — | 主 Redis 连接（注册名 `default`） |
+| `connects` | 无 | 具名 Redis 连接（`[[data.redis.connects]]`，键 `name`/`addr`/`auth`/`db`）：按名注册进连接管理器，模块经 `[modules.<name>].redis_connect` 引用，多用途连接（独立键空间/独立实例）由此声明 |
+
+- 连接名冲突启动报错：`connects` 彼此重名、或与内置名（`default`/`session:user`/`session:admin`/`cache`）撞名——内置名保留，`cache` 撞名放行会被缓存存储注册静默顶替（守护测试：`TestInitRedisRejectsDuplicateConnects`）。
+- 会话两只连接随主连接装配（`session:user`/`session:admin`），DB 取 `[server.user.session].db`/`[server.admin.session].db`（缺省 10/11——键空间按端口隔离）。
+- 缓存存储连接独立（`[data.cache.redis]`，注册名 `cache`），与主 Redis 可分库。
+- 消费方统一经 `global.Redis().Get(<连接名>)` 取用，连接清单见 `docs/architecture.md`「全局组件访问」（守护测试：`TestRedisManagerDisabled`）。
+
 ## 模块私有段
 
 `[modules.<name>]` 段是模块的私有配置通道（模块名 = 段名 = 包目录名），两种消费形态：
@@ -392,11 +407,11 @@ account 内置可选登录域，`[modules.account].oidc` 段声明式结构体�
 
 ```bash
 export TEST_CONFIG_PATH=/path/to/config.toml   # 仅测试进程生效（testhelper 配置发现优先级之一）
-export TEST_REDIS_ADDR=redis:6379              # testhelper：五处 redis 段地址改写为该值（去首尾空白）
+export TEST_REDIS_ADDR=redis:6379              # testhelper：六处 redis 段地址改写为该值（去首尾空白）
 export PG_TEST_DSN='host=postgres user=postgres password=ci-only dbname=platform port=5432 sslmode=disable'  # testhelper：platform 连接切 PostgreSQL；配置须含 platform 连接，否则报错
 ```
 
-后两个变量由 testhelper 在配置加载之后、数据库初始化之前消费（`-short` 单测档不触发）：`TEST_REDIS_ADDR` 写五处 redis 段地址——`[data.redis]`、`[data.cache.redis]`、`[data.locker.redis]`、`[consumer.redis]`、`[producer.redis]`（守护测试：`TestSetupInfraOverridesRedisAddrFromEnv`）；`PG_TEST_DSN` 把名为 `platform` 的持久化连接切到 PostgreSQL（驱动置 `postgres`、DSN 换为该值），配置缺该连接名则 setup 报错（守护测试：`TestSetupInfraOverridesPostgresFromEnv`、`TestSetupInfraOverridesPostgresRequiresPlatformConnect`）。redis/cache/locker 三档启用位同样随 setup 选项程序化写入（守护测试：`TestSetupInfraOverridesEnableTriad`）；凭证加密密钥与 JWT 密钥（`[app].secret`）在配置留空时由 testhelper 注入固定测试值、非空保持原值（守护测试：`TestSetupInfraOverridesInjectsTestEncryptionKey`、`TestSetupInfraOverridesInjectsTestJWTSecret`）。
+后两个变量由 testhelper 在配置加载之后、数据库初始化之前消费（`-short` 单测档不触发）：`TEST_REDIS_ADDR` 写六处 redis 段地址——`[data.redis]`（含 `[[data.redis.connects]]` 具名连接）、`[data.cache.redis]`、`[data.locker.redis]`、`[consumer.redis]`、`[producer.redis]`（守护测试：`TestSetupInfraOverridesRedisAddrFromEnv`）；`PG_TEST_DSN` 把名为 `platform` 的持久化连接切到 PostgreSQL（驱动置 `postgres`、DSN 换为该值），配置缺该连接名则 setup 报错（守护测试：`TestSetupInfraOverridesPostgresFromEnv`、`TestSetupInfraOverridesPostgresRequiresPlatformConnect`）。redis/cache/locker 三档启用位同样随 setup 选项程序化写入（守护测试：`TestSetupInfraOverridesEnableTriad`）；凭证加密密钥与 JWT 密钥（`[app].secret`）在配置留空时由 testhelper 注入固定测试值、非空保持原值（守护测试：`TestSetupInfraOverridesInjectsTestEncryptionKey`、`TestSetupInfraOverridesInjectsTestJWTSecret`）。
 
 测试进程（`testhelper` 的 setup）禁用 `.env`：主文件同目录的开发者 `.env` 不泄进测试——变量引用取不到它的值，它的 `<前缀>_APP_ENV` 也不翻转测试档位（测试档位由 `SetupOptions.Env` 以旗标级注入，守护测试：`TestSetupEnvDrivesOverlayDiscovery`、`TestSetupIgnoresDotenvNextToConfig`）。
 

@@ -251,6 +251,14 @@ encryption_key = "${ENCRYPTION_KEY:-}"
     addr    = "127.0.0.1:6379"
     auth    = "${REDIS_AUTH:-}"
     db      = 0
+    # 具名连接：按名注册，模块经 [modules.<模块>].redis_connect 引用（缺省
+    # default 即上方主连接）；name 与内置名（default/session:user/session:admin/
+    # cache）或彼此重名启动报错。多用途连接（独立键空间/独立实例）在此声明。
+    # [[data.redis.connects]]
+    # name    = "orders"
+    # addr    = "127.0.0.1:6379"
+    # auth    = "${REDIS_AUTH:-}"
+    # db      = 5
 
     # 缓存
     [data.cache]

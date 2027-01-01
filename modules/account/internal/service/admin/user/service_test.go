@@ -53,16 +53,20 @@ func setupDB(t *testing.T) {
 	setAdminSessionRedis(t)
 }
 
-// setAdminSessionRedis 用 miniredis 顶替管理端会话客户端（踢下线标记的存取
-// 装配），原值经 t.Cleanup 还原。
+// setAdminSessionRedis 用 miniredis 顶替管理端会话连接（踢下线标记的存取
+// 装配，Register 覆盖在先注册），先前注册态经 t.Cleanup 还原。
 func setAdminSessionRedis(t *testing.T) {
 	t.Helper()
 	mr := miniredis.RunT(t)
 	client := goredis.NewClient(&goredis.Options{Addr: mr.Addr()})
-	saved := global.AdminSessionStoreClient
-	global.AdminSessionStoreClient = client
+	prev, prevErr := global.Redis().Get(global.RedisSessionAdmin)
+	require.NoError(t, global.Redis().Register(global.RedisSessionAdmin, client))
 	t.Cleanup(func() {
-		global.AdminSessionStoreClient = saved
+		if prevErr == nil {
+			_ = global.Redis().Register(global.RedisSessionAdmin, prev)
+		} else {
+			_ = global.Redis().Unregister(global.RedisSessionAdmin)
+		}
 		_ = client.Close()
 	})
 }
@@ -588,9 +592,14 @@ func TestKickAdminSessionsDegradesWithoutRedis(t *testing.T) {
 	// 保留账号先落位：禁用路径只对普通用户成立（固定主键 1 不可禁用），须先于
 	// 本用例的自增用户
 	seedReservedID1User(t, "kick-noredis-reserved-1")
-	saved := global.AdminSessionStoreClient
-	global.AdminSessionStoreClient = nil
-	t.Cleanup(func() { global.AdminSessionStoreClient = saved })
+	// 模拟会话 Redis 未装配（未注册即 disabled），先前注册态经 t.Cleanup 还原
+	prevAdmin, prevErr := global.Redis().Get(global.RedisSessionAdmin)
+	_ = global.Redis().Unregister(global.RedisSessionAdmin)
+	t.Cleanup(func() {
+		if prevErr == nil {
+			_ = global.Redis().Register(global.RedisSessionAdmin, prevAdmin)
+		}
+	})
 
 	// 禁用请求带超管操作者身份（缺身份的禁用被防线拒绝，与本用例无关）
 	ctx := sharedaudit.WithActor(context.Background(), sharedaudit.Actor{UserID: 1, Account: "boss"})

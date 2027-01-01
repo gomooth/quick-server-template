@@ -42,9 +42,9 @@ func mustMiniRedis(t *testing.T) *miniredis.Miniredis {
 }
 
 // withMiniRedis 起一个 miniredis 并换入本流程的两条 Redis 依赖：
-//   - state 存取缝（stateRedisClient，默认 global.RedisClient——包外无注入缝，
-//     ClientFactory 同族函数缝先例）；状态键走 DB 0；
-//   - 管理端会话客户端（global.AdminSessionStoreClient 导出变量，先例
+//   - state 存取缝（stateRedisClient，默认 global.Redis().Get(default 连接)
+//     ——包外无注入缝，ClientFactory 同族函数缝先例）；状态键走 DB 0；
+//   - 管理端会话连接（session:admin，Register 顶替在先注册，先例
 //     account/helper 的 session_store_test.go）——IssueForUser 签发 refresh
 //     需要它，DB 11。
 //
@@ -65,9 +65,15 @@ func withMiniRedis(t *testing.T) *miniredis.Miniredis {
 	stateRedisClient = func() (*goredis.Client, error) { return stateClient, nil }
 	t.Cleanup(func() { stateRedisClient = savedState })
 
-	savedAdmin := global.AdminSessionStoreClient
-	global.AdminSessionStoreClient = sessionClient
-	t.Cleanup(func() { global.AdminSessionStoreClient = savedAdmin })
+	prevAdmin, prevErr := global.Redis().Get(global.RedisSessionAdmin)
+	require.NoError(t, global.Redis().Register(global.RedisSessionAdmin, sessionClient))
+	t.Cleanup(func() {
+		if prevErr == nil {
+			_ = global.Redis().Register(global.RedisSessionAdmin, prevAdmin)
+			return
+		}
+		_ = global.Redis().Unregister(global.RedisSessionAdmin)
+	})
 
 	activeMiniRedis = mr
 	t.Cleanup(func() { activeMiniRedis = nil })

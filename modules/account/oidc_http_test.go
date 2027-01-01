@@ -193,7 +193,7 @@ func oidcHTTPExpiredToken(t *testing.T, user *model.User) string {
 func oidcHTTPStateExists(t *testing.T, state string) bool {
 	t.Helper()
 
-	client, err := global.RedisClient()
+	client, err := global.Redis().Get(global.RedisDefault)
 	require.NoError(t, err)
 	n, err := client.Exists(context.Background(), "oidc:state:"+state).Result()
 	require.NoError(t, err)

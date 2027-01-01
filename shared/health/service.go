@@ -108,7 +108,7 @@ func (s *Service) checkRedis(ctx context.Context) CheckResult {
 		return CheckResult{Status: StatusSkip, Detail: "disabled"}
 	}
 
-	client, err := global.RedisClient()
+	client, err := global.Redis().Get(global.RedisDefault)
 	if err != nil {
 		return CheckResult{Status: StatusFail, Detail: err.Error()}
 	}

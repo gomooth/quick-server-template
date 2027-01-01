@@ -112,7 +112,7 @@ func adminPublicCacheMiddleware() []gin.HandlerFunc {
 // enabled 每请求读（热更关停即直通）；window 挂载期定值（未配置（0）取
 // 集中缺省 24h，经 IdempotencyWindowOrDefault）。
 func openapiFaceMiddleware() []gin.HandlerFunc {
-	client, err := global.RedisClient()
+	client, err := global.Redis().Get(global.RedisDefault)
 	if err != nil {
 		slog.Warn("openapi idempotency middleware disabled: redis unavailable", "err", err)
 		return nil

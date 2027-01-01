@@ -106,7 +106,7 @@ The package uses a smart, multi-strategy approach to find configuration files:
 ## Environment Variables
 
 - `TEST_CONFIG_PATH`: Override configuration file path
-- `TEST_REDIS_ADDR`: Redis address override——testhelper 去首尾空白后写五处 redis 段地址（`[data.redis]`、`[data.cache.redis]`、`[data.locker.redis]`、`[consumer.redis]`、`[producer.redis]`）
+- `TEST_REDIS_ADDR`: Redis address override——testhelper 去首尾空白后写六处 redis 段地址（`[data.redis]` 含 `[[data.redis.connects]]` 具名连接、`[data.cache.redis]`、`[data.locker.redis]`、`[consumer.redis]`、`[producer.redis]`）
 - `PG_TEST_DSN`: testhelper 把名为 `platform` 的持久化连接切到 PostgreSQL（驱动置 `postgres`、DSN 换为该值）；配置须含 platform 连接，否则 setup 报错
 - `CI`, `GITHUB_ACTIONS`, `GITLAB_CI`: Detect CI environment
 

@@ -195,7 +195,7 @@ cmd/server/main.go → modules.RegisterAll()   # fwmod.IModule 切片循环：Re
     → app.Manager 注册运行器（-mode 决定：all=user+admin+openapi+cron+consumer）
     → apps.Run(ctx)（信号 → 逆序 Shutdown）
     → mqhelper.ShutdownProducer（消息生产者：晚于一切在途工作）
-    → global.Release（LIFO：模块释放钩子 + cache→redis→locker→db）
+    → global.Release（LIFO：模块释放钩子 + redis→locker→db，cache 并入 redis CloseAll）
 ```
 
 启动链中信号触发与逆序 Shutdown 的运行形态语义（未守护）；`global.Release` 的幂等与 LIFO 顺序（守护测试：`TestRelease_Idempotent`、`TestRelease_LIFOOrder`、`TestRegisterRelease_AfterReleasePanics`）。
@@ -234,11 +234,9 @@ cmd 模式：`bootstrap.Command` → `registry.CommandByName` → 执行（cmd.t
 | 日志 | `global.Log`（`*slog.Logger`） | — |
 | 环境 | `global.Env()` | — |
 | 数据库 | `global.Database().Get("platform")` | 返回未注册错误（守护测试：`TestGetUnknownName`） |
-| Redis | `global.RedisClient()` | 返回 error（守护测试：`TestAccessorsDisabledReturnError`） |
+| Redis | `global.Redis().Get(<连接名>)`（连接管理器按名取用：`RedisDefault` 主连接 / `RedisSessionUser`·`RedisSessionAdmin` 两端会话 / `RedisCache` 缓存存储，模块具名连接随 `[[data.redis.connects]]` 注册） | Get 返回 not found（守护测试：`TestRedisManagerDisabled`） |
 | 分布式锁 | `global.Locker()` | 返回 error（守护测试：`TestAccessorsDisabledReturnError`） |
 | 缓存 | `global.StringCacheManager()` | 返回 error（守护测试：`TestAccessorsDisabledReturnError`） |
-| 缓存存储 Redis | `global.CacheRedisClient()`（缓存库专用连接，键空间对齐 `[data.cache].redis`，与主 Redis 可分库——需与缓存键空间对齐的消费者用此而非 `RedisClient()`） | 返回 error（守护测试：`TestAccessorsDisabledReturnError`） |
-| 会话客户端 | `global.SessionStoreClient`（user DB10）/ `global.AdminSessionStoreClient`（DB11） | nil——stateful 链对 nil 的明确错误见 `docs/notes.md`（守护测试：`TestStatefulStoresRedisDisabled`） |
 | 释放钩子 | `global.RegisterRelease(fn)` / `global.Release(ctx)`（幂等，LIFO） | Release 后注册 panic（守护测试：`TestRelease_Idempotent`、`TestRelease_LIFOOrder`、`TestRegisterRelease_AfterReleasePanics`） |
 
 ## 事务经 ctx 携带
