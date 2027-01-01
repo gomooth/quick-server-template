@@ -41,10 +41,7 @@ type facade struct{ fwmod.Facade }
 
 // dbName 模块使用的数据库连接名（[modules.account].db_connect，默认 platform）。
 func dbName() string {
-	if m, ok := config.Current().Modules["account"]; ok && m.DBConnect != "" {
-		return m.DBConnect
-	}
-	return "platform"
+	return config.Current().ModuleDBConnect("account")
 }
 
 // 角色常量与解析：权威定义在 internal/attr/role.go，此处为跨模块只读出口。
