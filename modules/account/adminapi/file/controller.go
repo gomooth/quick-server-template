@@ -77,9 +77,9 @@ func (c *Controller) UploadPublicChunk(ctx *gin.Context) {
 		ChunkNumber: valutil.Int(ctx.GetHeader("uploader-chunk-number")),
 	}
 
-	svc := new(svc.Service)
+	s := new(svc.Service)
 
-	tempPath, err := svc.PrepareChunk(ctx.Request.Context(), &in)
+	tempPath, err := s.PrepareChunk(ctx.Request.Context(), &in)
 	if nil != err {
 		rru.WithError(err)
 		return
@@ -90,7 +90,7 @@ func (c *Controller) UploadPublicChunk(ctx *gin.Context) {
 		return
 	}
 
-	res, err := svc.FinalizeChunk(ctx.Request.Context(), &in)
+	res, err := s.FinalizeChunk(ctx.Request.Context(), &in)
 	if nil != err {
 		rru.WithError(err)
 		return

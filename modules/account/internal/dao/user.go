@@ -3,7 +3,6 @@ package dao
 import (
 	"context"
 	"errors"
-	"strings"
 	"time"
 
 	"github.com/gomooth/xerror"
@@ -359,25 +358,4 @@ func (u *user) AccountExistsUnscoped(ctx context.Context, account string) (bool,
 		return false, xerror.WrapWithXCode(err, xcode.DBFailed)
 	}
 	return n > 0, nil
-}
-
-// uniqueConstraintMarkers 唯一约束冲突错误的方言特征串（小写归一后匹配）：
-// MySQL「Duplicate entry」、SQLite「UNIQUE constraint failed」、PostgreSQL
-// 「duplicate key value violates unique constraint」与 SQLSTATE 23505。
-var uniqueConstraintMarkers = []string{"duplicate entry", "unique constraint", "duplicate key", "23505"}
-
-// IsUniqueConstraintErr 判定错误是否为唯一约束冲突（三方言通用，原始驱动
-// 错误与 DAO 包装后的错误均可）：调用方据此把撞键折叠成「数据已存在」类业务
-// 码，其余数据库错误原样上抛。消息小写归一后含任一特征串即判真。
-func IsUniqueConstraintErr(err error) bool {
-	if err == nil {
-		return false
-	}
-	msg := strings.ToLower(err.Error())
-	for _, marker := range uniqueConstraintMarkers {
-		if strings.Contains(msg, marker) {
-			return true
-		}
-	}
-	return false
 }

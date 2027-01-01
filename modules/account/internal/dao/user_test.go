@@ -2,7 +2,6 @@ package dao
 
 import (
 	"context"
-	"errors"
 	"log"
 	"os"
 	"testing"
@@ -509,32 +508,6 @@ func TestSoftDeleteAndAccountExistsUnscoped(t *testing.T) {
 	// 主键为空拒绝
 	err = NewUser().SoftDelete(ctx, 0)
 	assert.True(t, xerror.IsXCode(err, xcode.DBRecordNotFound), "主键为空应拒绝，实际: %v", err)
-}
-
-// TestIsUniqueConstraintErrDialects 唯一约束冲突识别跨方言：MySQL（Duplicate
-// entry）、SQLite（UNIQUE constraint failed）、PostgreSQL（duplicate key /
-// SQLSTATE 23505）三形态均判真且大小写不敏感；其它错误与 nil 判假。
-func TestIsUniqueConstraintErrDialects(t *testing.T) {
-	cases := []struct {
-		name string
-		err  error
-		want bool
-	}{
-		{"mysql", errors.New("Duplicate entry 'x' for key 'users.account'"), true},
-		{"sqlite", errors.New("UNIQUE constraint failed: users.account"), true},
-		{"postgres", errors.New("ERROR: duplicate key value violates unique constraint (SQLSTATE 23505)"), true},
-		{"postgres sqlstate only", errors.New("sqlstate: 23505"), true},
-		{"lowercase normalized", errors.New("duplicate entry"), true},
-		{"wrapped by dao", xerror.WrapWithXCode(errors.New("Error 1062: Duplicate entry 'x' for key 'users.account'"), xcode.DBFailed), true},
-		{"wrapped other", xerror.WrapWithXCode(errors.New("connection refused"), xcode.DBFailed), false},
-		{"other", errors.New("other"), false},
-		{"nil", nil, false},
-	}
-	for _, c := range cases {
-		t.Run(c.name, func(t *testing.T) {
-			assert.Equal(t, c.want, IsUniqueConstraintErr(c.err), "err=%v", c.err)
-		})
-	}
 }
 
 // TestUpdateEmailIfBlank 空邮箱定向补填：空邮箱写入且读回等于入参；已有邮箱

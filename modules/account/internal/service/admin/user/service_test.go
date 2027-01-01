@@ -1074,21 +1074,30 @@ func TestSuperCheckFailureDirections(t *testing.T) {
 	require.NoError(t, modify(1, userGenre, superGenre), "固定主键 1 的操作者不经钩子，钩子出错仍应放行")
 }
 
-// TestWrapUpdateErr 改用户落库错误出口：撞唯一约束（三方言形态，经 DAO 包装后
-// 仍可识别）折叠为账号占用码——占用预检通过后、落库前账号被并发请求占住，
-// 预检拦不住、由唯一索引兜底；其余落库错误按保存失败包装。
+// TestWrapUpdateErr 改用户落库错误出口：撞唯一约束折叠为账号占用码——占用预检
+// 通过后、落库前账号被并发请求占住，预检拦不住、由唯一索引兜底；其余落库错误
+// 按保存失败包装。撞键取自当前方言的真实落库（临时表两次插入同一唯一值），
+// 经 DAO 同款 xerror 包装后仍须识别——framework/dberror 按驱动错误类型判定，
+// 不依赖消息文本。
 func TestWrapUpdateErr(t *testing.T) {
-	for name, raw := range map[string]string{
-		"mysql":    "Error 1062: Duplicate entry 'x' for key 'users.account'",
-		"sqlite":   "UNIQUE constraint failed: users.account",
-		"postgres": "ERROR: duplicate key value violates unique constraint (SQLSTATE 23505)",
-	} {
-		t.Run(name, func(t *testing.T) {
-			err := wrapUpdateErr(xerror.WrapWithXCode(errors.New(raw), xcode.DBFailed))
-			assert.True(t, xerror.IsXCode(err, moecode.UserAccountArchived), "撞唯一约束应折叠为 11018，实际: %v", err)
-		})
-	}
+	setupDB(t)
 
-	err := wrapUpdateErr(xerror.WrapWithXCode(errors.New("connection refused"), xcode.DBFailed))
+	db, err := global.Database().Get(dao.DBName())
+	require.NoError(t, err)
+
+	const table = "wrap_update_err_probe"
+	require.NoError(t, db.Exec("DROP TABLE IF EXISTS "+table).Error)
+	require.NoError(t, db.Exec("CREATE TABLE "+table+" (name VARCHAR(63) NOT NULL UNIQUE)").Error)
+	t.Cleanup(func() { _ = db.Exec("DROP TABLE IF EXISTS " + table).Error })
+
+	// 真实撞键：同值二次插入触发当前方言的唯一约束冲突
+	require.NoError(t, db.Exec("INSERT INTO "+table+" (name) VALUES (?)", "dup").Error)
+	dup := db.Exec("INSERT INTO "+table+" (name) VALUES (?)", "dup")
+	require.Error(t, dup.Error, "二次插入同唯一值应触发唯一约束冲突")
+
+	err = wrapUpdateErr(xerror.WrapWithXCode(dup.Error, xcode.DBFailed))
+	assert.True(t, xerror.IsXCode(err, moecode.UserAccountArchived), "撞唯一约束应折叠为 11018，实际: %v", err)
+
+	err = wrapUpdateErr(xerror.WrapWithXCode(errors.New("connection refused"), xcode.DBFailed))
 	assert.True(t, xerror.IsXCode(err, ecode.ErrorSavedData), "其余落库错误应按保存失败包装，实际: %v", err)
 }

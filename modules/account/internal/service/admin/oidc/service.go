@@ -10,6 +10,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/gomooth/framework/dberror"
 	"github.com/gomooth/framework/dbquery"
 	"github.com/gomooth/xerror"
 	"github.com/gomooth/xerror/xcode"
@@ -176,7 +177,7 @@ func (s *Service) CreateProvider(ctx context.Context, in *CreateProviderRequest)
 	}
 	if err := providers.Create(ctx, record); err != nil {
 		// 查重与写入之间有并发窗口，唯一索引兜底转业务码
-		if dao.IsUniqueConstraintErr(err) {
+		if dberror.IsDuplicateEntry(err) {
 			return nil, xerror.NewXCode(moecode.OIDCProviderNameExists)
 		}
 		return nil, xerror.WrapWithXCode(err, ecode.ErrorSavedData)
@@ -239,7 +240,7 @@ func (s *Service) UpdateProvider(ctx context.Context, id uint, in *ModifyProvide
 
 	if err := providers.Save(ctx, record); err != nil {
 		// 查重与写入之间有并发窗口（对手抢注目标名），唯一索引兜底转业务码
-		if dao.IsUniqueConstraintErr(err) {
+		if dberror.IsDuplicateEntry(err) {
 			return nil, xerror.NewXCode(moecode.OIDCProviderNameExists)
 		}
 		return nil, xerror.WrapWithXCode(err, ecode.ErrorSavedData)

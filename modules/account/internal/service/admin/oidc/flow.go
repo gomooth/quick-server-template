@@ -19,6 +19,7 @@ import (
 	"time"
 	"unicode/utf8"
 
+	"github.com/gomooth/framework/dberror"
 	"github.com/gomooth/xerror"
 	"github.com/gomooth/xerror/xcode"
 	"golang.org/x/oauth2"
@@ -315,7 +316,7 @@ func (s *Service) finishBind(ctx context.Context, provider *model.OIDCProvider, 
 
 	bind := bindSnapshot(provider.ID, bindUserID, identity)
 	if err := binds.Create(ctx, bind); err != nil {
-		if dao.IsUniqueConstraintErr(err) {
+		if dberror.IsDuplicateEntry(err) {
 			// 先查后写仍有并发窗口：另一请求抢先把该身份绑走
 			return nil, xerror.NewXCode(moecode.OIDCAlreadyBound)
 		}
@@ -399,7 +400,7 @@ func (s *Service) autoBindByAccount(ctx context.Context, provider *model.OIDCPro
 
 	bind := bindSnapshot(provider.ID, user.ID, identity)
 	if err := binds.Create(ctx, bind); err != nil {
-		if dao.IsUniqueConstraintErr(err) {
+		if dberror.IsDuplicateEntry(err) {
 			// 并发窗口：同 sub 已被抢绑/该用户刚绑了此身份源
 			return nil, nil, false, xerror.NewXCode(moecode.OIDCAlreadyBound)
 		}
@@ -445,12 +446,12 @@ func (s *Service) autoCreateAndLogin(ctx context.Context, provider *model.OIDCPr
 	}
 
 	if err := dao.NewOIDCAccountBind().CreateUserAndBind(ctx, user, stat, []int8{int8(attr.RoleUser)}, bind); err != nil {
-		if dao.IsUniqueConstraintErr(err) {
+		if dberror.IsDuplicateEntry(err) {
 			// 并发首登自愈：另一请求已完成建号+绑定，
 			// 本路整事务回滚（无孤儿用户行）→ 复查既有绑定走登录。撞点：
 			// 事务内 users 插入先行于绑定插入，通常先撞 users.account 唯一
 			// 索引（基名同被占）；败者若已生成带后缀账号则撞
-			// uk_oidc_binds_provider_subject——两者同折 IsUniqueConstraintErr
+			// uk_oidc_binds_provider_subject——两者同折 dberror.IsDuplicateEntry
 			slog.InfoContext(ctx, "oidc: 并发首登撞唯一索引，复查既有绑定自愈",
 				"provider_id", provider.ID, "account", account)
 			rebound, ferr := dao.NewOIDCAccountBind().FirstByProviderSubject(ctx, provider.ID, identity.Subject)
