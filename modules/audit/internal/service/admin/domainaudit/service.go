@@ -138,7 +138,7 @@ func buildFilter(c conditions) (filter.DomainAuditLog, error) {
 }
 
 // toItem 行映射（显式字段来源；循环内纯内存组装，零 DAO 调用）。
-func toItem(r model.DomainAuditLog) Item {
+func toItem(r *model.DomainAuditLog) Item {
 	return Item{
 		ID:         r.ID,
 		ActorID:    r.ActorID,
