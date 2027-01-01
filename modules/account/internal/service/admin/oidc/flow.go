@@ -53,7 +53,7 @@ const oidcCallbackPath = "/auth/oidc/callback"
 // 唯一索引、走回滚+复查自愈分支——与 ClientFactory 同族的测试缝。
 var beforeCreateUserBindHook func(ctx context.Context)
 
-// ---- 发起授权 ----
+// SECTION: 发起授权
 
 // AuthorizeLogin 发起 OIDC 登录授权（公开接口）：校验身份源可用与回调地址
 // 白名单后，生成一次性 state 写 Redis 并返回浏览器跳转地址。reqOrigin/reqHost
@@ -193,7 +193,7 @@ func resolveRedirectURI(provider *model.OIDCProvider, frontendURI, reqOrigin, re
 	return frontendURI, nil
 }
 
-// ---- 回调换票 ----
+// SECTION: 回调换票
 
 // HandleCallback OIDC 回调统一入口（登录与绑定共用）：bind 用途先鉴权后消费
 // （401 不消耗 state 供前端刷新重试；归属不符作废 state 报 11035），login 用途
@@ -294,7 +294,7 @@ func decryptProviderSecret(ctx context.Context, provider *model.OIDCProvider) (s
 	return plaintext, nil
 }
 
-// ---- 绑定分支（purpose = bind） ----
+// SECTION: 绑定分支（purpose = bind）
 
 // finishBind 完成已登录用户的主动绑定：双向唯一性校验（同一 sub 已被绑定 /
 // 当前用户已绑定该身份源均 11025）后落绑定行并发审计。
@@ -327,7 +327,7 @@ func (s *Service) finishBind(ctx context.Context, provider *model.OIDCProvider, 
 	return &CallbackResponse{Mode: ModeBind, Binding: toBindingEntity(bind)}, nil
 }
 
-// ---- 登录分支（purpose = login，账号解析状态机） ----
+// SECTION: 登录分支（purpose = login，账号解析状态机）
 
 // finishLogin 账号解析固定顺序：既有绑定 → 按账号名自动匹配（可选）→
 // 自动建号（可选）→ 都不命中拒 11026。
@@ -597,7 +597,7 @@ func (s *Service) issueLogin(ctx context.Context, user *model.VWUser, _ *oidc.Id
 	return &CallbackResponse{Mode: ModeLogin, Token: token}, nil
 }
 
-// ---- 共用辅助 ----
+// SECTION: 共用辅助
 
 // accountClaimValue 按 account_claim 白名单取自动匹配/建号的候选账号值：
 // email 仅在 email_verified 时取（未验证邮箱绝不自动匹配，防抢注接管）。

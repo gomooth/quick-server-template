@@ -193,7 +193,8 @@ func TestSessionModeFlow(t *testing.T) {
 		return resp.StatusCode, m
 	}
 
-	// —— stateless（默认形态）：双 token + 刷新流 ——
+	// SECTION: stateless（默认形态）：双 token + 刷新流
+
 	code, login := postJSON("/admin/account/auth/tokens",
 		`{"account":"`+loginAccount+`","password":"session-pass-123"}`)
 	require.Equal(t, http.StatusCreated, code)
@@ -225,7 +226,8 @@ func TestSessionModeFlow(t *testing.T) {
 		`{"refreshToken":"`+refreshToken+`"}`)
 	assert.Equal(t, http.StatusUnauthorized, code, "已轮换的 refresh 重放应被拒")
 
-	// —— 切 stateful：缓存复位+重建路由（guard 形态在 Register 期定形，须重挂） ——
+	// SECTION: 切 stateful：缓存复位+重建路由（guard 形态在 Register 期定形，须重挂）
+
 	config.Current().App.SessionMode = "stateful"
 	helper.ResetSessionModeForTest()
 	router2 := gin.New()

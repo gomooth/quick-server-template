@@ -70,6 +70,7 @@ func (m *module) Register() {
 	})
 
 	// NOTE: 新命令登记加在此处之前
+
 }
 
 // registerModuleConfig 登记 account 模块私有段的声明式结构体（[modules.account]

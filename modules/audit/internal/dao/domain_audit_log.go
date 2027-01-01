@@ -22,7 +22,9 @@ import (
 type IDomainAuditLog interface {
 	// Create 写入一条领域审计日志（连接不可达或写入失败返回错误）。
 	Create(ctx context.Context, row *model.DomainAuditLog) error
-	// —— 查询面：领域审计检索/导出 ——
+
+	// SECTION: 查询面：领域审计检索/导出
+
 	// List 分页查询（id 降序：最新在前；软删除行自动排除；total 为过滤条件命中
 	// 的总行数；连接不可达报错）。
 	List(ctx context.Context, f filter.DomainAuditLog, offset, limit int) ([]model.DomainAuditLog, int64, error)

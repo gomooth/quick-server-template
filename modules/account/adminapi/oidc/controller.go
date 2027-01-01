@@ -14,7 +14,7 @@ import (
 
 type Controller struct{}
 
-// ---- 公开端点（公开组：RESTFul + 仅 IP 级限流，无 JWT 守卫） ----
+// SECTION: 公开端点（公开组：RESTFul + 仅 IP 级限流，无 JWT 守卫）
 
 // ListPublicProviders 登录页公开身份源摘要（永不返回配置细节）。
 func (c *Controller) ListPublicProviders(ctx *gin.Context) {
@@ -106,7 +106,7 @@ func (c *Controller) Callback(ctx *gin.Context) {
 	rru.Post(resp)
 }
 
-// ---- 自助端点（受保护组：当前登录用户本人） ----
+// SECTION: 自助端点（受保护组：当前登录用户本人）
 
 // MyBindings 个人绑定页：启用身份源 × 当前用户绑定状态（含防锁死标志）。
 func (c *Controller) MyBindings(ctx *gin.Context) {
@@ -167,7 +167,7 @@ func (c *Controller) UnbindMine(ctx *gin.Context) {
 	rru.Delete(err)
 }
 
-// ---- 管理端点（受保护组 + RBAC 权限点） ----
+// SECTION: 管理端点（受保护组 + RBAC 权限点）
 
 // ListProviders 身份源管理列表（全量倒序，附绑定数与脱敏状态）。
 func (c *Controller) ListProviders(ctx *gin.Context) {

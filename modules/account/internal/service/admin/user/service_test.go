@@ -155,7 +155,7 @@ func TestToEntityNilLoginAt(t *testing.T) {
 	}
 }
 
-// —— 角色零值放行（管理端可表达纯 user 角色账号）——
+// SECTION: 角色零值放行（管理端可表达纯 user 角色账号）
 
 // TestRoleUserCrudLifecycle 管理端创建/修改纯 user 角色账号：genre 0
 // （RoleUser）是合法角色不是「未选」哨兵——曾经被 genresFromRequest 过滤
@@ -250,7 +250,7 @@ func TestAdminPasswordMinLength(t *testing.T) {
 	assert.NoError(t, ok.Validate(), "六位密码应放行")
 }
 
-// —— 建用户 / 改用户响应与库内角色一致 ——
+// SECTION: 建用户 / 改用户响应与库内角色一致
 
 // removeUserByAccount 按账号硬删测试用户及其角色、统计行（清理失败即用例失败）。
 func removeUserByAccount(t *testing.T, account string) {
@@ -358,7 +358,7 @@ func TestModifyRecalculatesCheckedGenre(t *testing.T) {
 	assert.Equal(t, uint8(attr.RoleUser), got.CheckedGenre, "现值（普通用户）仍在新角色集内应保持，不被抬为超管") // 再 Modify Genres=[0,1]
 }
 
-// —— 邮箱全链路（创建回显 / 修改三态 / 关键词搜索）——
+// SECTION: 邮箱全链路（创建回显 / 修改三态 / 关键词搜索）
 
 // TestCreateModifyEmailEndToEnd 邮箱创建与修改全链路：创建带 email 响应回显；
 // 修改不带 email（nil）保留原值、传空串清空、传非空覆盖。
@@ -482,7 +482,7 @@ func TestPaginateKeywordLiteralWildcard(t *testing.T) {
 	assert.Equal(t, []string{"kw-alpha"}, search("kw-alp"), "keyword=kw-alp 应命中账号含该子串的用户")
 }
 
-// —— 修改用户即时踢下线（禁用 / 重新启用 / 降权触发）——
+// SECTION: 修改用户即时踢下线（禁用 / 重新启用 / 降权触发）
 
 // TestModifyTriggersKickOnDisableAndDowngrade 修改触发踢下线：state 与角色
 // 都不变的修改不打标；禁用（state 1→0）打短期封禁标记；重新启用（0→1）撤标；
@@ -614,7 +614,7 @@ func TestKickAdminSessionsDegradesWithoutRedis(t *testing.T) {
 	assert.Equal(t, int8(0), got.State, "禁用修改应正常落库")
 }
 
-// —— 软删端点防线（保留账号 / 超管目标 / 自操作 / 操作者身份）与超管判定原语 ——
+// SECTION: 软删端点防线（保留账号 / 超管目标 / 自操作 / 操作者身份）与超管判定原语
 
 // seedDeleteUser 建一个测试用户（角色随建）并按账号登记用后清理，返回主键。
 func seedDeleteUser(t *testing.T, account string, genres ...int8) uint {
@@ -790,7 +790,8 @@ func TestSuperPrimitivesFailDirections(t *testing.T) {
 	}})
 	assert.True(t, isSuperUser(ctx, 7, plain), "钩子出错目标侧按超管处理（宁可不删）")
 
-	// —— 操作者侧 ——
+	// SECTION: 操作者侧
+
 	registry.ResetForTest()
 
 	// 未注入：按库内角色行；读失败按假；固定主键 1 恒真
@@ -817,7 +818,7 @@ func TestSuperPrimitivesFailDirections(t *testing.T) {
 	assert.True(t, isSuperActor(ctx, sharedaudit.Actor{UserID: 1}), "固定主键 1 恒超管（钩子出错不影响）")
 }
 
-// —— 修改用户防线（自禁用 / 保留账号 / 超管保护）与账号名占位（含软删行）——
+// SECTION: 修改用户防线（自禁用 / 保留账号 / 超管保护）与账号名占位（含软删行）
 
 // userState 读用户当前状态（默认 scope）：被拒的修改不得改动状态。
 func userState(t *testing.T, id uint) int8 {

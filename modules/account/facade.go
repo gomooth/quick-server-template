@@ -20,7 +20,8 @@ import (
 type IFacade interface {
 	fwmod.IFacade // 家族封印基座
 
-	// —— 鉴权组合件工厂（跨模块受保护路由开箱即用）——
+	// SECTION: 鉴权组合件工厂（跨模块受保护路由开箱即用）
+
 	UserGuard() []gin.HandlerFunc                           // 用户端链：受保护标记+RESTFul+JWT(单端,DB10)+RoleUser+审计身份+HTTP缓存(按配置)
 	AdminGuard() []gin.HandlerFunc                          // 管理端链：受保护标记+RESTFul+JWT(多地,DB11)+角色段(默认 RoleSuper，可经 registry 注入反转)+审计身份+HTTP缓存(按配置)
 	OpenapiAuth() []gin.HandlerFunc                         // 开放面完整链：受保护标记+SignDebug+AppID+时间窗+状态+签名+HTTP缓存(按配置)
@@ -28,6 +29,7 @@ type IFacade interface {
 	ParseOpenAPP(ctx context.Context) (OpenAPPBrief, error) // 上下文解析三方应用（剥密钥）
 
 	// NOTE: 新增跨模块只读出口加在此处之前
+
 	UserBriefs(ctx context.Context, ids ...int64) ([]UserBrief, error)
 	HasAnyRole(ctx context.Context, userID int64, roles ...string) (bool, error)
 	RoleName(genre uint8) string

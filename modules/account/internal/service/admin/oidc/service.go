@@ -80,7 +80,7 @@ func defaultClientFactory() oidc.Client {
 	return sharedClient
 }
 
-// ---- 身份源查询 ----
+// SECTION: 身份源查询
 
 // ListPublicProviders 登录页公开身份源摘要：仅启用项，展示序 sort_order ASC,
 // id ASC（dao.ListEnabled 同序）；永不返回配置细节。
@@ -130,7 +130,7 @@ func (s *Service) GetProvider(ctx context.Context, id uint) (*ProviderEntity, er
 	return toProviderEntity(record, mustBindCount(ctx, id)), nil
 }
 
-// ---- 身份源写操作 ----
+// SECTION: 身份源写操作
 
 // CreateProvider 创建身份源：重名查重、密钥加密落库、自动建号的默认角色经
 // 角色钩子校验，产出脱敏审计事件。
@@ -320,7 +320,7 @@ func (s *Service) TestProvider(ctx context.Context, id uint) (*TestProviderResul
 	return result, nil
 }
 
-// ---- 共用辅助 ----
+// SECTION: 共用辅助
 
 // firstProvider 取身份源行：不存在折叠为 11021（404），其余 DB 错误原样上抛。
 func firstProvider(ctx context.Context, id uint) (*model.OIDCProvider, error) {
@@ -433,7 +433,7 @@ func formatTime(at *time.Time) string {
 	return at.Format(timeLayout)
 }
 
-// ---- 模型转换（显式映射：字段来源可见、编译期类型检查） ----
+// SECTION: 模型转换（显式映射：字段来源可见、编译期类型检查）
 
 // toPublicProviderEntity 公开摘要：仅登录页需要的最小字段。
 func toPublicProviderEntity(record *model.OIDCProvider) *PublicProviderEntity {

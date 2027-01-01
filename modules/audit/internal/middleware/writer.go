@@ -12,7 +12,7 @@ import (
 	"server-api/modules/audit/internal/model"
 )
 
-// —— 异步批量落库 writer ——
+// SECTION: 异步批量落库 writer
 
 // 异步写参数（形态钉死）：channel 缓冲 1024；攒批 64 条或 500ms tick；
 // 缓冲满丢弃+原子计数+每 256 次告警一条（首条即告警）。

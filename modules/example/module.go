@@ -61,9 +61,13 @@ func (m *module) Register() {
 	registry.RegisterRoutes(registry.PortAdmin, adminapi.Register)
 
 	// NOTE: 新面登记加在此处之前
+
 	// NOTE: 新任务登记加在此处之前
+
 	// NOTE: 新命令登记加在此处之前
+
 	// NOTE: 新消费者登记加在此处之前
+
 }
 
 // Release 释放模块资源（当前无模块级资源）。

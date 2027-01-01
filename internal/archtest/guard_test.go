@@ -350,7 +350,8 @@ func TestCheckFacesDoNotImportFacesSynthetic(t *testing.T) {
 	}
 }
 
-// —— R6/R7/R8 模块协议守护（源码文本扫描）：——
+// SECTION: R6/R7/R8 模块协议守护（源码文本扫描）
+
 // 与 R1-R5 的 import 图机制不同，这三条管「import 路径合法但用途违规」的文本级红线：
 // 手建目录漏 var Module 协议、清单外消费他模块 .Module、测试外换 .Facade 替身。
 
@@ -518,7 +519,8 @@ func TestFacadeAssignOnlyInTests(t *testing.T) {
 	}
 }
 
-// —— 合成树单测（R6/R7/R8）：——
+// SECTION: 合成树单测（R6/R7/R8）
+
 // 这三条守护是源码文本扫描（与 R1-R5 的 import 图不同机制），合成用例把假模块
 // 源码落盘临时目录、以该目录为 root 走真实扫描路径，钉死判定语义（豁免边界与
 // 防误报），防守护空转回退。
@@ -819,7 +821,7 @@ func TestTesthelperNotImportedByProduction(t *testing.T) {
 	}
 }
 
-// —— 合成图单测（R11）：钉死「非测试 import 即违规、含子包、无豁免」，防守护空转回退。——
+// SECTION: 合成图单测（R11）：钉死「非测试 import 即违规、含子包、无豁免」，防守护空转回退。
 
 func TestCheckTesthelperNotImportedByProductionSynthetic(t *testing.T) {
 	cases := []struct {
@@ -929,7 +931,8 @@ func TestCheckSharedNoModuleImportSynthetic(t *testing.T) {
 	}
 }
 
-// —— R9 能力包禁直接依赖 gorm（源码文本扫描，同 R6-R8 机制）：——
+// SECTION: R9 能力包禁直接依赖 gorm（源码文本扫描，同 R6-R8 机制）
+
 // service 层只见领域语义与编排，DB 操作全部落 DAO（复杂事务下沉 DAO 方法，
 // 规则见 .claude/rules/service-standard.md）；此前仅约定句、无守护。落位标记：
 // modules/*/internal/service/ 非测试 .go 含 `gorm.io/gorm` import 即违规——

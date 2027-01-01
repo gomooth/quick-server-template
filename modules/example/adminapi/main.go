@@ -35,5 +35,6 @@ func Register(router *gin.Engine) {
 	registry.RegisterRESTFulIgnore(registry.PortAdmin, http.MethodGet, prefix+"/stream/demo")
 
 	// NOTE: 域 Register 在此组合（受保护域收 protected；公开域收 public；认证域域内自建）
+
 	streamdom.Register(protected)
 }

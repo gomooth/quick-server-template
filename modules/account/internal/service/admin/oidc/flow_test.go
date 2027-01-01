@@ -28,7 +28,7 @@ import (
 	"server-api/shared/ecode"
 )
 
-// ---- 流程测试辅助（状态机/回调/账号生成专用） ----
+// SECTION: 流程测试辅助（状态机/回调/账号生成专用）
 
 // activeMiniRedis 当前用例的 miniredis 实例（withMiniRedis 登记，用例结束置空；
 // 测试串行执行，供深层断言直查键与 TTL）。
@@ -286,7 +286,7 @@ const (
 // accountPattern 自动生成账号的合法字符集（清洗后恒形）。
 var accountPattern = regexp.MustCompile(`^[a-z0-9._-]+$`)
 
-// ---- 1. redirect_uri 校验（防开放重定向/code 劫持） ----
+// SECTION: 1. redirect_uri 校验（防开放重定向/code 劫持）
 
 func TestRedirectURIValidation(t *testing.T) {
 	ctx := context.Background()
@@ -464,7 +464,7 @@ func TestRedirectURIValidation(t *testing.T) {
 	})
 }
 
-// ---- 2. 登录回调：既有绑定路径 ----
+// SECTION: 2. 登录回调：既有绑定路径
 
 func TestCallbackLoginExistingBind(t *testing.T) {
 	ctx := context.Background()
@@ -636,7 +636,7 @@ func TestCallbackLoginExistingBind(t *testing.T) {
 	})
 }
 
-// ---- 3. 登录回调：自动建号路径 ----
+// SECTION: 3. 登录回调：自动建号路径
 
 // TestCallbackDecryptFailureFallsToSavedData 密文损坏折「数据保存失败」而非
 // 11033：decryptProviderSecret 在换票前读密文，解密失败属数据层故障（排障靠
@@ -1041,7 +1041,7 @@ func TestCallbackLoginAutoCreateUser(t *testing.T) {
 	})
 }
 
-// ---- 4. 登录回调：按账号自动绑定路径 ----
+// SECTION: 4. 登录回调：按账号自动绑定路径
 
 func TestCallbackLoginAutoBindByAccount(t *testing.T) {
 	ctx := context.Background()
@@ -1302,7 +1302,7 @@ func TestCallbackLoginAutoBindByAccount(t *testing.T) {
 	})
 }
 
-// ---- 5. 绑定回调与 CSRF 防线 ----
+// SECTION: 5. 绑定回调与 CSRF 防线
 
 func TestCallbackBindPurposeAndCSRF(t *testing.T) {
 	ctx := context.Background()
@@ -1467,7 +1467,7 @@ func TestCallbackBindPurposeAndCSRF(t *testing.T) {
 	})
 }
 
-// ---- 6. 首登自动建号默认角色兜底与邮箱同步 ----
+// SECTION: 6. 首登自动建号默认角色兜底与邮箱同步
 
 func TestOIDCAutoCreateFallbackToHookDefaultRole(t *testing.T) {
 	ctx := context.Background()
