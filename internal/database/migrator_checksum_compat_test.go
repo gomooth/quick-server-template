@@ -25,7 +25,7 @@ import (
 )
 
 // runLegacyLedgerScenario 存量空 checksum 账本 × 补填 Checksum 登记项的场景体
-//（账本 DDL 与断言方言无关）：预置两行 checksum='' 的存量记录，同名登记项带
+// （账本 DDL 与断言方言无关）：预置两行 checksum 为空串的存量记录，同名登记项带
 // 非空 Checksum 跑 Migrator.Run——两条存量视为已应用（Up 不执行、不报
 // mismatch），第三条新迁移照常执行并留痕（账本记下其非空 checksum）。
 func runLegacyLedgerScenario(t *testing.T, db *gorm.DB) {
