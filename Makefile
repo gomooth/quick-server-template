@@ -18,7 +18,7 @@ GOLANGCI=$(GO_CMD) run github.com/golangci/golangci-lint/v2/cmd/golangci-lint@$(
 # 依赖授权闸（扫构建图内模块的根 LICENSE，须在白名单内）：实现单点在 mooth、与 mooth doctor 同源；
 # 默认白名单内置、项目追加/例外登记在 .mooth/license-allowlist（文件可选）。
 # MMOOTH 可覆盖为本地二进制（开发期预验：make gate MMOOTH=/tmp/mooth）
-MOOTH_VERSION ?= v0.15.0
+MOOTH_VERSION ?= v0.15.2
 MMOOTH ?= $(GO_CMD) run github.com/gomooth/mooth@$(MOOTH_VERSION)
 GO_BUILD=$(GO_CMD) build
 GO_BUILD_COMPRESSION=$(GO_BUILD) -ldflags="-s -w -X 'main.version=${VERSION}' -X 'main.buildTime=${BUILD_TIME}' -X 'main.gitCommit=${GIT_COMMIT}'"
