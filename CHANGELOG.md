@@ -2,6 +2,29 @@
 
 本文件记录模板仓对外可见的变更，发版（tag）必附条目，破坏性变更显式标注。本文件不随 `mooth init` 进入你的项目；`mooth upgrade-template` 在升级报告里展示两版之间的增量，破坏性变更单列。
 
+## v0.6.2（2027-01-02）
+
+约定一致性收口版：数据层判定收口（唯一约束冲突判定统一走 framework `dberror`）与 Redis 访问收口（连接管理器按名取用，退役四个全局访问器）两条主线，同批并入登记区字典序守护、DAO 零值形态、分页换算 `pager.ParsePage`、`revive exported` 门禁、约定与规则增补（family-api skill 落地）与工具链 CVE 清零。含导出符号删除，**下游注意**见「变更」与「升级指引」两节。
+
+### 变更
+
+- **唯一约束冲突判定统一走 framework `dberror`（下游注意）**：account 模块 dao 包导出的 `IsUniqueConstraintErr`（按错误消息特征串小写匹配）删除——与 `framework/dberror.IsDuplicateEntry` 语义重复且更弱（依赖驱动错误文本，文本格式一变即失配，任何含 `23505` / `unique constraint` 的消息都会误判）；service 层改直连 `dberror.IsDuplicateEntry`，按驱动错误类型判定，`errors.As` 可穿透 `xerror` 包装链（MySQL / PostgreSQL / SQLite 实测）。**存量迁移：**下游直接调用过 `dao.IsUniqueConstraintErr` 的改用 `github.com/gomooth/framework/dberror` 的 `IsDuplicateEntry`。规则同步：`.claude/rules/repository-standard.md` dao 节补「零实体的通用能力直接 import 家族包现成件」、model 节补「方法一律值接收者」（`OIDCProvider.ShouldAutoCreateUser` 同步改值接收者）；机理见 `docs/notes.md`「常见陷阱」
+- **Redis 访问收口连接管理器（下游注意）**：`global.RedisClient()` / `global.CacheRedisClient()` 两个函数访问器与 `global.SessionStoreClient` / `global.AdminSessionStoreClient` 两个会话变量退役（编译期断网，存量调用升级即红）；统一改经连接管理器按名取用 `global.Redis().Get(<连接名>)`——`RedisDefault` 主连接 / `RedisSessionUser`·`RedisSessionAdmin` 两端会话（DB10/11 键空间不变）/ `RedisCache` 缓存存储 / `[[data.redis.connects]]` 具名连接。未启用时 Get 返回 not found（fail-fast，等价旧访问器 disabled 报错语义）；重名注册（含与内置名撞名）启动报错，Ping 成功才入管理器。模板仓全仓调用点（业务与测试两侧）已迁移：会话访问收口进 `sessionUserClient()` / `sessionAdminClient()` helper（错误折算集中一处），测试注入改 `Register` + `t.Cleanup` 里 `Unregister`
+- **模块连接名平台 helper 与多用途 Redis 连接（零 breaking）**：`config.ModuleDBConnect(module)` 取 `[modules.<module>].db_connect`（缺省 platform）、`config.ModuleRedisConnect(module)` 取 `[modules.<module>].redis_connect`（缺省 default）；新增可选段 `[[data.redis.connects]]` 声明模块专用具名连接（键形态与单连接键一致），现有单连接配置零改动
+- **登记区字典序守护（下游注意）**：带前插锚的登记区条目（面/任务/命令/消费者登记、topics 词汇表与 producer 发送函数、具名迁移）全仓按字典序巡检——乱序、锚后再现条目、条目形态漂移即红；存量登记区已按字典序重排；mooth `new-module --faces` 面发射改按面名字典序（v0.15.1，用户参数序不再决定发射序），生成的多面骨架对守护开局即绿。同版补**重复键判红**：相邻等键即红（严格字典序对相邻等键失明）；消费者区键取 `Topic+处理器`（`Handle` 或原生 `Handler` 字段——同 Topic 异处理器扇出不红、同 Topic 同处理器才是重复，`Handle` 为闭包时键在首个参数逗号处截断，扇出请用具名 handler）；面区同一挂载目标即使端口常量不同也判红（一面一挂载）。mooth v0.15.2 登记撞键改报错（`ErrDuplicateKey` 点名键与行号、不落盘）不再复插——下游手改过的登记若幂等标记失配而键相同，重跑 add-* 会报撞键，核对后重跑
+- **DAO 零值形态**：`NewXxx()` 取连接或构造 searcher 失败时返回零值 DAO（结构体零值、字段为 nil），方法开头判对应字段 nil 返回带模块名的连接不可达错误——查询方法判 `searcher`、直写方法判 `db`/`dao`，不再潜伏 nil 解引用；account / audit 两模块 dao 已改（audit 查询面同批迁 `dbrepo` searcher），mooth `gen-repo` 生成基线同步（v0.15.1）
+- **分页换算统一 `pager.ParsePage`**：page/pageSize 请求形态的换算（缺省值与 maxPage/maxSize 越界收敛）统一走 framework `pager.ParsePage(page, size, maxPage, maxSize)` 返回 offset/limit，越界哨兵映射业务码；Start/Limit 请求形态直接 `dbquery.WithOffsetPage(start, limit)`
+- **lint 启用 `revive exported`（下游注意）**：revive 仅启用 exported 规则、限跨包可见路径——`(^|/)internal/`、`(^|/)testhelper/` 与 `*_test.go` 按路径豁免（其余 linter 不受影响）；跨包可见导出符号须带文档注释且首词与标识符同名
+- **约定与规则增补**：`.claude/rules/coding-standard.md` 落注释标记约定（`// SECTION:` 分组标题与前插锚/后插锚）与「家族优先」；ecode 词条「message 自述用途、变量不附加逐码注释」；`.claude/skills/family-api/` 落地（framework / pkg / mq / utils / xerror / locker 能力索引与陷阱清单，签名 `go doc` 现查）；dbquery 篇补游标排序双写陷阱
+- **依赖与工具链**：framework v0.5.8（新增 `pager.ParsePage`、`redismanager`）、mooth v0.15.2（生成 dao 零值形态、面发射字典序、锚空行与 DBName 骨架对齐模板；登记撞键拒绝；mooth 仓自身测试超时下限撤除、全量经 Makefile 显式 `-timeout 30m`）；toolchain go1.27.5、`golang.org/x/net` v0.64.0 等 bump，GO-2026-7052 / 7051 / 7049 / 7039 / 7038 / 7037 清零
+
+### 升级指引
+
+1. **四访问器退役的改法**：主连接 `client, err := global.Redis().Get(global.RedisDefault)`；缓存存储 `Get(global.RedisCache)`（分库部署下勿取主连接——tag 键族扫删会扫错库静默空转）；两端会话 `Get(global.RedisSessionUser)` / `Get(global.RedisSessionAdmin)`。会话相关 nil-check 与错误折算收口进模块 helper（先例 `modules/account/internal/helper/session_store.go`）；测试里的变量注入改 `require.NoError(t, global.Redis().Register(<连接名>, client))` 并在 `t.Cleanup` 里 `Unregister` 复位。`session_mode=stateful` 的验签守卫在挂载期 fail-fast（会话连接未装配时启动即报，非请求期）。
+2. **多用途连接（可选）**：模块需要独立 Redis 键空间时，`[[data.redis.connects]]` 声明具名连接（`name` + 键形态同单连接键）+ 模块段 `redis_connect = "<名>"`；不配置即回落上级单连接键，现有配置完全不动。
+3. **`revive exported` 门禁**：只守跨包可见 API——平台 `internal/` 子树、`testhelper/` 与测试文件已按路径豁免；下游自有代码仅新增跨包可见符号时需补文档注释（首词与标识符同名），存量未导出代码不受影响。
+4. **依赖要求**：framework ≥ v0.5.8、mooth ≥ v0.15.2——mooth 生成基线已对齐本批约定（dao 零值形态、面发射字典序、登记撞键拒绝），旧版 mooth 生成的形态与本批规则示例不一致，升级 mooth 后重新生成或按 `.claude/rules/` 手改存量。
+
 ## v0.6.1（2027-01-01）
 
 测试/静态检查缺省增量与依赖授权闸门版：`make test` / `make lint` 缺省增量（未改包回放缓存、lint 只分析变更包），全量闸门显式命名 `test-full` / `lint-full`；新增依赖授权闸门 `make license-check`（经 mooth 钉版实现，pre-commit 与 gate 接入，fail-closed、出口 `.mooth/license-allowlist` 显式登记）。同版并入：构建缓存与测试产物卫生（源自多 worktree 开发与小盘机器的实测回报——模板自带资源协调器一处实现、所有克隆仓受益）、facade 契约形状守护按模块泛化（对克隆仓扩展安全）、SSE 事件流助手落家族包 `pkg/http/sse` 并留 example 范本端点、云日志接入两条路径（缺省全关）、事务经 ctx 携带 `database.WithTx`、自助路由与 RESTFul 豁免登记位读侧无锁快照。无 API 破坏性变更；**下游注意**见「变更」节。
